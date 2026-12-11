@@ -1,13 +1,13 @@
 import express from 'express';
 import { ClientUser } from '../modules/models/index.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
 
 /**
- * Debug endpoint para verificar usuário cliente
+ * Debug endpoint para verificar usuário cliente (restrito a super-admin/provider-admin)
  */
-router.get('/debug/client-user/:email', authenticate, async (req, res) => {
+router.get('/debug/client-user/:email', authenticate, authorize('super-admin', 'provider-admin'), async (req, res) => {
   try {
     const { email } = req.params;
     

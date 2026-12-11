@@ -1,6 +1,24 @@
 {
-  "dependencies": {
-    "quill": "^2.0.3",
-    "react-quill": "^2.0.0"
+  "name": "tdesk-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "T-Desk (TatuTicket) - Plataforma SaaS Multi-Tenant de Service Desk, Projetos e Inventário IT",
+  "scripts": {
+    "dev": "docker compose up -d",
+    "dev:down": "docker compose down",
+    "lint:backend": "npm --prefix backend run lint",
+    "lint:org": "npm --prefix portalOrganizaçãoTenant run lint",
+    "lint:client": "npm --prefix portalClientEmpresa run lint",
+    "lint:backoffice": "npm --prefix portalBackofficeSis run lint",
+    "test:org": "npm --prefix portalOrganizaçãoTenant test",
+    "test:backend": "npm --prefix backend test",
+    "test:backend:unit": "npm --prefix backend run test:unit",
+    "test": "npm run test:org",
+    "build:org": "npm --prefix portalOrganizaçãoTenant run build",
+    "build:client": "npm --prefix portalClientEmpresa run build",
+    "build:backoffice": "npm --prefix portalBackofficeSis run build",
+    "build:saas": "npm --prefix portalSaaS run build",
+    "build:all": "npm run build:org && npm run build:client && npm run build:backoffice && npm run build:saas",
+    "check": "npm run test:org && npm run build:all"
   }
 }

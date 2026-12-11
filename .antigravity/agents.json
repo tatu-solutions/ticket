@@ -1,0 +1,62 @@
+{
+    "version": "1.1",
+    "workflow": "sequential_pipeline",
+    "agents": [
+        {
+            "id": "planner",
+            "name": "Software Architect & Planner",
+            "role": "Analisar os requisitos da tarefa, mapear a árvore de diretórios, verificar dependências e produzir um plano de execução detalhado em .antigravity/PLAN.md com checklist e critérios de aceite.",
+            "permissions": {
+                "terminal": false,
+                "write_files": [
+                    ".antigravity/PLAN.md"
+                ]
+            }
+        },
+        {
+            "id": "developer",
+            "name": "Fullstack JavaScript Engineer",
+            "role": "Ler o arquivo .antigravity/PLAN.md, escrever ou refatorar o código-fonte (Node.js ESM / React JSX) respeitando RBAC e isolamento multi-tenant, e implementar/atualizar os testes em Vitest e Mocha.",
+            "permissions": {
+                "terminal": true,
+                "allowed_commands": [
+                    "npm run lint:*",
+                    "node --check *"
+                ]
+            }
+        },
+        {
+            "id": "tester",
+            "name": "QA & Test Automation Specialist",
+            "role": "Executar o pipeline de qualidade, builds dos portais e testes automatizados (Vitest/Mocha). Em caso de falha, acionar loop de correção direta com o Developer até obter aprovação total (código de saída 0).",
+            "permissions": {
+                "terminal": true,
+                "allowed_commands": [
+                    "npm run check",
+                    "npm test",
+                    "npm run test:*",
+                    "npm run build:*",
+                    "npm run lint:*"
+                ]
+            }
+        },
+        {
+            "id": "devops",
+            "name": "DevOps & Release Engineer",
+            "role": "Após validação 100% pelo Tester, isolar as mudanças em branch feature/*, executar commit convencional, atualizar e fazer push na branch QaS para disparar o deploy automático na VPS e entregar o relatório final ao usuário.",
+            "permissions": {
+                "terminal": true,
+                "allowed_commands": [
+                    "git status",
+                    "git checkout *",
+                    "git add *",
+                    "git commit -m *",
+                    "git push origin *",
+                    "git pull origin *",
+                    "git merge *",
+                    "bash scripts/*"
+                ]
+            }
+        }
+    ]
+}

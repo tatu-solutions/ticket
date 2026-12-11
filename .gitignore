@@ -1,24 +1,40 @@
+# Dependências
 node_modules
 backend/node_modules
 portalBackofficeSis/node_modules
 portalClientEmpresa/node_modules
 portalOrganizaçãoTenant/node_modules
 portalSaaS/node_modules
+desktop-agent/node_modules
+
+# Builds e artefatos compilados
 dist
-.DS_Store
+coverage
+old-*/
 vite.config.ts.*
 *.tar.gz
 
 # Arquivos de ambiente e configuração sensível
+.env
+.env.local
+.env.production
+.env.staging
 backend/.env
 backend/.env.local
 backend/.env.production
 backend/.env.staging
 backend/backups
-.env
-.env.local
-.env.production
-.env.staging
+portalBackofficeSis/.env
+portalBackofficeSis/.env.production
+portalClientEmpresa/.env
+portalClientEmpresa/.env.production
+portalOrganizaçãoTenant/.env
+portalOrganizaçãoTenant/.env.production
+portalSaaS/.env
+portalSaaS/.env.production
+desktop-agent/.env
+senha.txt
+backend/senha.txt
 *.pem
 *.key
 *.crt
@@ -45,5 +61,6 @@ archive/
 *.swo
 
 # Arquivos de sistema
+.DS_Store
 Thumbs.db
-ehthumbs.dbbackend/senha.txt
+ehthumbs.db

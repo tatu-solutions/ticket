@@ -1,14 +1,14 @@
 import express from 'express';
 import { Ticket } from '../modules/models/index.js';
 import { Op } from 'sequelize';
-import logger from '../config/logger.js';
+import { authenticate, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
 
 /**
- * Debug endpoint para testar queries de tickets
+ * Debug endpoint para testar queries de tickets (restrito a super-admin/provider-admin)
  */
-router.get('/debug/tickets', async (req, res) => {
+router.get('/debug/tickets', authenticate, authorize('super-admin', 'provider-admin'), async (req, res) => {
   try {
     const { startDate, endDate, organizationId } = req.query;
     

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useAuthStore } from '../store/authStore';
+import { getBackendOrigin } from '../utils/urlConfig';
 
 const SocketContext = createContext(null);
 
@@ -28,8 +29,9 @@ export const SocketProvider = ({ children }) => {
       return;
     }
 
-    // Criar conexão Socket.IO
-    const newSocket = io(import.meta.env.VITE_API_URL || 'http://localhost:3000', {
+    // Criar conexão Socket.IO (remove sufixo /api para evitar erro de namespace inválido)
+    const socketUrl = getBackendOrigin(import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL);
+    const newSocket = io(socketUrl, {
       auth: {
         token
       },

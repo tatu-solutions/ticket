@@ -60,10 +60,10 @@ services:
     container_name: tdesk-backend
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "4003:4003"
     environment:
       NODE_ENV: production
-      PORT: 3000
+      PORT: 4003
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: tatuticket
@@ -97,7 +97,7 @@ services:
     depends_on:
       - backend
     environment:
-      VITE_API_URL: http://localhost:3000/api
+      VITE_API_URL: http://localhost:4003/api
 
   # Portal Cliente
   portal-client:
@@ -111,7 +111,7 @@ services:
     depends_on:
       - backend
     environment:
-      VITE_API_URL: http://localhost:3000/api
+      VITE_API_URL: http://localhost:4003/api
 
 volumes:
   postgres_data:

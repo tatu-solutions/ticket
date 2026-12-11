@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import logger from '../config/logger.js';
+import { socketCorsOptions } from '../config/cors.js';
 
 let io;
 
@@ -9,10 +10,7 @@ let io;
  */
 export const initializeSocket = (server) => {
   io = new Server(server, {
-    cors: {
-      origin: process.env.CORS_ORIGIN || '*',
-      credentials: true
-    },
+    cors: socketCorsOptions,
     transports: ['websocket', 'polling']
   });
 

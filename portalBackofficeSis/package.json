@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Portal Provider - Gestão de Tenants SaaS (Backoffice TatuTicket)",
   "scripts": {
-    "dev": "vite --port 5174",
+    "dev": "vite --port 5175",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"
