@@ -73,11 +73,11 @@ npm run dev
 
 ## 🌐 URLs de Desenvolvimento
 
-- **Backend API**: http://localhost:4003/api
-- **Portal SaaS**: http://localhost:5173
+- **Backend API**: http://localhost:4003/api (Swagger: http://localhost:4003/api-docs)
+- **Portal Organização**: http://localhost:5173
+- **Portal Cliente**: http://localhost:5174
 - **Portal Backoffice**: http://localhost:5175
-- **Portal Organização**: http://localhost:5174
-- **Portal Cliente**: http://localhost:5176
+- **Portal SaaS**: http://localhost:5176
 
 ## 🔑 Variáveis de Ambiente
 

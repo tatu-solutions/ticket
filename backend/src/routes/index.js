@@ -451,9 +451,6 @@ router.delete('/inventory/licenses/:id', authenticate, requireSmartPermission('a
 router.post('/inventory/licenses/:id/assign', authenticate, requireSmartPermission('assets', 'update'), auditLog('update', 'license'), inventoryController.assignLicense);
 router.post('/inventory/licenses/:id/unassign', authenticate, requireSmartPermission('assets', 'update'), auditLog('update', 'license'), inventoryController.unassignLicense);
 
-// Statistics
-router.get('/inventory/statistics', authenticate, inventoryController.getStatistics);
-
 // Browser Collection (comentado temporariamente - controller não existe)
 // router.post('/inventory/browser-collect', authenticate, inventoryController.browserCollect);
 
@@ -526,9 +523,11 @@ router.use('/rbac', rbacRoutes);
 // ==================== EMAIL TEST ====================
 router.use('/', emailTestRoutes);
 
-// ==================== DEBUG ROUTES ====================
-router.use('/', debugRoutes);
-router.use('/', debugUserRoutes);
+// ==================== DEBUG ROUTES (Apenas fora de produção) ====================
+if (process.env.NODE_ENV !== 'production') {
+  router.use('/', debugRoutes);
+  router.use('/', debugUserRoutes);
+}
 
 // ==================== FIX ROUTES (Admin only) ====================
 router.use('/', fixTicketsRoutes);

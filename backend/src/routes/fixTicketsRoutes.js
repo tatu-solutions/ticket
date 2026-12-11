@@ -1,6 +1,6 @@
 import express from 'express';
 import { sequelize } from '../config/database.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, authorize } from '../middleware/auth.js';
 import logger from '../config/logger.js';
 
 const router = express.Router();
@@ -8,9 +8,9 @@ const router = express.Router();
 /**
  * Endpoint para corrigir tickets sem clientId
  * Preenche o clientId baseado no requesterClientUserId
- * NOTA: Em produção, adicionar autenticação
+ * Restrito a super-admin e provider-admin
  */
-router.post('/fix-tickets-clientid', async (req, res) => {
+router.post('/fix-tickets-clientid', authenticate, authorize('super-admin', 'provider-admin'), async (req, res) => {
   try {
     logger.info(`🔧 Iniciando correção de tickets sem clientId`);
     
@@ -104,9 +104,9 @@ router.post('/fix-tickets-clientid', async (req, res) => {
 });
 
 /**
- * Endpoint para verificar status dos campos legados
+ * Endpoint para verificar status dos campos legados (restrito a super-admin/provider-admin)
  */
-router.get('/check-legacy-fields', async (req, res) => {
+router.get('/check-legacy-fields', authenticate, authorize('super-admin', 'provider-admin'), async (req, res) => {
   try {
     // Verificar uso de requesterId vs campos polimórficos
     const [stats] = await sequelize.query(`

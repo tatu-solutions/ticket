@@ -288,8 +288,10 @@ const TaskDetail = ({
   }
 
   const getAttachmentUrl = (attachment) => {
-    // Build URL based on attachment path
-    const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
+    // Build URL based on attachment path (uploads são servidos na raiz do backend, sem /api)
+    const baseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:4003')
+      .replace(/\/api\/?$/i, '')
+      .replace(/\/+$/, '')
     return `${baseUrl}/uploads/${attachment.filename}`
   }
 

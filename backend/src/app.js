@@ -37,7 +37,7 @@ const limiter = rateLimit({
   // Skip rate limit para requests de mesmo usuário autenticado
   skip: (req) => {
     // Não aplicar rate limit em desenvolvimento local
-    if (process.env.NODE_ENV === 'development' && req.ip === '::1' || req.ip === '127.0.0.1') {
+    if (process.env.NODE_ENV === 'development' && (req.ip === '::1' || req.ip === '127.0.0.1')) {
       return true;
     }
     return false;

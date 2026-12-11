@@ -1,14 +1,15 @@
 import express from 'express';
 import { sendEmail } from '../config/email.js';
 import logger from '../config/logger.js';
+import { authenticate, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
 
 /**
- * Endpoint de teste para email
+ * Endpoint de teste para email (restrito a administradores do sistema)
  * GET /api/test-email?to=email@example.com
  */
-router.get('/test-email', async (req, res) => {
+router.get('/test-email', authenticate, authorize('super-admin', 'provider-admin', 'org-admin'), async (req, res) => {
   try {
     const { to } = req.query;
     

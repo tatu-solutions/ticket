@@ -1,6 +1,20 @@
 # 📋 Migrações do Banco de Dados
 
-Este diretório contém todas as migrações SQL do projeto TatuTicket.
+## 🧭 Mapa dos Diretórios de Migrações no Backend
+
+Para evitar ambiguidade, o backend mantém 3 diretórios históricos com papéis distintos:
+
+| Diretório | Uso / Ferramenta | Status |
+| :--- | :--- | :--- |
+| `backend/src/migrations/` | **Diretório oficial do Sequelize CLI** (definido em `backend/.sequelizerc`) | **Ativo — usar para novas migrações JS/CJS** |
+| `backend/migrations/` | Migrações SQL manuais / scripts de evolução de schema | **Ativo — usar para migrações SQL diretas** |
+| `backend/src/database/migrations/` | Migrações base históricas (2024–2025) | **Legado — manter apenas para referência/histórico** |
+
+> **Regra para novas migrações:** crie novas migrações Sequelize em `backend/src/migrations/` (via `npx sequelize-cli`) ou migrações SQL idempotentes (`IF NOT EXISTS`) em `backend/migrations/`. Não adicione novos ficheiros em `backend/src/database/migrations/`.
+
+---
+
+Este diretório (`backend/migrations/`) contém as migrações SQL do projeto T-Desk (TatuTicket).
 
 ## 🗂️ Estrutura de Nomenclatura
 

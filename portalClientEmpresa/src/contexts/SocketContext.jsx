@@ -28,8 +28,11 @@ export const SocketProvider = ({ children }) => {
       return;
     }
 
-    // Criar conexão Socket.IO
-    const newSocket = io(import.meta.env.VITE_API_URL || 'http://localhost:3000', {
+    // Criar conexão Socket.IO (remove sufixo /api para evitar erro de namespace inválido)
+    const socketUrl = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || 'http://localhost:4003')
+      .replace(/\/api\/?$/i, '')
+      .replace(/\/+$/, '');
+    const newSocket = io(socketUrl, {
       auth: {
         token
       },
