@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { Op } from 'sequelize';
+import { sequelize } from '../config/database.js';
 import { Ticket, SLA, User, Organization, ClientUser, OrganizationUser } from '../modules/models/index.js';
 import logger from '../config/logger.js';
 import emailProcessor from '../services/emailProcessor.js';

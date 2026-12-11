@@ -1,4 +1,5 @@
 import globalSearchService from '../../services/globalSearchService.js';
+import SavedSearch from '../../models/SavedSearch.js';
 import logger from '../../config/logger.js';
 
 class SearchController {

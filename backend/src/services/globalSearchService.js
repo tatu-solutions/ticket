@@ -74,7 +74,7 @@ class GlobalSearchService {
       where: { id: ticketId, organizationId },
       include: [
         { model: User, as: 'requester', attributes: ['name'] },
-        { model: Category, as: 'category', attributes: ['name'] },
+        { model: CatalogCategory, as: 'catalogCategory', attributes: ['name'] },
         { model: Comment, as: 'comments', attributes: ['content'] }
       ]
     });
@@ -89,12 +89,12 @@ class GlobalSearchService {
       metadata: {
         ticketNumber: ticket.ticketNumber,
         requester: ticket.requester?.name,
-        category: ticket.category?.name
+        category: ticket.catalogCategory?.name
       },
       tags: ticket.tags || [],
       status: ticket.status,
       priority: ticket.priority,
-      categoryId: ticket.categoryId,
+      categoryId: ticket.catalogCategoryId,
       departmentId: ticket.departmentId
     };
   }
@@ -127,7 +127,7 @@ class GlobalSearchService {
     const article = await KnowledgeArticle.findOne({
       where: { id: articleId, organizationId },
       include: [
-        { model: Category, as: 'category', attributes: ['name'] },
+        { model: CatalogCategory, as: 'catalogCategory', attributes: ['name'] },
         { model: User, as: 'author', attributes: ['name'] }
       ]
     });
@@ -139,7 +139,7 @@ class GlobalSearchService {
       content: article.content,
       metadata: {
         author: article.author?.name,
-        category: article.category?.name,
+        category: article.catalogCategory?.name,
         views: article.viewCount
       },
       tags: article.tags || [],

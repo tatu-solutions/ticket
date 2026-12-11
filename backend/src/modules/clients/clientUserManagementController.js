@@ -1,6 +1,7 @@
 import { ClientUser, Client, Ticket, Organization } from '../models/index.js';
 import { Op } from 'sequelize';
 import bcrypt from 'bcryptjs';
+import logger from '../../config/logger.js';
 
 // GET /api/clients/:clientId/users - Listar usuários de uma empresa cliente
 export const getClientUsers = async (req, res, next) => {

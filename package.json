@@ -12,13 +12,13 @@
     "lint:backoffice": "npm --prefix portalBackofficeSis run lint",
     "test:org": "npm --prefix portalOrganizaçãoTenant test",
     "test:backend": "npm --prefix backend test",
-    "test:backend:unit": "npm --prefix backend run test:unit",
-    "test": "npm run test:org",
+    "test:backend:unit": "npm --prefix backend run test:unit:fast",
+    "test": "npm run test:org && npm run test:backend:unit",
     "build:org": "npm --prefix portalOrganizaçãoTenant run build",
     "build:client": "npm --prefix portalClientEmpresa run build",
     "build:backoffice": "npm --prefix portalBackofficeSis run build",
     "build:saas": "npm --prefix portalSaaS run build",
     "build:all": "npm run build:org && npm run build:client && npm run build:backoffice && npm run build:saas",
-    "check": "npm run test:org && npm run build:all"
+    "check": "npm run lint:backend && npm test && npm run build:all"
   }
 }

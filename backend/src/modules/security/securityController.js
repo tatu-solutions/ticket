@@ -1,4 +1,5 @@
 import securityService from '../../services/securityService.js';
+import IPWhitelist from '../../models/IPWhitelist.js';
 import logger from '../../config/logger.js';
 
 class SecurityController {

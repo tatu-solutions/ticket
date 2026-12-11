@@ -1,0 +1,10 @@
+node_modules/
+coverage/
+logs/
+uploads/
+migrations/
+src/migrations/
+src/database/migrations/
+src/scripts/
+src/seeds/
+src/seeders/

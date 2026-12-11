@@ -204,15 +204,15 @@ class BusinessIntelligenceService {
         }
       },
       include: [{
-        model: Category,
-        as: 'category',
+        model: CatalogCategory,
+        as: 'catalogCategory',
         attributes: ['name']
       }],
       attributes: [
-        'categoryId',
+        'catalogCategoryId',
         [fn('COUNT', col('Ticket.id')), 'count']
       ],
-      group: ['categoryId', 'category.id', 'category.name'],
+      group: ['catalogCategoryId', 'catalogCategory.id', 'catalogCategory.name'],
       raw: true
     });
 
@@ -558,7 +558,7 @@ class BusinessIntelligenceService {
       include: [
         { model: User, as: 'requester' },
         { model: User, as: 'assignee' },
-        { model: Category, as: 'category' },
+        { model: CatalogCategory, as: 'catalogCategory' },
         { model: Department, as: 'department' }
       ]
     });

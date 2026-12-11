@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import { sequelize } from '../../config/database.js';
 import Workflow from '../../models/Workflow.js';
 import WorkflowExecution from '../../models/WorkflowExecution.js';
 import WorkflowEngine from './workflowEngine.js';

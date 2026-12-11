@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import { sequelize } from '../config/database.js';
 import AuditLog from '../models/AuditLog.js';
 import IPWhitelist from '../models/IPWhitelist.js';
 import { User } from '../modules/models/index.js';

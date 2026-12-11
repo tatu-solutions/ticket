@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { Op } from 'sequelize';
+import { sequelize } from '../config/database.js';
 import Service from '../models/Service.js';
 import statusPageController from '../modules/statusPage/statusPageController.js';
 import logger from '../config/logger.js';

@@ -40,11 +40,6 @@ export const Asset = sequelize.define('Asset', {
     type: DataTypes.STRING(255),
     field: 'serial_number'
   },
-  assignedTo: {
-    type: DataTypes.UUID,
-    allowNull: true,
-    field: 'assigned_to'
-  },
   status: {
     type: DataTypes.STRING(50),
     defaultValue: 'active'

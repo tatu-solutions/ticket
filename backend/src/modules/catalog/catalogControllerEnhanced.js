@@ -1,5 +1,7 @@
 import { CatalogCategory, ServiceRequest } from './catalogModelSimple.js';
 import { Ticket, ClientUser, OrganizationUser, User, CatalogItem } from '../models/index.js';
+import customFieldsService from '../../services/customFieldsService.js';
+import ticketRoutingService from '../../services/ticketRoutingService.js';
 import logger from '../../config/logger.js';
 import { Op } from 'sequelize';
 
