@@ -525,6 +525,99 @@ export const getPlanSubscriptions = async (req, res) => {
   }
 };
 
+const PUBLIC_CURRENCY_SYMBOLS = {
+  EUR: '€',
+  USD: '$',
+  BRL: 'R$',
+  AOA: 'Kz',
+  GBP: '£',
+  CHF: 'CHF'
+};
+
+const PUBLIC_FEATURE_LABELS = {
+  basicTicketing: 'Gestão de tickets',
+  emailIntegration: 'Integração de email',
+  knowledgeBase: 'Base de conhecimento',
+  slaManagement: 'Gestão de SLA',
+  reporting: 'Relatórios',
+  advancedReports: 'Relatórios avançados',
+  automation: 'Automações e workflows',
+  apiAccess: 'Acesso à API',
+  whiteLabel: 'Personalização White-Label',
+  prioritySupport: 'Suporte prioritário',
+  customDomain: 'Domínio personalizado',
+  serviceCatalog: 'Catálogo de serviços',
+  hoursBank: 'Bolsa de horas',
+  projects: 'Gestão de projetos',
+  inventory: 'Inventário de ativos IT',
+  remoteAccess: 'Acesso remoto',
+  desktopAgent: 'Desktop Agent'
+};
+
+/**
+ * Formatar plano para exibição pública (Home, Pricing e Onboarding do Portal SaaS)
+ */
+export const formatPublicPlan = (plan, index = 0) => {
+  const plain = typeof plan?.toJSON === 'function' ? plan.toJSON() : plan;
+  const currency = plain.currency || 'AOA';
+  const symbol = PUBLIC_CURRENCY_SYMBOLS[currency] || currency;
+  const parsedPrice = parseFloat(plain.monthlyPrice);
+  const priceValue = Number.isNaN(parsedPrice) ? -1 : parsedPrice;
+
+  let features = [];
+  if (Array.isArray(plain.featuresText) && plain.featuresText.length > 0) {
+    features = plain.featuresText;
+  } else {
+    features = [
+      plain.maxUsers === -1 ? 'Utilizadores ilimitados' : `Até ${plain.maxUsers} utilizadores`,
+      plain.maxClients === -1 ? 'Clientes B2B ilimitados' : `Até ${plain.maxClients} clientes B2B`,
+      plain.maxStorageGB === -1 ? 'Armazenamento ilimitado' : `${plain.maxStorageGB} GB de armazenamento`,
+      plain.maxTicketsPerMonth === null || plain.maxTicketsPerMonth === -1
+        ? 'Tickets ilimitados/mês'
+        : `Até ${plain.maxTicketsPerMonth} tickets/mês`
+    ];
+
+    if (plain.features && typeof plain.features === 'object') {
+      for (const [key, label] of Object.entries(PUBLIC_FEATURE_LABELS)) {
+        if (plain.features[key] === true && !features.includes(label)) {
+          features.push(label);
+        }
+      }
+    }
+  }
+
+  const price =
+    priceValue === 0
+      ? 'Grátis'
+      : priceValue < 0
+        ? 'Contacte-nos'
+        : `${symbol}${priceValue}`;
+
+  return {
+    id: plain.id,
+    planId: plain.name,
+    name: plain.displayName || plain.name,
+    displayName: plain.displayName || plain.name,
+    slug: plain.name,
+    description: plain.description || '',
+    price,
+    priceValue,
+    monthlyPrice: plain.monthlyPrice,
+    yearlyPrice: plain.yearlyPrice,
+    currency,
+    currencySymbol: symbol,
+    features,
+    featuresText: Array.isArray(plain.featuresText) ? plain.featuresText : [],
+    highlighted: Boolean(plain.isDefault || index === 1),
+    isDefault: Boolean(plain.isDefault),
+    trialDays: plain.trialDays || 0,
+    maxUsers: plain.maxUsers,
+    maxClients: plain.maxClients,
+    maxStorageGB: plain.maxStorageGB,
+    maxTicketsPerMonth: plain.maxTicketsPerMonth
+  };
+};
+
 /**
  * Buscar planos públicos (para landing page)
  */
@@ -545,13 +638,19 @@ export const getPublicPlans = async (req, res) => {
         'maxClients',
         'maxStorageGB',
         'maxTicketsPerMonth',
+        'features',
         'featuresText',
         'trialDays',
         'isDefault'
       ]
     });
 
-    res.json({ plans });
+    const formattedPlans = plans.map((plan, index) => formatPublicPlan(plan, index));
+
+    res.json({
+      success: true,
+      plans: formattedPlans
+    });
   } catch (error) {
     logger.error('Erro ao buscar planos públicos:', error);
     res.status(500).json({
