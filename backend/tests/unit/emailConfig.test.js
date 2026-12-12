@@ -1,7 +1,10 @@
 import { expect } from 'chai';
-import { getSmtpConfig } from '../../src/config/email.js';
+import { getSmtpConfig, getTransporter, resetTransporterCache } from '../../src/config/email.js';
 
 describe('SMTP Email Configuration', () => {
+  afterEach(() => {
+    resetTransporterCache();
+  });
   it('define timeouts padrão seguros para evitar 504 Gateway Timeout no Nginx', () => {
     const config = getSmtpConfig({});
 
@@ -35,5 +38,21 @@ describe('SMTP Email Configuration', () => {
     expect(config.connectionTimeout).to.equal(5000);
     expect(config.greetingTimeout).to.equal(6000);
     expect(config.socketTimeout).to.equal(8000);
+  });
+
+  it('inicializa o transporter sob demanda quando credenciais SMTP são carregadas após o import', () => {
+    expect(getTransporter({ NODE_ENV: 'test' })).to.equal(null);
+
+    const t = getTransporter({
+      NODE_ENV: 'test',
+      SMTP_HOST: 'smtp.titan.email',
+      SMTP_PORT: '465',
+      SMTP_SECURE: 'true',
+      SMTP_USER: 'noreply@example.com',
+      SMTP_PASS: 'secret'
+    });
+
+    expect(t).to.be.an('object');
+    expect(t.sendMail).to.be.a('function');
   });
 });

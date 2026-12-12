@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import nodemailer from 'nodemailer';
 import logger from './logger.js';
 
@@ -21,8 +22,11 @@ export const getSmtpConfig = (env = process.env) => {
   };
 };
 
-const createTransporter = () => {
-  const config = getSmtpConfig();
+let cachedTransporter = null;
+let cachedConfigKey = null;
+
+const createTransporter = (env = process.env) => {
+  const config = getSmtpConfig(env);
 
   // Se não houver configuração SMTP, não criar transporter
   if (!config.auth.user || !config.auth.pass) {
@@ -30,11 +34,11 @@ const createTransporter = () => {
     return null;
   }
 
-  const transporter = nodemailer.createTransport(config);
+  const instance = nodemailer.createTransport(config);
 
   // Verificar conexão apenas fora de testes se tiver credenciais válidas
-  if (process.env.NODE_ENV !== 'test') {
-    transporter.verify((error) => {
+  if (env.NODE_ENV !== 'test') {
+    instance.verify((error) => {
       if (error) {
         logger.error('Erro ao conectar ao servidor SMTP:', {
           host: config.host,
@@ -49,20 +53,47 @@ const createTransporter = () => {
     });
   }
 
-  return transporter;
+  return instance;
 };
 
-export const transporter = createTransporter();
+/**
+ * Obtém (ou cria sob demanda) o transporter SMTP.
+ * Evita que o transporter fique permanentemente null por ordem de hoisting ESM.
+ */
+export const getTransporter = (env = process.env) => {
+  const config = getSmtpConfig(env);
+  if (!config.auth.user || !config.auth.pass) {
+    return null;
+  }
+
+  const configKey = `${config.host}:${config.port}:${config.secure}:${config.auth.user}`;
+  if (!cachedTransporter || cachedConfigKey !== configKey) {
+    cachedTransporter = createTransporter(env);
+    cachedConfigKey = configKey;
+  }
+
+  return cachedTransporter;
+};
+
+export const resetTransporterCache = () => {
+  cachedTransporter = null;
+  cachedConfigKey = null;
+};
+
+export const transporter = getTransporter();
 
 export const sendEmail = async ({ to, subject, html, text }) => {
-  if (!transporter) {
-    logger.warn(`Email não enviado (modo teste): ${subject} para ${to}`);
+  const activeTransporter = getTransporter();
+  if (!activeTransporter) {
+    logger.warn(`Email não enviado (SMTP não configurado): ${subject} para ${to}`);
     return { success: false, message: 'SMTP não configurado' };
   }
 
+  const config = getSmtpConfig();
+
   try {
-    const info = await transporter.sendMail({
-      from: `"${process.env.SMTP_FROM_NAME || 'T-Desk'}" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
+    const info = await activeTransporter.sendMail({
+      from: `"${process.env.SMTP_FROM_NAME || 'T-Desk'}" <${process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER}>`,
       to,
       subject,
       text,
@@ -72,9 +103,18 @@ export const sendEmail = async ({ to, subject, html, text }) => {
     logger.info(`Email enviado: ${info.messageId} para ${to}`);
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    logger.error('Erro ao enviar email:', error);
-    return { success: false, error: error.message };
+    logger.error('Erro ao enviar email:', {
+      to,
+      subject,
+      host: config.host,
+      port: config.port,
+      secure: config.secure,
+      code: error.code,
+      response: error.response,
+      message: error.message,
+    });
+    return { success: false, error: error.message, code: error.code };
   }
 };
 
-export default { transporter, sendEmail };
+export default { transporter, getTransporter, sendEmail };
