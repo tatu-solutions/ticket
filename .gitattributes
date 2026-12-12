@@ -1,0 +1,5 @@
+# Garantir quebras de linha LF em scripts Linux e workflows CI/CD
+*.sh text eol=lf
+.github/workflows/*.yml text eol=lf
+.github/workflows/*.yaml text eol=lf
+Dockerfile text eol=lf

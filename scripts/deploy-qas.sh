@@ -6,16 +6,23 @@
 
 set -e # Parar em caso de erro
 
+# Garantir Node/npm/pm2 no PATH em shells SSH não-interativos (ex.: NVM)
+export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
+if [ -s "$HOME/.nvm/nvm.sh" ]; then
+  # shellcheck disable=SC1090
+  . "$HOME/.nvm/nvm.sh"
+fi
+
 APP_DIR="/var/www/tdesk"
-REPO_URL="https://github.com/tatu-solutions/ticket.git"
 BRANCH="QaS"
 API_URL="https://tdesk-backend.tatusolutions.com/api"
 
 echo "=================================================="
 echo "🚀 [$(date '+%Y-%m-%d %H:%M:%S')] INICIANDO DEPLOY AUTOMÁTICO (QAS)"
+echo "Node: $(node -v 2>/dev/null || echo 'não encontrado') | npm: $(npm -v 2>/dev/null || echo 'não encontrado')"
 echo "=================================================="
 
-# 1. Navegar até o diretório do projeto
+# 1. Garantir diretório do projeto
 if [ ! -d "$APP_DIR" ]; then
   echo "📁 Criando diretório $APP_DIR..."
   mkdir -p "$APP_DIR"
@@ -23,16 +30,13 @@ fi
 
 cd "$APP_DIR"
 
-# 2. Garantir que estamos no diretório da aplicação
-cd "$APP_DIR"
-
-# 3. BACKEND
+# 2. BACKEND
 echo "⚙️ Atualizando Backend..."
 cd "$APP_DIR/backend"
 
 if [ -f "package.json" ]; then
   npm ci --omit=dev
-  
+
   # Preservar .env se existir na VPS
   if [ ! -f ".env" ] && [ -f ".env.production.example" ]; then
     echo "⚠️ Arquivo .env não encontrado no backend. Copiando de .env.production.example..."
@@ -50,7 +54,7 @@ if [ -f "package.json" ]; then
   fi
 fi
 
-# 4. FRONTENDS (Compilação dos 4 Portais com VITE_API_URL de produção/QAS)
+# 3. FRONTENDS (Compilação dos 4 Portais com VITE_API_URL de produção/QAS)
 
 build_portal() {
   local portal_name="$1"
@@ -59,19 +63,19 @@ build_portal() {
   echo "--------------------------------------------------"
   echo "🔨 Compilando: $portal_name"
   echo "--------------------------------------------------"
-  
+
   if [ -d "$portal_path" ]; then
     cd "$portal_path"
-    
+
     # Criar/atualizar .env de build para garantir que a URL correta seja embutida
     cat <<EOF > .env.production
 VITE_API_URL=$API_URL
 NODE_ENV=production
 EOF
-    
+
     npm ci
     VITE_API_URL="$API_URL" npm run build
-    
+
     # Garantir permissões de leitura para o Nginx (www-data)
     chmod -R 755 "$portal_path/dist" 2>/dev/null || true
     echo "✅ Build de $portal_name concluído com sucesso!"
@@ -85,10 +89,15 @@ build_portal "portalOrganizaçãoTenant"
 build_portal "portalClientEmpresa"
 build_portal "portalBackofficeSis"
 
-# 5. NGINX
+# 4. NGINX
 echo "🌐 Verificando e recarregando Nginx..."
-if nginx -t; then
-  systemctl reload nginx
+SUDO_CMD=""
+if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+  SUDO_CMD="sudo"
+fi
+
+if $SUDO_CMD nginx -t; then
+  $SUDO_CMD systemctl reload nginx
   echo "✅ Nginx recarregado com sucesso!"
 else
   echo "❌ Erro na configuração do Nginx! O Nginx não foi recarregado."

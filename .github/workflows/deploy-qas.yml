@@ -27,27 +27,40 @@ jobs:
           command_timeout: 25m
           script: |
             set -e
-            echo "🚀 [GitHub Actions] Conectado à VPS. Sincronizando repositório..."
-            
+            exec 2>&1
+            echo "🚀 [GitHub Actions] Conectado à VPS ($(whoami)@$(hostname)). Sincronizando repositório..."
+
             APP_DIR="/var/www/tdesk"
-            REPO_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/tatu-solutions/ticket.git"
-            
+            CLEAN_REPO_URL="https://github.com/tatu-solutions/ticket.git"
+            AUTH_REPO_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/tatu-solutions/ticket.git"
+
             mkdir -p "$APP_DIR"
             cd "$APP_DIR"
-            
+
+            # Evitar erro 'detected dubious ownership' no Git 2.35+
+            git config --global --add safe.directory "$APP_DIR" || true
+
             if [ ! -d ".git" ]; then
               echo "📦 Inicializando repositório Git em $APP_DIR..."
               git init
-              git remote add origin "$REPO_URL"
+              git remote add origin "$AUTH_REPO_URL"
+            elif git remote get-url origin >/dev/null 2>&1; then
+              echo "🔄 Atualizando URL do remote origin..."
+              git remote set-url origin "$AUTH_REPO_URL"
             else
-              git remote set-url origin "$REPO_URL"
+              echo "🔗 Adicionando remote origin..."
+              git remote add origin "$AUTH_REPO_URL"
             fi
-            
+
             echo "📥 Atualizando código a partir da branch QaS..."
-            git fetch origin QaS
+            git fetch --prune origin QaS
             git checkout -f -B QaS origin/QaS
             git reset --hard origin/QaS
-            
+
+            # Remover token temporário do .git/config após fetch
+            git remote set-url origin "$CLEAN_REPO_URL"
+
             echo "🔧 Executando script de deploy..."
+            sed -i 's/\r$//' scripts/deploy-qas.sh
             chmod +x scripts/deploy-qas.sh
             bash scripts/deploy-qas.sh
