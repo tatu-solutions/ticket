@@ -532,6 +532,10 @@ router.use('/rbac', rbacRoutes);
 // ==================== EMAIL TEST ====================
 router.use('/', emailTestRoutes);
 
+// ==================== EMAIL INBOUND WEBHOOK (Público, autenticado por segredo do tenant) ====================
+import { handleInboundEmailWebhook } from '../modules/settings/emailInboundController.js';
+router.post('/webhooks/email/inbound/:orgSlug/:secret', handleInboundEmailWebhook);
+
 // ==================== DEBUG ROUTES (Apenas fora de produção) ====================
 if (process.env.NODE_ENV !== 'production') {
   router.use('/', debugRoutes);

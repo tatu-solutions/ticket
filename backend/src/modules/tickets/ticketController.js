@@ -1102,11 +1102,28 @@ export const addComment = async (req, res, next) => {
       const { notifyTicketWatchers } = await import('../../services/watcherNotificationService.js');
       await notifyTicketWatchers(ticket, 'commented', {
         comment: comment.content,
-        author: req.user.name
+        author: req.user.name,
+        isInternal: comment.isInternal,
+        skipClientRequesterEmail: !comment.isInternal && authorType !== 'client',
       });
       logger.info(`✅ Watchers notificados sobre comentário no ticket ${ticket.ticketNumber}`);
     } catch (error) {
       logger.error(`❌ Erro ao notificar watchers sobre comentário:`, error);
+    }
+
+    // ✉️ ENVIAR RESPOSTA PÚBLICA POR EMAIL COM THREADING RFC 5322 (async - não bloqueia)
+    if (!comment.isInternal && authorType !== 'client') {
+      import('../../services/ticketEmailReplyService.js')
+        .then(({ sendTicketPublicReplyEmail }) =>
+          sendTicketPublicReplyEmail({
+            ticket,
+            comment,
+            authorName: req.user.name,
+            authorEmail: req.user.email,
+            authorType,
+          })
+        )
+        .catch((err) => logger.error('Erro ao enviar email de resposta pública:', err));
     }
 
     res.status(201).json({

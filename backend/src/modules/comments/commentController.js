@@ -180,6 +180,26 @@ export const createComment = async (req, res, next) => {
     delete commentData.authorOrgUser;
     delete commentData.authorClientUser;
 
+    // ✉️ ENVIAR RESPOSTA PÚBLICA POR EMAIL COM THREADING RFC 5322 (async - não bloqueia)
+    if (!comment.isInternal && authorType !== 'client') {
+      import('../models/index.js')
+        .then(async ({ Ticket }) => {
+          const ticket = await Ticket.findOne({
+            where: { id: ticketId, organizationId: req.user.organizationId },
+          });
+          if (!ticket) return;
+          const { sendTicketPublicReplyEmail } = await import('../../services/ticketEmailReplyService.js');
+          await sendTicketPublicReplyEmail({
+            ticket,
+            comment,
+            authorName: req.user.name,
+            authorEmail: req.user.email,
+            authorType,
+          });
+        })
+        .catch((err) => logger.error('Erro ao enviar email de resposta pública (commentController):', err));
+    }
+
     res.status(201).json({
       success: true,
       comment: {

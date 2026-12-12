@@ -4,9 +4,10 @@
  */
 
 import { createNotification } from '../modules/notifications/notificationService.js';
-import { OrganizationUser, ClientUser } from '../modules/models/index.js';
+import { OrganizationUser } from '../modules/models/index.js';
 import logger from '../config/logger.js';
 import { sendEmail } from '../config/email.js';
+import emailRouterService from './emailRouterService.js';
 
 /**
  * Notificar todos os watchers sobre criação/atualização de ticket
@@ -24,10 +25,11 @@ export const notifyTicketWatchers = async (ticket, eventType = 'created', additi
       orgWatchers: ticket.orgWatchers
     });
 
+    const isInternalNote = Boolean(additionalData?.isInternal);
     const promises = [];
 
-    // 1. NOTIFICAR CLIENT WATCHERS (emails externos)
-    if (ticket.clientWatchers && ticket.clientWatchers.length > 0) {
+    // 1. NOTIFICAR CLIENT WATCHERS (emails externos) - NUNCA enviar em notas internas
+    if (!isInternalNote && ticket.clientWatchers && ticket.clientWatchers.length > 0) {
       logger.info(`📧 Notificando ${ticket.clientWatchers.length} client watchers por email`);
       
       for (const email of ticket.clientWatchers) {
@@ -61,8 +63,8 @@ export const notifyTicketWatchers = async (ticket, eventType = 'created', additi
       if (!isAlreadyWatcher) {
         promises.push(createOrgWatcherNotification(ticket.requesterOrgUserId, ticket, eventType, additionalData));
       }
-    } else if (ticket.requesterType === 'client' && ticket.requester?.email) {
-      // Se for cliente, enviar email direto
+    } else if (!isInternalNote && !additionalData?.skipClientRequesterEmail && ticket.requesterType === 'client' && ticket.requester?.email) {
+      // Se for cliente, enviar email direto (exceto quando já enviado via email de resposta com threading)
       const isAlreadyWatcher = ticket.clientWatchers?.includes(ticket.requester.email);
       if (!isAlreadyWatcher) {
         logger.info(`📧 Notificando requester cliente: ${ticket.requester.email}`);
@@ -117,12 +119,19 @@ const createOrgWatcherNotification = async (userId, ticket, eventType, additiona
  */
 const sendWatcherEmail = async (email, ticket, eventType, watcherType, additionalData = {}) => {
   try {
-    const subject = `[${ticket.ticketNumber}] ${getEmailSubject(eventType)}`;
+    const subject = `[#${ticket.ticketNumber}] ${getEmailSubject(eventType)}`;
     const html = generateWatcherEmailBody(ticket, eventType, watcherType, additionalData);
+    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
 
     const result = await sendEmail({
+      organizationId: ticket.organizationId,
       to: email,
+      replyTo,
       subject: subject,
+      headers: {
+        'X-TDesk-Auto-Generated': 'true',
+        'X-TDesk-Ticket-Number': ticket.ticketNumber,
+      },
       html: html,
       text: `${subject}\n\n${getNotificationMessage(ticket, eventType, additionalData)}`
     });
