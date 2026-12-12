@@ -406,7 +406,8 @@ export const requestPasswordReset = async (req, res, next) => {
       email: user.email,
       name: user.name,
       token,
-      portalType: userType
+      portalType: userType,
+      organizationId: userType === 'provider' ? null : user.organizationId
     }).then((result) => {
       if (!result?.success) {
         logger.error(`Falha no envio assíncrono do token de recuperação para ${email}:`, result?.error);

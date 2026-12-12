@@ -429,7 +429,7 @@ export const sendClientAdminWelcomeEmail = async ({ email, name, clientName, ten
   }
 };
 
-export const sendPasswordResetEmail = async ({ email, name, token, portalType = 'organization', portalUrl }) => {
+export const sendPasswordResetEmail = async ({ email, name, token, portalType = 'organization', portalUrl, organizationId = null }) => {
   try {
     const normalizedPortalType = ['client', 'organization', 'provider'].includes(portalType)
       ? portalType
@@ -471,7 +471,8 @@ export const sendPasswordResetEmail = async ({ email, name, token, portalType = 
       to: email,
       subject: 'Recuperação de senha | T-Desk',
       html: baseTemplate('Recuperar senha', content),
-      text: `Utilize este token para redefinir a sua senha: ${token}. Link rápido: ${resetUrl}`
+      text: `Utilize este token para redefinir a sua senha: ${token}. Link rápido: ${resetUrl}`,
+      organizationId: normalizedPortalType === 'provider' ? null : organizationId
     });
 
     if (!result?.success) {

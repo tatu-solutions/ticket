@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import nodemailer from 'nodemailer';
 import logger from './logger.js';
+import { sendTenantEmail } from '../services/tenantEmailService.js';
 
 export const getSmtpConfig = (env = process.env) => {
   const port = parseInt(env.SMTP_PORT || env.EMAIL_PORT, 10) || 587;
@@ -28,37 +29,15 @@ let cachedConfigKey = null;
 const createTransporter = (env = process.env) => {
   const config = getSmtpConfig(env);
 
-  // Se não houver configuração SMTP, não criar transporter
   if (!config.auth.user || !config.auth.pass) {
-    logger.warn('Configuração SMTP não encontrada. Emails não serão enviados.');
     return null;
   }
 
-  const instance = nodemailer.createTransport(config);
-
-  // Verificar conexão apenas fora de testes se tiver credenciais válidas
-  if (env.NODE_ENV !== 'test') {
-    instance.verify((error) => {
-      if (error) {
-        logger.error('Erro ao conectar ao servidor SMTP:', {
-          host: config.host,
-          port: config.port,
-          secure: config.secure,
-          code: error.code,
-          message: error.message,
-        });
-      } else {
-        logger.info(`Servidor SMTP conectado (${config.host}:${config.port}, secure=${config.secure})`);
-      }
-    });
-  }
-
-  return instance;
+  return nodemailer.createTransport(config);
 };
 
 /**
- * Obtém (ou cria sob demanda) o transporter SMTP.
- * Evita que o transporter fique permanentemente null por ordem de hoisting ESM.
+ * Obtém (ou cria sob demanda) o transporter SMTP do .env.
  */
 export const getTransporter = (env = process.env) => {
   const config = getSmtpConfig(env);
@@ -82,39 +61,28 @@ export const resetTransporterCache = () => {
 
 export const transporter = getTransporter();
 
-export const sendEmail = async ({ to, subject, html, text }) => {
-  const activeTransporter = getTransporter();
-  if (!activeTransporter) {
-    logger.warn(`Email não enviado (SMTP não configurado): ${subject} para ${to}`);
-    return { success: false, message: 'SMTP não configurado' };
+/**
+ * Envia email usando o motor multi-tenant (Tenant -> Backoffice Provider -> .env).
+ * Suporta tanto sendEmail({ to, subject, html, text, organizationId, ... })
+ * quanto a assinatura posicional legada sendEmail(to, subject, html, text).
+ */
+export const sendEmail = async (optionsOrTo, legacySubject, legacyHtml, legacyText) => {
+  const payload =
+    typeof optionsOrTo === 'string'
+      ? {
+          to: optionsOrTo,
+          subject: legacySubject,
+          html: legacyHtml,
+          text: legacyText,
+        }
+      : optionsOrTo || {};
+
+  if (!payload.to) {
+    logger.warn('sendEmail chamado sem destinatário (to)');
+    return { success: false, error: 'Destinatário obrigatório' };
   }
 
-  const config = getSmtpConfig();
-
-  try {
-    const info = await activeTransporter.sendMail({
-      from: `"${process.env.SMTP_FROM_NAME || 'T-Desk'}" <${process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER}>`,
-      to,
-      subject,
-      text,
-      html,
-    });
-
-    logger.info(`Email enviado: ${info.messageId} para ${to}`);
-    return { success: true, messageId: info.messageId };
-  } catch (error) {
-    logger.error('Erro ao enviar email:', {
-      to,
-      subject,
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      code: error.code,
-      response: error.response,
-      message: error.message,
-    });
-    return { success: false, error: error.message, code: error.code };
-  }
+  return sendTenantEmail(payload);
 };
 
 export default { transporter, getTransporter, sendEmail };

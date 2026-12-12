@@ -118,10 +118,15 @@ router.post('/settings/integrations/generate-key', settingsController.generateAp
 
 // ==================== EMAIL SETTINGS ====================
 
-// Configurações de email
+// Configurações de email do próprio Provider (Backoffice)
 router.get('/settings/email', settingsController.getEmailSettings);
 router.put('/settings/email', settingsController.updateEmailSettings);
 router.post('/settings/email/test', settingsController.testEmail);
+
+// Configurações de email por Organização Tenant (gerido pelo Backoffice)
+router.get('/tenants/:id/email-settings', settingsController.getTenantEmailSettings);
+router.put('/tenants/:id/email-settings', settingsController.updateTenantEmailSettings);
+router.post('/tenants/:id/email-settings/test', settingsController.testTenantEmail);
 
 // ==================== AUDIT LOGS ====================
 

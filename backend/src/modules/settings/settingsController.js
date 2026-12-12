@@ -1,8 +1,13 @@
-import { Organization } from '../models/index.js';
+import { Organization, Direction, Department, Section } from '../models/index.js';
 import AuditLog from '../../models/AuditLog.js';
 import fs from 'fs';
 import path from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import {
+  sanitizeEmailConfigForClient,
+  buildStoredEmailConfig,
+  invalidateEmailConfigCache,
+  sendTenantEmail,
+} from '../../services/tenantEmailService.js';
 
 // Configurações padrão do provider
 const defaultSettings = {
@@ -382,42 +387,95 @@ export const getAuditLogs = async (req, res, next) => {
   }
 };
 
-// Configurações padrão de email
-const defaultEmailSettings = {
-  smtpHost: '',
-  smtpPort: '587',
-  smtpUser: '',
-  smtpSecure: true,
-  fromName: 'T-Desk',
-  fromEmail: '',
-  replyToEmail: ''
+// Helper para listar endereços de roteamento da estrutura organizacional
+const getOrganizationalEmailAddresses = async (organizationId) => {
+  if (!organizationId) return [];
+  try {
+    const [directions, departments, sections] = await Promise.all([
+      Direction.findAll({ where: { organizationId }, attributes: ['id', 'name', 'email', 'isActive'], order: [['name', 'ASC']] }),
+      Department.findAll({ where: { organizationId }, attributes: ['id', 'name', 'email', 'directionId', 'isActive'], order: [['name', 'ASC']] }),
+      Section.findAll({ where: { organizationId }, attributes: ['id', 'name', 'email', 'departmentId', 'isActive'], order: [['name', 'ASC']] }),
+    ]);
+
+    return [
+      ...directions.filter((d) => d.email).map((d) => ({ type: 'direction', typeLabel: 'Direção', id: d.id, name: d.name, email: d.email, isActive: d.isActive !== false })),
+      ...departments.filter((d) => d.email).map((d) => ({ type: 'department', typeLabel: 'Departamento', id: d.id, name: d.name, email: d.email, isActive: d.isActive !== false })),
+      ...sections.filter((s) => s.email).map((s) => ({ type: 'section', typeLabel: 'Secção', id: s.id, name: s.name, email: s.email, isActive: s.isActive !== false })),
+    ];
+  } catch (err) {
+    console.error('Erro ao buscar emails da estrutura organizacional:', err.message);
+    return [];
+  }
 };
 
-// GET /api/provider/settings/email - Obter configurações de email
+// Helper interno para atualizar/testar email de qualquer organização (provider ou tenant)
+const handleTestEmailForOrg = async ({ org, testRecipient, isProvider = false }) => {
+  const storedConfig = org?.settings?.email || {};
+  const result = await sendTenantEmail({
+    to: testRecipient,
+    subject: `🧪 Teste de Email - ${storedConfig.fromName || org?.name || 'T-Desk'}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <div style="background: #2563eb; color: white; padding: 24px; border-radius: 8px 8px 0 0;">
+          <h2 style="margin: 0;">✅ Configuração de Email Validada</h2>
+        </div>
+        <div style="background: #f9fafb; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;">
+          <p>Este é um email de teste enviado a partir de <strong>${org?.name || 'T-Desk'}</strong>.</p>
+          <p style="color: #4b5563; font-size: 13px;">
+            Origem: ${isProvider ? 'Portal Backoffice (Provider)' : 'Organização Tenant'}<br/>
+            Data/Hora: ${new Date().toISOString()}
+          </p>
+        </div>
+      </div>
+    `,
+    text: `Email de teste enviado com sucesso por ${org?.name || 'T-Desk'}.`,
+    organizationId: isProvider ? null : org?.id,
+  });
+
+  if (org) {
+    const updatedEmail = {
+      ...(org.settings?.email || {}),
+      lastVerifiedAt: result.success ? new Date().toISOString() : (org.settings?.email?.lastVerifiedAt || null),
+      lastError: result.success ? null : (result.error || result.message || 'Erro desconhecido no envio'),
+    };
+    await org.update({
+      settings: {
+        ...(org.settings || {}),
+        email: updatedEmail,
+      },
+    });
+    invalidateEmailConfigCache(isProvider ? null : org.id);
+  }
+
+  return result;
+};
+
+// GET /api/provider/settings/email - Obter configurações de email do Provider (Backoffice)
 export const getEmailSettings = async (req, res, next) => {
   try {
     const provider = await Organization.findOne({
       where: { type: 'provider' }
     });
 
-    const email = provider?.settings?.email || defaultEmailSettings;
+    const sanitized = sanitizeEmailConfigForClient(provider?.settings?.email || {}, {
+      isProvider: true,
+      organizationSlug: provider?.slug || 'provider',
+    });
 
     res.json({
       success: true,
-      ...email
+      ...sanitized,
+      emailConfig: sanitized,
     });
-
   } catch (error) {
     console.error('Erro ao obter configurações de email:', error);
     next(error);
   }
 };
 
-// PUT /api/provider/settings/email - Atualizar configurações de email
+// PUT /api/provider/settings/email - Atualizar configurações de email do Provider (Backoffice)
 export const updateEmailSettings = async (req, res, next) => {
   try {
-    const emailUpdates = req.body;
-
     const provider = await Organization.findOne({
       where: { type: 'provider' }
     });
@@ -429,35 +487,37 @@ export const updateEmailSettings = async (req, res, next) => {
       });
     }
 
-    // Não salvar senha se estiver vazia (manter a anterior)
-    const currentEmail = provider.settings?.email || {};
-    if (!emailUpdates.smtpPassword) {
-      emailUpdates.smtpPassword = currentEmail.smtpPassword;
-    }
+    const storedEmail = buildStoredEmailConfig(provider.settings?.email || {}, req.body || {}, {
+      isProvider: true,
+    });
 
-    const newSettings = {
-      ...(provider.settings || {}),
-      email: {
-        ...defaultEmailSettings,
-        ...emailUpdates
-      }
-    };
+    await provider.update({
+      settings: {
+        ...(provider.settings || {}),
+        email: storedEmail,
+      },
+    });
 
-    await provider.update({ settings: newSettings });
+    invalidateEmailConfigCache();
+
+    const sanitized = sanitizeEmailConfigForClient(storedEmail, {
+      isProvider: true,
+      organizationSlug: provider.slug || 'provider',
+    });
 
     res.json({
       success: true,
-      message: 'Configurações de email atualizadas',
-      ...newSettings.email
+      message: 'Configurações de email atualizadas com sucesso',
+      ...sanitized,
+      emailConfig: sanitized,
     });
-
   } catch (error) {
     console.error('Erro ao atualizar configurações de email:', error);
     next(error);
   }
 };
 
-// POST /api/provider/settings/email/test - Testar configurações de email
+// POST /api/provider/settings/email/test - Testar envio real do Backoffice (Provider)
 export const testEmail = async (req, res, next) => {
   try {
     const { email } = req.body;
@@ -469,17 +529,157 @@ export const testEmail = async (req, res, next) => {
       });
     }
 
-    // Simular envio de email (em produção, usar nodemailer)
-    // Por agora, apenas retornar sucesso
+    const provider = await Organization.findOne({ where: { type: 'provider' } });
+    const result = await handleTestEmailForOrg({ org: provider, testRecipient: email, isProvider: true });
+
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        error: result.error || result.message || 'Falha ao enviar email de teste',
+        details: result,
+      });
+    }
+
     res.json({
       success: true,
-      message: `Email de teste enviado para ${email}`
+      message: `Email de teste enviado com sucesso para ${email} via ${result.provider} (${result.source})`,
+      details: result,
     });
-
   } catch (error) {
     console.error('Erro ao enviar email de teste:', error);
     next(error);
   }
+};
+
+// ==================== TENANT EMAIL SETTINGS (Gerido pelo Backoffice) ====================
+
+// GET /api/provider/tenants/:id/email-settings | /api/organizations/:id/email-settings
+export const getTenantEmailSettings = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const org = await Organization.findByPk(id);
+
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const sanitized = sanitizeEmailConfigForClient(org.settings?.email || {}, {
+      isProvider: org.type === 'provider',
+      organizationSlug: org.slug || org.id,
+    });
+    const organizationalAddresses = await getOrganizationalEmailAddresses(org.id);
+
+    res.json({
+      success: true,
+      organization: { id: org.id, name: org.name, slug: org.slug, email: org.email },
+      ...sanitized,
+      emailConfig: sanitized,
+      organizationalAddresses,
+    });
+  } catch (error) {
+    console.error('Erro ao obter configurações de email da organização:', error);
+    next(error);
+  }
+};
+
+// PUT /api/provider/tenants/:id/email-settings | /api/organizations/:id/email-settings
+export const updateTenantEmailSettings = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const org = await Organization.findByPk(id);
+
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const storedEmail = buildStoredEmailConfig(org.settings?.email || {}, req.body || {}, {
+      isProvider: org.type === 'provider',
+    });
+
+    await org.update({
+      settings: {
+        ...(org.settings || {}),
+        email: storedEmail,
+      },
+    });
+
+    invalidateEmailConfigCache(org.id);
+
+    const sanitized = sanitizeEmailConfigForClient(storedEmail, {
+      isProvider: org.type === 'provider',
+      organizationSlug: org.slug || org.id,
+    });
+
+    res.json({
+      success: true,
+      message: 'Configurações de email da organização atualizadas com sucesso',
+      ...sanitized,
+      emailConfig: sanitized,
+    });
+  } catch (error) {
+    console.error('Erro ao atualizar configurações de email da organização:', error);
+    next(error);
+  }
+};
+
+// POST /api/provider/tenants/:id/email-settings/test | /api/organizations/:id/email-settings/test
+export const testTenantEmail = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ success: false, error: 'Email de teste é obrigatório' });
+    }
+
+    const org = await Organization.findByPk(id);
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const result = await handleTestEmailForOrg({
+      org,
+      testRecipient: email,
+      isProvider: org.type === 'provider',
+    });
+
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        error: result.error || result.message || 'Falha ao enviar email de teste',
+        details: result,
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Email de teste enviado com sucesso para ${email} via ${result.provider} (${result.source})`,
+      details: result,
+    });
+  } catch (error) {
+    console.error('Erro ao testar email da organização:', error);
+    next(error);
+  }
+};
+
+// ==================== ORGANIZATION PORTAL EMAIL SETTINGS (Própria Organização) ====================
+
+// GET /api/settings/email
+export const getOrganizationEmailSettings = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return getTenantEmailSettings(req, res, next);
+};
+
+// PUT /api/settings/email
+export const updateOrganizationEmailSettings = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return updateTenantEmailSettings(req, res, next);
+};
+
+// POST /api/settings/email/test
+export const testOrganizationEmail = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return testTenantEmail(req, res, next);
 };
 
 

@@ -61,6 +61,22 @@ export const organizationService = {
   async getClients(id, params = {}) {
     const response = await api.get(`/organizations/${id}/clients`, { params });
     return response.data;
+  },
+
+  // Configurações de email da organização (multi-tenant)
+  async getEmailSettings(id) {
+    const response = await api.get(`/organizations/${id}/email-settings`);
+    return response.data;
+  },
+
+  async updateEmailSettings(id, data) {
+    const response = await api.put(`/organizations/${id}/email-settings`, data);
+    return response.data;
+  },
+
+  async testEmail(id, email) {
+    const response = await api.post(`/organizations/${id}/email-settings/test`, { email });
+    return response.data;
   }
 };
 

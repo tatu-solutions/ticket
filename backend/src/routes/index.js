@@ -227,6 +227,7 @@ router.use('/provider', providerRoutes);
 
 // ==================== ORGANIZATIONS (Alias para Provider/Tenants - Compatibilidade Backoffice) ====================
 import * as providerController from '../modules/organizations/providerController.js';
+import * as settingsController from '../modules/settings/settingsController.js';
 
 // Rotas de organizações (alias para tenants)
 router.get('/organizations', authenticate, authorize('super-admin', 'provider-admin'), providerController.getTenants);
@@ -237,6 +238,14 @@ router.post('/organizations/:id/suspend', authenticate, authorize('super-admin',
 router.post('/organizations/:id/activate', authenticate, authorize('super-admin', 'provider-admin'), auditLog('update', 'organization'), providerController.activateTenant);
 router.get('/organizations/:id/users', authenticate, authorize('super-admin', 'provider-admin'), providerController.getOrganizationUsers);
 router.get('/organizations/:id/clients', authenticate, authorize('super-admin', 'provider-admin'), providerController.getOrganizationClients);
+router.get('/organizations/:id/email-settings', authenticate, authorize('super-admin', 'provider-admin'), settingsController.getTenantEmailSettings);
+router.put('/organizations/:id/email-settings', authenticate, authorize('super-admin', 'provider-admin'), auditLog('update', 'organization_email'), settingsController.updateTenantEmailSettings);
+router.post('/organizations/:id/email-settings/test', authenticate, authorize('super-admin', 'provider-admin'), settingsController.testTenantEmail);
+
+// ==================== ORGANIZATION EMAIL SETTINGS (Própria Organização Tenant) ====================
+router.get('/settings/email', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailSettings);
+router.put('/settings/email', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_email'), settingsController.updateOrganizationEmailSettings);
+router.post('/settings/email/test', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.testOrganizationEmail);
 
 // ==================== SAAS (Onboarding & Plan Management) ====================
 router.use('/saas', saasRoutes);

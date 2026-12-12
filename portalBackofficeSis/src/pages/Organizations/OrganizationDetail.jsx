@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit, Users, Building2, Calendar, Mail, Phone, MapPin } from 'lucide-react';
+import { ArrowLeft, Edit, Building2, Calendar, Mail, Phone, MapPin } from 'lucide-react';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import Loading from '../../components/common/Loading';
 import Table from '../../components/common/Table';
+import EmailConfigForm from '../../components/settings/EmailConfigForm';
 import organizationService from '../../services/organizationService';
 import { showError } from '../../utils/alerts';
 
@@ -74,6 +75,10 @@ const OrganizationDetail = () => {
     }
   ];
 
+  const loadEmailConfig = useCallback(() => organizationService.getEmailSettings(id), [id]);
+  const saveEmailConfig = useCallback((data) => organizationService.updateEmailSettings(id, data), [id]);
+  const testOrgEmail = useCallback((email) => organizationService.testEmail(id, email), [id]);
+
   if (loading) return <Loading />;
   if (!organization) return <div>Organização não encontrada</div>;
 
@@ -133,6 +138,16 @@ const OrganizationDetail = () => {
             }`}
           >
             Clientes ({clients.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('email')}
+            className={`pb-4 px-1 border-b-2 font-medium text-sm ${
+              activeTab === 'email'
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            Email (SMTP / API)
           </button>
         </nav>
       </div>
@@ -237,6 +252,15 @@ const OrganizationDetail = () => {
             emptyMessage="Nenhum cliente encontrado"
           />
         </Card>
+      )}
+
+      {activeTab === 'email' && (
+        <EmailConfigForm
+          isProvider={false}
+          loadConfig={loadEmailConfig}
+          saveConfig={saveEmailConfig}
+          sendTestEmail={testOrgEmail}
+        />
       )}
     </div>
   );
