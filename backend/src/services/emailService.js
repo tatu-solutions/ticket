@@ -437,14 +437,22 @@ export const sendPasswordResetEmail = async ({ email, name, token, portalType = 
 
     const fallbackPortalUrl = normalizedPortalType === 'client'
       ? (process.env.CLIENT_PORTAL_URL || 'http://localhost:5174')
-      : (process.env.ORGANIZATION_PORTAL_URL || 'http://localhost:5173');
+      : normalizedPortalType === 'provider'
+        ? (process.env.BACKOFFICE_PORTAL_URL || 'http://localhost:5175')
+        : (process.env.ORGANIZATION_PORTAL_URL || 'http://localhost:5173');
+
+    const portalLabel = normalizedPortalType === 'client'
+      ? 'do cliente'
+      : normalizedPortalType === 'provider'
+        ? 'do backoffice'
+        : 'da organização';
 
     const baseUrl = (portalUrl || fallbackPortalUrl).replace(/\/$/, '');
     const resetUrl = `${baseUrl}/reset-password?token=${token}&email=${encodeURIComponent(email)}&type=${normalizedPortalType}`;
 
     const content = `
       <p>Olá <strong>${name || 'utilizador'}</strong>,</p>
-      <p>Recebemos um pedido para redefinir a sua senha no portal ${normalizedPortalType === 'client' ? 'do cliente' : 'da organização'}.</p>
+      <p>Recebemos um pedido para redefinir a sua senha no portal ${portalLabel}.</p>
       <p>Utilize o código abaixo ou clique no botão para continuar:</p>
 
       <div class="verification-code" style="background: #f5f5f5; border: 1px solid #e5e7eb; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">

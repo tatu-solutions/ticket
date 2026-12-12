@@ -13,6 +13,45 @@ export const authService = {
     }
   },
 
+  async requestPasswordReset(email) {
+    try {
+      const { data } = await api.post('/auth/password-reset/request', {
+        email,
+        portalType: 'provider'
+      });
+      return data;
+    } catch (error) {
+      throw error.response?.data || error;
+    }
+  },
+
+  async validatePasswordResetToken(email, token) {
+    try {
+      const { data } = await api.post('/auth/password-reset/validate', {
+        email,
+        token,
+        portalType: 'provider'
+      });
+      return data;
+    } catch (error) {
+      throw error.response?.data || error;
+    }
+  },
+
+  async resetPasswordWithToken(email, token, newPassword) {
+    try {
+      const { data } = await api.post('/auth/password-reset/reset', {
+        email,
+        token,
+        newPassword,
+        portalType: 'provider'
+      });
+      return data;
+    } catch (error) {
+      throw error.response?.data || error;
+    }
+  },
+
   async getProfile() {
     try {
       const { data } = await api.get('/auth/profile');

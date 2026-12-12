@@ -1,23 +1,23 @@
-# Plano de Execução — Correção de 504 Gateway Timeout na Recuperação de Senha
+# Plano de Execução — Backoffice: Recuperação de Senha e Remoção de Credenciais Demo
 
 ## 1. Objetivo da Tarefa
-Corrigir o erro `504 Gateway Timeout` (60s Nginx) em `POST /api/auth/password-reset/request` causado por `await sendPasswordResetEmail(...)` bloqueando a resposta HTTP enquanto o Nodemailer aguarda até 120s (timeout padrão) por uma conexão SMTP lenta ou bloqueada na VPS.
+Ajustar o formulário de login do Portal Backoffice (`portalBackofficeSis`):
+1. Remover o bloco de **Credenciais Demo** (`superadmin@t-desk.com` / `Super@123`) exposto na tela de login.
+2. Implementar o fluxo completo de **Recuperação de Senha** (solicitar token por email → validar token + definir nova senha) utilizando os endpoints `/api/auth/password-reset/*` com `portalType: 'provider'`.
+3. Ajustar o email de recuperação no backend (`emailService.js`) para usar `BACKOFFICE_PORTAL_URL` e a descrição "do backoffice" quando `portalType === 'provider'`.
 
-## 2. Ficheiros a Criar/Alterar
-- **Alterar**: `backend/src/config/email.js` — exportar `getSmtpConfig()`, adicionar timeouts explícitos no Nodemailer (`connectionTimeout: 10000`, `greetingTimeout: 10000`, `socketTimeout: 15000`) e melhorar log de diagnóstico SMTP (`host`, `port`, `secure`, `code`).
-- **Alterar**: `backend/src/services/emailService.js` — propagar o resultado real de `sendEmail` em `sendPasswordResetEmail`.
-- **Alterar**: `backend/src/modules/auth/authController.js` — despachar `sendPasswordResetEmail` de forma assíncrona após gravar o token, eliminando `504 Gateway Timeout` e timing leak de enumeração de emails.
-- **Criar**: `backend/tests/unit/emailConfig.test.js` — testes unitários para `getSmtpConfig()` e timeouts SMTP.
-- **Alterar**: `backend/package.json` — incluir `tests/unit/emailConfig.test.js` em `test:unit:fast`.
+## 2. Ficheiros a Alterar
+- `portalBackofficeSis/src/services/authService.js`: adicionar `requestPasswordReset`, `validatePasswordResetToken` e `resetPasswordWithToken`.
+- `portalBackofficeSis/src/pages/Login.jsx`: remover Credenciais Demo, adicionar botão "Esqueceu a senha?" e fluxo completo de recuperação de senha em 2 passos.
+- `backend/src/services/emailService.js`: suportar `BACKOFFICE_PORTAL_URL` e rótulo "do backoffice" para `portalType === 'provider'`.
 
-## 3. Estratégia de Testes
-- Executar `npm run lint:backend` (ESLint 0 erros).
-- Executar `npm test` (Vitest 27 tests + Mocha `securityRoutes`, `corsConfig`, `publicPlans`, `emailConfig`).
+## 3. Estratégia de Testes e Validação
+- Executar `npx eslint src/pages/Login.jsx src/services/authService.js` em `portalBackofficeSis` (0 erros/warnings).
+- Executar `npm run check` na raiz (`lint:backend` + Vitest 27 tests + Mocha 12 tests + build dos 4 portais, incluindo `portalBackofficeSis`).
 
 ## 4. Checklist Atômico
-- [x] Adicionar timeouts SMTP e `getSmtpConfig()` em `backend/src/config/email.js`.
-- [x] Propagar resultado de `sendEmail` em `backend/src/services/emailService.js`.
-- [x] Tornar envio de email não-bloqueante em `requestPasswordReset` (`backend/src/modules/auth/authController.js`).
-- [x] Criar `backend/tests/unit/emailConfig.test.js` e adicionar ao `test:unit:fast`.
-- [x] Executar `npm run lint:backend` e `npm test` (exit code `0`).
-- [x] Versionar em `feature/fix-password-reset-timeout`, push e atualizar `QaS`.
+- [x] Adicionar suporte a `BACKOFFICE_PORTAL_URL` e rótulo "do backoffice" em `backend/src/services/emailService.js`.
+- [x] Adicionar métodos de recuperação de senha em `portalBackofficeSis/src/services/authService.js`.
+- [x] Remover Credenciais Demo e implementar recuperação de senha em `portalBackofficeSis/src/pages/Login.jsx`.
+- [x] Validar ESLint + `npm run check` (exit code `0`).
+- [x] Versionar em `feature/backoffice-password-reset`, fazer push e atualizar `QaS`.
