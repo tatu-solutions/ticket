@@ -459,15 +459,20 @@ export const sendPasswordResetEmail = async ({ email, name, token, portalType = 
       </p>
     `;
 
-    await sendEmail({
+    const result = await sendEmail({
       to: email,
       subject: 'Recuperação de senha | T-Desk',
       html: baseTemplate('Recuperar senha', content),
       text: `Utilize este token para redefinir a sua senha: ${token}. Link rápido: ${resetUrl}`
     });
 
+    if (!result?.success) {
+      logger.error(`Falha ao enviar email de recuperação para ${email}:`, result?.error || result?.message);
+      return { success: false, error: result?.error || result?.message || 'Falha no envio SMTP' };
+    }
+
     logger.info(`Email de recuperação enviado para: ${email}`);
-    return { success: true };
+    return { success: true, messageId: result.messageId };
   } catch (error) {
     logger.error('Erro ao enviar email de recuperação de senha:', error);
     return { success: false, error: error.message };

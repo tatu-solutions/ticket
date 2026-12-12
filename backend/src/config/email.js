@@ -1,17 +1,28 @@
 import nodemailer from 'nodemailer';
 import logger from './logger.js';
 
-const createTransporter = () => {
-  // Configuração para Gmail (pode ser alterada para outros provedores)
-  const config = {
-    host: process.env.SMTP_HOST || process.env.EMAIL_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.SMTP_PORT || process.env.EMAIL_PORT) || 587,
-    secure: process.env.SMTP_SECURE === 'true', // true for 465, false for other ports
+export const getSmtpConfig = (env = process.env) => {
+  const port = parseInt(env.SMTP_PORT || env.EMAIL_PORT, 10) || 587;
+  const secure = env.SMTP_SECURE !== undefined
+    ? env.SMTP_SECURE === 'true'
+    : port === 465;
+
+  return {
+    host: env.SMTP_HOST || env.EMAIL_HOST || 'smtp.gmail.com',
+    port,
+    secure,
+    connectionTimeout: parseInt(env.SMTP_CONNECTION_TIMEOUT_MS, 10) || 10000,
+    greetingTimeout: parseInt(env.SMTP_GREETING_TIMEOUT_MS, 10) || 10000,
+    socketTimeout: parseInt(env.SMTP_SOCKET_TIMEOUT_MS, 10) || 15000,
     auth: {
-      user: process.env.SMTP_USER || process.env.EMAIL_USER,
-      pass: process.env.SMTP_PASS || process.env.EMAIL_PASSWORD,
+      user: env.SMTP_USER || env.EMAIL_USER,
+      pass: env.SMTP_PASS || env.EMAIL_PASSWORD,
     },
   };
+};
+
+const createTransporter = () => {
+  const config = getSmtpConfig();
 
   // Se não houver configuração SMTP, não criar transporter
   if (!config.auth.user || !config.auth.pass) {
@@ -21,14 +32,22 @@ const createTransporter = () => {
 
   const transporter = nodemailer.createTransport(config);
 
-  // Verificar conexão apenas se tiver credenciais válidas
-  transporter.verify((error) => {
-    if (error) {
-      logger.error('Erro ao conectar ao servidor SMTP:', error);
-    } else {
-      logger.info('Servidor SMTP conectado e pronto para enviar emails');
-    }
-  });
+  // Verificar conexão apenas fora de testes se tiver credenciais válidas
+  if (process.env.NODE_ENV !== 'test') {
+    transporter.verify((error) => {
+      if (error) {
+        logger.error('Erro ao conectar ao servidor SMTP:', {
+          host: config.host,
+          port: config.port,
+          secure: config.secure,
+          code: error.code,
+          message: error.message,
+        });
+      } else {
+        logger.info(`Servidor SMTP conectado (${config.host}:${config.port}, secure=${config.secure})`);
+      }
+    });
+  }
 
   return transporter;
 };

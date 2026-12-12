@@ -400,11 +400,19 @@ export const requestPasswordReset = async (req, res, next) => {
       passwordResetExpires: expiresAt
     });
 
-    await sendPasswordResetEmail({
+    // Enviar email de forma não-bloqueante para evitar 504 Gateway Timeout caso o SMTP demore
+    // e para evitar timing attacks na verificação de existência de email
+    sendPasswordResetEmail({
       email: user.email,
       name: user.name,
       token,
       portalType: userType
+    }).then((result) => {
+      if (!result?.success) {
+        logger.error(`Falha no envio assíncrono do token de recuperação para ${email}:`, result?.error);
+      }
+    }).catch((err) => {
+      logger.error(`Erro inesperado ao enviar token de recuperação para ${email}:`, err);
     });
 
     logger.info(`Token de recuperação gerado para ${email} (${userType})`);
