@@ -1,10 +1,9 @@
-import { Bell, Search, Moon, Sun } from 'lucide-react';
+import { Bell, Search } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
-import useThemeStore from '../../store/themeStore';
+import ThemeToggle from './ThemeToggle';
 
 const Header = () => {
   const { user } = useAuthStore();
-  const { theme, toggleTheme } = useThemeStore();
 
   return (
     <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 h-16 flex items-center justify-between px-6">
@@ -23,17 +22,7 @@ const Header = () => {
       {/* Right Section */}
       <div className="flex items-center gap-4 ml-6">
         {/* Theme Toggle */}
-        <button 
-          onClick={toggleTheme}
-          className="p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
-          title={theme === 'light' ? 'Ativar modo escuro' : 'Ativar modo claro'}
-        >
-          {theme === 'light' ? (
-            <Moon className="w-6 h-6" />
-          ) : (
-            <Sun className="w-6 h-6" />
-          )}
-        </button>
+        <ThemeToggle />
 
         {/* Notifications */}
         <button className="relative p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">

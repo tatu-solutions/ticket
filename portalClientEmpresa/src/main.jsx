@@ -4,6 +4,9 @@ import './utils/suppressWarnings'
 import App from './App.jsx'
 import './index.css'
 import 'react-quill/dist/quill.snow.css'
+import { useThemeStore } from './store/themeStore'
+
+useThemeStore.getState().initTheme()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

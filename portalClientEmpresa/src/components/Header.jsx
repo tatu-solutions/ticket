@@ -1,14 +1,13 @@
-import { Menu, Moon, Sun, LogOut, User, ChevronDown } from 'lucide-react'
+import { Menu, LogOut, User, ChevronDown } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
-import { useThemeStore } from '../store/themeStore'
 import { useNavigate } from 'react-router-dom'
 import { useState, useRef, useEffect } from 'react'
 import NotificationBell from './NotificationBell'
 import ContextSwitcher from './ContextSwitcher'
+import ThemeToggle from './ThemeToggle'
 
 const Header = ({ toggleSidebar }) => {
   const { user, logout } = useAuthStore()
-  const { theme, toggleTheme } = useThemeStore()
   const navigate = useNavigate()
   const [showUserMenu, setShowUserMenu] = useState(false)
   const menuRef = useRef(null)
@@ -51,17 +50,7 @@ const Header = ({ toggleSidebar }) => {
         </div>
 
         {/* Theme Toggle */}
-        <button
-          onClick={toggleTheme}
-          className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-          aria-label="Alternar tema"
-        >
-          {theme === 'light' ? (
-            <Moon className="w-4 h-4 sm:w-5 sm:h-5" />
-          ) : (
-            <Sun className="w-4 h-4 sm:w-5 sm:h-5" />
-          )}
-        </button>
+        <ThemeToggle />
 
         {/* Notifications */}
         <NotificationBell />
