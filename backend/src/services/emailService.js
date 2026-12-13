@@ -1,5 +1,13 @@
 import { sendEmail } from '../config/email.js';
+import emailRouterService from './emailRouterService.js';
+import { escapeHtml, formatSafeHtmlText } from '../utils/emailInboundUtils.js';
 import logger from '../config/logger.js';
+
+const getOrgPortalUrl = () =>
+  (process.env.ORGANIZATION_PORTAL_URL || process.env.FRONTEND_URL || 'https://tdesk-organizacao.tatusolutions.com').replace(/\/+$/, '');
+
+const getClientPortalUrl = () =>
+  (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com').replace(/\/+$/, '');
 
 /**
  * Template base HTML para emails
@@ -97,21 +105,22 @@ const baseTemplate = (title, content) => `
  */
 export const notifyNewTicket = async (ticket, requester, assignee) => {
   try {
-    const ticketUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/tickets/${ticket.id}`;
+    const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
+    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
     
     const content = `
-      <p>Olá${assignee ? ` <strong>${assignee.name}</strong>` : ''},</p>
+      <p>Olá${assignee ? ` <strong>${escapeHtml(assignee.name)}</strong>` : ''},</p>
       <p>Um novo ticket foi criado${assignee ? ' e atribuído a você' : ''}:</p>
       
       <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${ticket.ticketNumber}</p>
-        <p><strong>Assunto:</strong> ${ticket.subject}</p>
-        <p><strong>Prioridade:</strong> <span class="badge badge-${ticket.priority?.toLowerCase() || 'medium'}">${ticket.priority || 'Média'}</span></p>
-        <p><strong>Solicitante:</strong> ${requester.name} (${requester.email})</p>
+        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)}</p>
+        <p><strong>Assunto:</strong> ${escapeHtml(ticket.subject)}</p>
+        <p><strong>Prioridade:</strong> <span class="badge badge-${escapeHtml(ticket.priority?.toLowerCase() || 'medium')}">${escapeHtml(ticket.priority || 'Média')}</span></p>
+        <p><strong>Solicitante:</strong> ${escapeHtml(requester?.name)} (${escapeHtml(requester?.email)})</p>
       </div>
       
       <p><strong>Descrição:</strong></p>
-      <p>${ticket.description}</p>
+      <p>${formatSafeHtmlText(ticket.description)}</p>
       
       <a href="${ticketUrl}" class="button">Ver Ticket</a>
     `;
@@ -123,13 +132,15 @@ export const notifyNewTicket = async (ticket, requester, assignee) => {
       recipients.push(assignee.email);
     }
     
-    // Enviar para todos os admins se não houver atribuição
-    // TODO: Buscar admins da organização
-    
     for (const email of recipients) {
       await sendEmail({
+        organizationId: ticket.organizationId || null,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        replyTo,
         to: email,
-        subject: `Novo Ticket #${ticket.ticketNumber} - ${ticket.subject}`,
+        subject: `[#${ticket.ticketNumber}] Novo Ticket - ${ticket.subject}`,
+        headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
         html: baseTemplate('Novo Ticket Criado', content),
         text: `Novo ticket #${ticket.ticketNumber}: ${ticket.subject}\n\nDescrição: ${ticket.description}`
       });
@@ -146,29 +157,35 @@ export const notifyNewTicket = async (ticket, requester, assignee) => {
  */
 export const notifyNewComment = async (ticket, comment, author, recipients) => {
   try {
-    const ticketUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/tickets/${ticket.id}`;
+    const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
+    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
     
     const content = `
       <p>Olá,</p>
-      <p><strong>${author.name}</strong> adicionou um ${comment.isInternal ? 'comentário interno' : 'comentário'} ao ticket:</p>
+      <p><strong>${escapeHtml(author?.name)}</strong> adicionou um ${comment.isInternal ? 'comentário interno' : 'comentário'} ao ticket:</p>
       
       <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${ticket.ticketNumber} - ${ticket.subject}</p>
+        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)} - ${escapeHtml(ticket.subject)}</p>
         ${comment.isInternal ? '<p><strong>🔒 Comentário Interno</strong> (visível apenas para agentes)</p>' : ''}
       </div>
       
       <p><strong>Comentário:</strong></p>
-      <p>${comment.content}</p>
+      <p>${formatSafeHtmlText(comment.content)}</p>
       
       <a href="${ticketUrl}" class="button">Ver Ticket</a>
     `;
 
     for (const email of recipients) {
       await sendEmail({
+        organizationId: ticket.organizationId || null,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        replyTo,
         to: email,
-        subject: `Novo comentário no ticket #${ticket.ticketNumber}`,
+        subject: `[#${ticket.ticketNumber}] Novo comentário`,
+        headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
         html: baseTemplate('Novo Comentário', content),
-        text: `${author.name} comentou no ticket #${ticket.ticketNumber}:\n\n${comment.content}`
+        text: `${author?.name || 'Utilizador'} comentou no ticket #${ticket.ticketNumber}:\n\n${comment.content}`
       });
     }
 
@@ -183,7 +200,8 @@ export const notifyNewComment = async (ticket, comment, author, recipients) => {
  */
 export const notifyStatusChange = async (ticket, oldStatus, newStatus, changedBy, recipients) => {
   try {
-    const ticketUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/tickets/${ticket.id}`;
+    const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
+    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
     
     const statusLabels = {
       novo: 'Novo',
@@ -195,12 +213,12 @@ export const notifyStatusChange = async (ticket, oldStatus, newStatus, changedBy
 
     const content = `
       <p>Olá,</p>
-      <p>O status do ticket foi alterado por <strong>${changedBy.name}</strong>:</p>
+      <p>O status do ticket foi alterado por <strong>${escapeHtml(changedBy?.name)}</strong>:</p>
       
       <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${ticket.ticketNumber} - ${ticket.subject}</p>
-        <p><strong>Status Anterior:</strong> ${statusLabels[oldStatus] || oldStatus}</p>
-        <p><strong>Novo Status:</strong> ${statusLabels[newStatus] || newStatus}</p>
+        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)} - ${escapeHtml(ticket.subject)}</p>
+        <p><strong>Status Anterior:</strong> ${escapeHtml(statusLabels[oldStatus] || oldStatus)}</p>
+        <p><strong>Novo Status:</strong> ${escapeHtml(statusLabels[newStatus] || newStatus)}</p>
       </div>
       
       <a href="${ticketUrl}" class="button">Ver Ticket</a>
@@ -208,10 +226,15 @@ export const notifyStatusChange = async (ticket, oldStatus, newStatus, changedBy
 
     for (const email of recipients) {
       await sendEmail({
+        organizationId: ticket.organizationId || null,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        replyTo,
         to: email,
-        subject: `Ticket #${ticket.ticketNumber} - Status alterado para ${statusLabels[newStatus]}`,
+        subject: `[#${ticket.ticketNumber}] Status alterado para ${statusLabels[newStatus] || newStatus}`,
+        headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
         html: baseTemplate('Status Alterado', content),
-        text: `O ticket #${ticket.ticketNumber} teve seu status alterado para ${statusLabels[newStatus]}`
+        text: `O ticket #${ticket.ticketNumber} teve seu status alterado para ${statusLabels[newStatus] || newStatus}`
       });
     }
 
@@ -228,27 +251,33 @@ export const notifyTicketAssignment = async (ticket, assignee, assignedBy) => {
   try {
     if (!assignee?.email) return;
 
-    const ticketUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/tickets/${ticket.id}`;
+    const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
+    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
     
     const content = `
-      <p>Olá <strong>${assignee.name}</strong>,</p>
-      <p>Um ticket foi atribuído a você por <strong>${assignedBy.name}</strong>:</p>
+      <p>Olá <strong>${escapeHtml(assignee.name)}</strong>,</p>
+      <p>Um ticket foi atribuído a você por <strong>${escapeHtml(assignedBy?.name)}</strong>:</p>
       
       <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${ticket.ticketNumber}</p>
-        <p><strong>Assunto:</strong> ${ticket.subject}</p>
-        <p><strong>Prioridade:</strong> <span class="badge badge-${ticket.priority?.toLowerCase() || 'medium'}">${ticket.priority || 'Média'}</span></p>
+        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)}</p>
+        <p><strong>Assunto:</strong> ${escapeHtml(ticket.subject)}</p>
+        <p><strong>Prioridade:</strong> <span class="badge badge-${escapeHtml(ticket.priority?.toLowerCase() || 'medium')}">${escapeHtml(ticket.priority || 'Média')}</span></p>
       </div>
       
       <p><strong>Descrição:</strong></p>
-      <p>${ticket.description}</p>
+      <p>${formatSafeHtmlText(ticket.description)}</p>
       
       <a href="${ticketUrl}" class="button">Ver Ticket</a>
     `;
 
     await sendEmail({
+      organizationId: ticket.organizationId || null,
+      ticketId: ticket.id,
+      ticketNumber: ticket.ticketNumber,
+      replyTo,
       to: assignee.email,
-      subject: `Ticket #${ticket.ticketNumber} atribuído a você`,
+      subject: `[#${ticket.ticketNumber}] Ticket atribuído a você`,
+      headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
       html: baseTemplate('Ticket Atribuído', content),
       text: `O ticket #${ticket.ticketNumber} foi atribuído a você`
     });
@@ -266,26 +295,32 @@ export const notifyRequesterResponse = async (ticket, comment, agent) => {
   try {
     if (!ticket.requester?.email || comment.isInternal) return;
 
-    const ticketUrl = `${process.env.FRONTEND_URL || 'http://localhost:3001'}/tickets/${ticket.id}`;
+    const ticketUrl = `${getClientPortalUrl()}/tickets/${ticket.id}`;
+    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
     
     const content = `
-      <p>Olá <strong>${ticket.requester.name}</strong>,</p>
+      <p>Olá <strong>${escapeHtml(ticket.requester.name)}</strong>,</p>
       <p>Há uma nova resposta no seu ticket:</p>
       
       <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${ticket.ticketNumber} - ${ticket.subject}</p>
-        <p><strong>Respondido por:</strong> ${agent.name}</p>
+        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)} - ${escapeHtml(ticket.subject)}</p>
+        <p><strong>Respondido por:</strong> ${escapeHtml(agent?.name)}</p>
       </div>
       
       <p><strong>Resposta:</strong></p>
-      <p>${comment.content}</p>
+      <p>${formatSafeHtmlText(comment.content)}</p>
       
       <a href="${ticketUrl}" class="button">Ver Ticket</a>
     `;
 
     await sendEmail({
+      organizationId: ticket.organizationId || null,
+      ticketId: ticket.id,
+      ticketNumber: ticket.ticketNumber,
+      replyTo,
       to: ticket.requester.email,
-      subject: `Resposta no ticket #${ticket.ticketNumber}`,
+      subject: `[#${ticket.ticketNumber}] Nova resposta no seu ticket`,
+      headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
       html: baseTemplate('Nova Resposta', content),
       text: `Há uma nova resposta no seu ticket #${ticket.ticketNumber}`
     });
@@ -384,18 +419,18 @@ export const sendWelcomeEmail = async (email, name, organizationName, portalUrl,
   }
 };
 
-export const sendClientAdminWelcomeEmail = async ({ email, name, clientName, tenantName, portalUrl }) => {
+export const sendClientAdminWelcomeEmail = async ({ email, name, clientName, tenantName, portalUrl, organizationId = null }) => {
   try {
-    const accessUrl = portalUrl || process.env.CLIENT_PORTAL_URL || process.env.FRONTEND_URL || 'http://localhost:5173';
+    const accessUrl = portalUrl || getClientPortalUrl();
 
     const content = `
-      <p>Olá <strong>${name}</strong>,</p>
-      <p>A empresa <strong>${clientName}</strong> foi configurada no T-Desk por <strong>${tenantName || 'a sua equipa de suporte'}</strong>.</p>
+      <p>Olá <strong>${escapeHtml(name)}</strong>,</p>
+      <p>A empresa <strong>${escapeHtml(clientName)}</strong> foi configurada no T-Desk por <strong>${escapeHtml(tenantName || 'a sua equipa de suporte')}</strong>.</p>
 
       <div class="info-box" style="background: #e8f0ff; border: 1px solid #c3d4ff; border-radius: 8px; padding: 20px; margin: 20px 0;">
         <h3 style="margin: 0 0 15px 0; color: #1d4ed8;">🔐 Acesso ao Portal do Cliente</h3>
         <p style="margin: 5px 0;"><strong>Portal:</strong> <a href="${accessUrl}">${accessUrl}</a></p>
-        <p style="margin: 5px 0;"><strong>Email:</strong> ${email}</p>
+        <p style="margin: 5px 0;"><strong>Email:</strong> ${escapeHtml(email)}</p>
       </div>
 
       <p><strong>Próximos passos sugeridos:</strong></p>
@@ -410,11 +445,12 @@ export const sendClientAdminWelcomeEmail = async ({ email, name, clientName, ten
 
       <div class="support-info" style="background: #f8f9fa; border-left: 4px solid #1d4ed8; padding: 15px; margin: 30px 0;">
         <p style="margin: 0;"><strong>Precisa de ajuda?</strong></p>
-        <p style="margin: 5px 0 0 0;">Contacte a equipa de suporte do T-Desk ou o administrador da organização ${tenantName || ''}.</p>
+        <p style="margin: 5px 0 0 0;">Contacte a equipa de suporte do T-Desk ou o administrador da organização ${escapeHtml(tenantName || '')}.</p>
       </div>
     `;
 
     await sendEmail({
+      organizationId,
       to: email,
       subject: `Bem-vindo ao Portal do Cliente - ${clientName}`,
       html: baseTemplate('Portal do Cliente disponível', content),

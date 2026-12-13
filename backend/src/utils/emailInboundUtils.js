@@ -369,6 +369,25 @@ export const normalizeInboundWebhookPayload = (body = {}) => {
   };
 };
 
+/**
+ * Escapa caracteres especiais HTML para prevenir XSS ou quebra de layout em emails.
+ */
+export const escapeHtml = (input = '') => {
+  return String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
+/**
+ * Escapa HTML e converte quebras de linha em <br/> para renderização segura em emails.
+ */
+export const formatSafeHtmlText = (input = '') => {
+  return escapeHtml(input).replace(/\r?\n/g, '<br/>');
+};
+
 export default {
   extractSingleEmail,
   extractEmailList,
@@ -379,4 +398,6 @@ export default {
   cleanEmailReplyBody,
   isSafeAttachment,
   normalizeInboundWebhookPayload,
+  escapeHtml,
+  formatSafeHtmlText,
 };

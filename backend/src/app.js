@@ -12,6 +12,22 @@ import { corsOptions } from './config/cors.js';
 
 const app = express();
 
+// Confiar no proxy reverso (Nginx) para obter IP real do cliente em rate limiting e auditoria
+app.set('trust proxy', 1);
+
+/**
+ * Garante um windowMs seguro (entre 1 minuto e 24 horas), prevenindo TimeoutOverflowWarning (32-bit int)
+ * caso RATE_LIMIT_WINDOW_MS esteja mal configurado no .env (ex: 1e+21).
+ */
+export const parseSafeRateLimitWindowMs = (rawValue) => {
+  const DEFAULT_WINDOW = 15 * 60 * 1000; // 15 minutos
+  const MIN_WINDOW = 60 * 1000; // 1 minuto
+  const MAX_WINDOW = 24 * 60 * 60 * 1000; // 24 horas (bem abaixo de 2^31-1 ms)
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_WINDOW;
+  return Math.min(Math.max(Math.floor(parsed), MIN_WINDOW), MAX_WINDOW);
+};
+
 // Segurança - configurar helmet para permitir imagens de qualquer origem
 app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" },
@@ -29,14 +45,16 @@ app.use(cors(corsOptions));
 
 // Rate limiting (mais permissivo em desenvolvimento)
 const limiter = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000, // 15 minutos
-  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS) || (process.env.NODE_ENV === 'production' ? 100 : 1000), // 1000 em dev, 100 em prod
+  windowMs: parseSafeRateLimitWindowMs(process.env.RATE_LIMIT_WINDOW_MS),
+  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS, 10) || (process.env.NODE_ENV === 'production' ? 200 : 1000),
   message: 'Muitas requisições deste IP, tente novamente mais tarde.',
   standardHeaders: true,
   legacyHeaders: false,
-  // Skip rate limit para requests de mesmo usuário autenticado
   skip: (req) => {
-    // Não aplicar rate limit em desenvolvimento local
+    // Não bloquear webhooks legítimos (Email Inbound / TPagamento) nem dev local
+    if (req.path?.startsWith('/webhooks/')) {
+      return true;
+    }
     if (process.env.NODE_ENV === 'development' && (req.ip === '::1' || req.ip === '127.0.0.1')) {
       return true;
     }

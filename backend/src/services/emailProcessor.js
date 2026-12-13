@@ -24,6 +24,8 @@ import {
   detectAutoReplyOrLoop,
   cleanEmailReplyBody,
   isSafeAttachment,
+  escapeHtml,
+  formatSafeHtmlText,
 } from '../utils/emailInboundUtils.js';
 import logger from '../config/logger.js';
 import { v4 as uuidv4 } from 'uuid';
@@ -1020,6 +1022,8 @@ class EmailProcessor {
 
       await sendTenantEmail({
         organizationId: ticket.organizationId,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
         to: agent.email,
         replyTo,
         subject: `[#${ticket.ticketNumber}] Nova resposta por email`,
@@ -1029,11 +1033,11 @@ class EmailProcessor {
         },
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h3 style="color: #2563eb;">Nova resposta no ticket #${ticket.ticketNumber}</h3>
-            <p><strong>Assunto:</strong> ${ticket.subject}</p>
-            <p><strong>Remetente:</strong> ${senderName}</p>
+            <h3 style="color: #2563eb;">Nova resposta no ticket #${escapeHtml(ticket.ticketNumber)}</h3>
+            <p><strong>Assunto:</strong> ${escapeHtml(ticket.subject)}</p>
+            <p><strong>Remetente:</strong> ${escapeHtml(senderName)}</p>
             <blockquote style="border-left: 3px solid #2563eb; padding-left: 12px; margin: 16px 0; color: #374151;">
-              ${String(comment.content || '').replace(/\n/g, '<br/>')}
+              ${formatSafeHtmlText(comment.content || '')}
             </blockquote>
             <p><a href="${orgPortalUrl}/tickets/${ticket.id}" style="display: inline-block; padding: 10px 18px; background: #2563eb; color: #fff; text-decoration: none; border-radius: 6px;">Abrir Ticket no Portal</a></p>
           </div>
@@ -1069,13 +1073,13 @@ class EmailProcessor {
     let updatesList = '';
 
     if (updates.status) {
-      updatesList += `<li>Status alterado para: <strong>${updates.status}</strong></li>`;
+      updatesList += `<li>Status alterado para: <strong>${escapeHtml(updates.status)}</strong></li>`;
     }
     if (updates.priority) {
-      updatesList += `<li>Prioridade alterada para: <strong>${updates.priority}</strong></li>`;
+      updatesList += `<li>Prioridade alterada para: <strong>${escapeHtml(updates.priority)}</strong></li>`;
     }
     if (updates.assignee) {
-      updatesList += `<li>Atribuído para: <strong>${updates.assignee}</strong></li>`;
+      updatesList += `<li>Atribuído para: <strong>${escapeHtml(updates.assignee)}</strong></li>`;
     }
     if (updates.comment) {
       updatesList += `<li>Novo comentário adicionado</li>`;
@@ -1085,13 +1089,13 @@ class EmailProcessor {
 
     return `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2 style="color: #2563eb;">Atualização do Ticket #${ticket.ticketNumber}</h2>
+        <h2 style="color: #2563eb;">Atualização do Ticket #${escapeHtml(ticket.ticketNumber)}</h2>
         <p>O seu ticket foi atualizado:</p>
         <ul>${updatesList}</ul>
         ${updates.comment ? `
           <div style="background-color: #f3f4f6; padding: 15px; border-radius: 5px; margin-top: 20px;">
             <strong>Comentário:</strong>
-            <p>${updates.comment}</p>
+            <p>${formatSafeHtmlText(updates.comment)}</p>
           </div>
         ` : ''}
         <p style="margin-top: 24px;">

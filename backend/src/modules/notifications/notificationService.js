@@ -1,9 +1,24 @@
 import { Op } from 'sequelize';
 import Notification from './notificationModel.js';
-import { OrganizationUser, ClientUser } from '../models/index.js';
+import { OrganizationUser, ClientUser, Ticket } from '../models/index.js';
 import logger from '../../config/logger.js';
 import { sendEmail } from '../../config/email.js';
+import emailRouterService from '../../services/emailRouterService.js';
+import { escapeHtml, formatSafeHtmlText } from '../../utils/emailInboundUtils.js';
 import { emitNotification } from '../../socket/index.js';
+
+/**
+ * Resolve a URL base correta do portal conforme o tipo de destinatário.
+ */
+export const resolvePortalBaseUrl = (recipientType, env = process.env) => {
+  if (recipientType === 'organization') {
+    return (env.ORGANIZATION_PORTAL_URL || env.FRONTEND_URL || 'https://tdesk-organizacao.tatusolutions.com').replace(/\/+$/, '');
+  }
+  if (recipientType === 'provider') {
+    return (env.BACKOFFICE_PORTAL_URL || 'https://tdesk-backoffice.tatusolutions.com').replace(/\/+$/, '');
+  }
+  return (env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com').replace(/\/+$/, '');
+};
 
 /**
  * Criar notificação
@@ -40,8 +55,12 @@ export const createBulkNotifications = async (notifications) => {
     const created = await Notification.bulkCreate(notifications);
     logger.info(`${created.length} notificações criadas em massa`);
     
-    // Enviar e-mails em background
-    created.forEach(notification => {
+    // Enviar e-mails em background (respeitando flag sendEmail: false para evitar emails duplicados)
+    created.forEach((notification, index) => {
+      const originalData = notifications[index];
+      if (originalData?.sendEmail === false) {
+        return;
+      }
       sendNotificationEmail(notification).catch(err => 
         logger.error('Erro ao enviar e-mail de notificação:', err)
       );
@@ -220,7 +239,23 @@ const sendNotificationEmail = async (notification) => {
       return;
     }
 
-    // Criar HTML do email
+    const portalBaseUrl = resolvePortalBaseUrl(notification.recipientType);
+    const fullLink = notification.link ? `${portalBaseUrl}${notification.link}` : '';
+
+    // Resolver Reply-To da unidade organizacional se a notificação estiver associada a um ticket
+    let replyTo;
+    let ticketNumber = notification.data?.ticketNumber || null;
+    if (notification.ticketId) {
+      const ticket = await Ticket.findByPk(notification.ticketId, {
+        attributes: ['id', 'ticketNumber', 'organizationId', 'directionId', 'departmentId', 'sectionId'],
+      });
+      if (ticket) {
+        ticketNumber = ticketNumber || ticket.ticketNumber;
+        replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
+      }
+    }
+
+    // Criar HTML do email (com escape seguro contra XSS / quebra de layout)
     const html = `
       <!DOCTYPE html>
       <html>
@@ -229,9 +264,9 @@ const sendNotificationEmail = async (notification) => {
         <style>
           body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
           .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-          .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 8px 8px 0 0; }
+          .header { background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); color: white; padding: 20px; border-radius: 8px 8px 0 0; }
           .content { background: #f9f9f9; padding: 20px; border-radius: 0 0 8px 8px; }
-          .button { display: inline-block; padding: 12px 24px; background: #667eea; color: white; text-decoration: none; border-radius: 6px; margin-top: 15px; }
+          .button { display: inline-block; padding: 12px 24px; background: #2563eb; color: white; text-decoration: none; border-radius: 6px; margin-top: 15px; }
           .footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }
           .priority-high { border-left: 4px solid #ef4444; padding-left: 12px; }
           .priority-normal { border-left: 4px solid #3b82f6; padding-left: 12px; }
@@ -243,27 +278,37 @@ const sendNotificationEmail = async (notification) => {
             <h2 style="margin: 0;">T-Desk</h2>
           </div>
           <div class="content">
-            <p>Olá <strong>${recipient.name}</strong>,</p>
+            <p>Olá <strong>${escapeHtml(recipient.name)}</strong>,</p>
             <div class="priority-${notification.priority === 'high' ? 'high' : 'normal'}">
-              <h3>${notification.title}</h3>
-              <p>${notification.message}</p>
+              <h3>${escapeHtml(notification.title)}</h3>
+              <p>${formatSafeHtmlText(notification.message)}</p>
             </div>
-            ${notification.link ? `<a href="${process.env.CLIENT_PORTAL_URL || 'http://localhost:5174'}${notification.link}" class="button">Ver Detalhes</a>` : ''}
+            ${fullLink ? `<a href="${fullLink}" class="button">Ver Detalhes</a>` : ''}
           </div>
           <div class="footer">
-            <p>Esta é uma notificação automática do T-Desk. Por favor, não responda a este email.</p>
+            <p>Esta é uma notificação automática do T-Desk.</p>
           </div>
         </div>
       </body>
       </html>
     `;
 
-    const text = `${notification.title}\n\n${notification.message}\n\n${notification.link ? `Ver detalhes: ${process.env.CLIENT_PORTAL_URL || 'http://localhost:5174'}${notification.link}` : ''}`;
+    const text = `${notification.title}\n\n${notification.message}\n\n${fullLink ? `Ver detalhes: ${fullLink}` : ''}`;
 
-    // Enviar email
+    // Enviar email usando o servidor configurado da organização (multi-tenant)
     const result = await sendEmail({
+      organizationId: notification.organizationId || null,
+      ticketId: notification.ticketId || null,
+      ticketNumber,
+      replyTo,
       to: recipient.email,
-      subject: notification.title,
+      subject: ticketNumber && !String(notification.title || '').includes(ticketNumber)
+        ? `[#${ticketNumber}] ${notification.title}`
+        : notification.title,
+      headers: {
+        'X-TDesk-Auto-Generated': 'true',
+        ...(ticketNumber ? { 'X-TDesk-Ticket-Number': ticketNumber } : {}),
+      },
       html,
       text
     });
@@ -504,7 +549,9 @@ export const notifyNewComment = async (ticket, comment, authorId, authorType, au
       
       recipients.push({
         recipientId: ticket.requesterId,
-        recipientType
+        recipientType,
+        // Quando um agente responde publicamente, sendTicketPublicReplyEmail já envia o email completo com threading RFC 5322
+        sendEmail: authorType === 'client',
       });
       logger.info(`✅ [notifyNewComment] Adicionado requester: ${ticket.requesterId} (tipo: ${recipientType})`);
     } else {

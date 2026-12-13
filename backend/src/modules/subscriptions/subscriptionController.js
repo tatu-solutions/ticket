@@ -1,5 +1,4 @@
-import { Subscription, Plan, Organization } from '../models/index.js';
-import User from '../users/userModel.js';
+import { Subscription, Plan, Organization, OrganizationUser } from '../models/index.js';
 import Client from '../clients/clientModel.js';
 import Ticket from '../tickets/ticketModel.js';
 import { Op } from 'sequelize';
@@ -502,9 +501,9 @@ export const getCurrentOrganizationSubscription = async (req, res, next) => {
 
     // Calcular uso atual com queries reais
     
-    // Contar usuários ativos da organização
-    const usersCount = await User.count({
-      where: { 
+    // Contar usuários ativos da organização (tabela organization_users)
+    const usersCount = await OrganizationUser.count({
+      where: {
         organizationId,
         isActive: true
       }

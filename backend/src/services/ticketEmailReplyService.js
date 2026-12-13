@@ -3,6 +3,7 @@ import { Comment, Organization, OrganizationUser, ClientUser, User } from '../mo
 import emailRouterService from './emailRouterService.js';
 import { sendTenantEmail } from './tenantEmailService.js';
 import { resolveTenantEmailTemplate, renderEmailTemplate } from './emailTemplateService.js';
+import { escapeHtml, formatSafeHtmlText } from '../utils/emailInboundUtils.js';
 import logger from '../config/logger.js';
 
 /**
@@ -79,7 +80,7 @@ export const sendTicketPublicReplyEmail = async ({ ticket, comment, authorName, 
     const ticketUrl = `${portalBaseUrl.replace(/\/+$/, '')}/tickets/${ticket.id}`;
     const orgName = org?.name || 'T-Desk';
     const primaryColor = org?.primaryColor || '#2563eb';
-    const escapedContent = String(comment.content || '').replace(/\n/g, '<br/>');
+    const escapedContent = formatSafeHtmlText(comment.content || '');
 
     const headers = {
       'Message-ID': newMessageId,
@@ -96,13 +97,21 @@ export const sendTicketPublicReplyEmail = async ({ ticket, comment, authorName, 
       organization: org,
     });
 
-    const templateVars = {
+    const subjectVars = {
       ticketNumber: ticket.ticketNumber,
       subject: ticket.subject,
       requesterName: requester.name || 'Cliente',
       authorName: authorName || 'Equipa de Suporte',
-      messageHtml: escapedContent,
       organizationName: orgName,
+    };
+
+    const htmlVars = {
+      ticketNumber: escapeHtml(ticket.ticketNumber),
+      subject: escapeHtml(ticket.subject),
+      requesterName: escapeHtml(requester.name || 'Cliente'),
+      authorName: escapeHtml(authorName || 'Equipa de Suporte'),
+      messageHtml: escapedContent,
+      organizationName: escapeHtml(orgName),
       primaryColor,
       ticketUrl,
     };
@@ -113,9 +122,9 @@ export const sendTicketPublicReplyEmail = async ({ ticket, comment, authorName, 
       ticketNumber: ticket.ticketNumber,
       to: requester.email,
       replyTo: replyToUnitEmail || undefined,
-      subject: renderEmailTemplate(tpl.subject, templateVars),
+      subject: renderEmailTemplate(tpl.subject, subjectVars),
       headers,
-      html: renderEmailTemplate(tpl.html, templateVars),
+      html: renderEmailTemplate(tpl.html, htmlVars),
       text: `${authorName || 'Equipa de Suporte'} respondeu ao ticket #${ticket.ticketNumber}:\n\n${comment.content}\n\nVer no portal: ${ticketUrl}`,
     });
 
