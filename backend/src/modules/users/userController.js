@@ -404,12 +404,15 @@ export const resetPassword = async (req, res, next) => {
 
     await user.update({ password: newPassword }); // Será hasheado pelo hook
 
-    // Sincronizar senha em todos os contextos do usuário
+    // Sincronizar senha nos contextos do usuário dentro da mesma organização
     try {
       const { syncPasswordAcrossContexts } = await import('../../utils/passwordSync.js');
       await user.reload();
-      await syncPasswordAcrossContexts(user.email, user.password);
-      logger.info(`✅ Senha sincronizada em todos os contextos para ${user.email}`);
+      const targetOrgId = user.organizationId || req.user.organizationId;
+      if (targetOrgId) {
+        await syncPasswordAcrossContexts(user.email, user.password, { organizationId: targetOrgId });
+      }
+      logger.info(`✅ Senha sincronizada no escopo da organização para ${user.email}`);
     } catch (syncError) {
       logger.error('Erro ao sincronizar senha entre contextos:', syncError);
     }

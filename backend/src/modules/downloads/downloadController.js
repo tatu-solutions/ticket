@@ -250,6 +250,30 @@ export const uploadAgent = async (req, res, next) => {
   }
 };
 
+/**
+ * Resolve caminho seguro dentro do diretório base, prevenindo Path Traversal (../, \, null bytes).
+ */
+export const resolveSafeDownloadPath = (baseDir, filename) => {
+  if (!filename || typeof filename !== 'string' || filename.includes('\0')) {
+    return null;
+  }
+
+  // Rejeitar qualquer tentativa de separador de diretório ou traversal
+  const sanitized = path.basename(filename);
+  if (sanitized !== filename || sanitized === '.' || sanitized === '..') {
+    return null;
+  }
+
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, sanitized);
+
+  if (!resolvedTarget.startsWith(resolvedBase + path.sep)) {
+    return null;
+  }
+
+  return resolvedTarget;
+};
+
 // DELETE /api/downloads/agent/:filename - Remover instalador (apenas admin)
 export const deleteAgent = async (req, res, next) => {
   try {
@@ -261,7 +285,14 @@ export const deleteAgent = async (req, res, next) => {
     }
     
     const { filename } = req.params;
-    const filePath = path.join(DOWNLOADS_DIR, filename);
+    const filePath = resolveSafeDownloadPath(DOWNLOADS_DIR, filename);
+
+    if (!filePath) {
+      return res.status(400).json({
+        success: false,
+        error: 'Nome de arquivo inválido'
+      });
+    }
     
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({

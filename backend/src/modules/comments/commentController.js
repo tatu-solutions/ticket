@@ -1,5 +1,5 @@
 import Comment from './commentModel.js';
-import { User } from '../models/index.js';
+import { User, Ticket } from '../models/index.js';
 import OrganizationUser from '../../models/OrganizationUser.js';
 import ClientUser from '../clients/clientUserModel.js';
 import Attachment from '../attachments/attachmentModel.js';
@@ -12,12 +12,43 @@ import logger from '../../config/logger.js';
 export const getTicketComments = async (req, res, next) => {
   try {
     const { ticketId } = req.params;
+    const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+
+    // Validar acesso ao ticket (tenant e cliente)
+    const ticket = await Ticket.findOne({
+      where: {
+        id: ticketId,
+        organizationId: req.user.organizationId
+      },
+      attributes: ['id', 'clientId', 'organizationId']
+    });
+
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: 'Ticket não encontrado'
+      });
+    }
+
+    if (isClientActor && (!req.user.clientId || ticket.clientId !== req.user.clientId)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Sem permissão para visualizar comentários deste ticket'
+      });
+    }
+
+    const commentWhere = {
+      ticketId,
+      organizationId: req.user.organizationId
+    };
+
+    // Clientes NUNCA podem ver notas internas
+    if (isClientActor) {
+      commentWhere.isInternal = false;
+    }
 
     const comments = await Comment.findAll({
-      where: { 
-        ticketId,
-        organizationId: req.user.organizationId 
-      },
+      where: commentWhere,
       include: [
         {
           model: User,

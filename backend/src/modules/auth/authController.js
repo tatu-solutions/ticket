@@ -475,8 +475,10 @@ export const resetPasswordWithToken = async (req, res, next) => {
     try {
       const { syncPasswordAcrossContexts } = await import('../../utils/passwordSync.js');
       await user.reload();
-      await syncPasswordAcrossContexts(email, user.password);
-      debug(`✅ Senha sincronizada em todos os contextos para ${email}`);
+      if (user.organizationId) {
+        await syncPasswordAcrossContexts(email, user.password, { organizationId: user.organizationId });
+      }
+      debug(`✅ Senha sincronizada no escopo da organização para ${email}`);
     } catch (syncError) {
       logger.error('Erro ao sincronizar senha entre contextos:', syncError);
     }
@@ -715,9 +717,12 @@ export const changePassword = async (req, res, next) => {
       
       // Buscar o hash atualizado
       await user.reload();
-      await syncPasswordAcrossContexts(userEmail, user.password);
+      const targetOrgId = user.organizationId || req.user.organizationId;
+      if (targetOrgId) {
+        await syncPasswordAcrossContexts(userEmail, user.password, { organizationId: targetOrgId });
+      }
       
-      debug(`✅ Senha sincronizada em todos os contextos para ${userEmail}`);
+      debug(`✅ Senha sincronizada no escopo da organização para ${userEmail}`);
     } catch (syncError) {
       // Log do erro mas não falha a operação principal
       logger.error('Erro ao sincronizar senha entre contextos:', syncError);
@@ -753,6 +758,16 @@ export const switchContext = async (req, res, next) => {
       });
     }
 
+    // Bloquear escalada para contexto provider por utilizadores não-provider
+    const isCurrentProvider = currentUser.userType === 'provider' || ['super-admin', 'provider-admin'].includes(currentUser.role);
+    if (contextType === 'provider' && !isCurrentProvider) {
+      logger.warn(`Tentativa bloqueada de troca para contexto provider por ${currentUser.email}`);
+      return res.status(403).json({
+        error: 'Acesso negado',
+        details: 'Não é permitido escalar para contexto provider a partir deste portal'
+      });
+    }
+
     // Validar acesso ao novo contexto
     const newContextData = await contextService.validateContextAccess(
       currentUser.email,
@@ -765,6 +780,15 @@ export const switchContext = async (req, res, next) => {
       return res.status(403).json({
         error: 'Acesso negado',
         details: 'Você não tem permissão para acessar este contexto'
+      });
+    }
+
+    // Impedir troca cross-tenant para utilizadores não-provider
+    if (!isCurrentProvider && currentUser.organizationId && newContextData.organizationId !== currentUser.organizationId) {
+      logger.warn(`Tentativa bloqueada de troca cross-tenant por ${currentUser.email}: org ${currentUser.organizationId} -> ${newContextData.organizationId}`);
+      return res.status(403).json({
+        error: 'Acesso negado',
+        details: 'Não é permitido alternar diretamente para contextos de outra organização'
       });
     }
 
@@ -892,8 +916,15 @@ export const listUserContexts = async (req, res, next) => {
 
     debug('📋 Listing contexts for user:', currentUser.email);
 
-    // Buscar todos os contextos disponíveis para o email do usuário (sem validação de senha)
-    const availableContexts = await contextService.getContextsForEmail(currentUser.email);
+    // Buscar contextos disponíveis para o email do usuário (restrito por escopo multi-tenant)
+    const allContexts = await contextService.getContextsForEmail(currentUser.email);
+    const isCurrentProvider = currentUser.userType === 'provider' || ['super-admin', 'provider-admin'].includes(currentUser.role);
+    const availableContexts = (allContexts || []).filter(ctx => {
+      if (isCurrentProvider) return true;
+      if (ctx.contextType === 'provider' || ctx.userType === 'provider') return false;
+      if (currentUser.organizationId && ctx.organizationId !== currentUser.organizationId) return false;
+      return true;
+    });
 
     if (!availableContexts || availableContexts.length === 0) {
       debug('⚠️ No contexts found for user');
@@ -1020,8 +1051,23 @@ export const getContextAudit = async (req, res, next) => {
 
     debug('🔍 Fetching context audit logs');
 
-    // Se email não foi especificado, buscar todos os logs (admin)
+    // Se email foi especificado por org-admin, verificar se pertence à mesma organização
+    const isProviderAdmin = ['super-admin', 'provider-admin'].includes(role);
     const targetEmail = email || req.user.email;
+
+    if (!isProviderAdmin && targetEmail !== req.user.email) {
+      const [orgMember, clientMember] = await Promise.all([
+        OrganizationUser.findOne({ where: { email: targetEmail, organizationId: req.user.organizationId }, attributes: ['id'] }),
+        ClientUser.findOne({ where: { email: targetEmail, organizationId: req.user.organizationId }, attributes: ['id'] })
+      ]);
+
+      if (!orgMember && !clientMember) {
+        return res.status(403).json({
+          error: 'Acesso negado',
+          message: 'Sem permissão para consultar logs de auditoria de utilizadores fora da sua organização'
+        });
+      }
+    }
 
     const auditLogs = await contextService.getContextSwitchHistory(targetEmail, {
       action,

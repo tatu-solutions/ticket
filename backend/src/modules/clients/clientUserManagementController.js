@@ -3,12 +3,25 @@ import { Op } from 'sequelize';
 import bcrypt from 'bcryptjs';
 import logger from '../../config/logger.js';
 
+const isClientActor = (user) => user?.userType === 'client' || String(user?.role || '').startsWith('client-');
+const isClientSelfOnly = (user) => ['client-user', 'client-viewer'].includes(user?.role);
+
 // GET /api/clients/:clientId/users - Listar usuários de uma empresa cliente
 export const getClientUsers = async (req, res, next) => {
   try {
     const { clientId } = req.params;
     const organizationId = req.user.organizationId;
     const { search, isActive, role, page = 1, limit = 20 } = req.query;
+
+    // Isolamento por cliente: utilizadores de cliente só podem listar utilizadores da sua própria empresa cliente
+    if (isClientActor(req.user)) {
+      if (isClientSelfOnly(req.user) || req.user.clientId !== clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para listar utilizadores deste cliente'
+        });
+      }
+    }
 
     // Verificar se o cliente pertence à organização
     const client = await Client.findOne({
@@ -100,6 +113,22 @@ export const getClientUserById = async (req, res, next) => {
       });
     }
 
+    // Isolamento por cliente
+    if (isClientActor(req.user)) {
+      if (user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para visualizar utilizador de outro cliente'
+        });
+      }
+      if (isClientSelfOnly(req.user) && user.id !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Você só pode visualizar o seu próprio perfil'
+        });
+      }
+    }
+
     // Buscar estatísticas de tickets
     const ticketStats = {
       total: await Ticket.count({
@@ -156,6 +185,22 @@ export const createClientUser = async (req, res, next) => {
         success: false,
         error: 'Nome, email e senha são obrigatórios'
       });
+    }
+
+    // Isolamento e autorização para criação de utilizadores cliente
+    if (isClientActor(req.user)) {
+      if (req.user.role !== 'client-admin' || req.user.clientId !== clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para criar utilizadores para este cliente'
+        });
+      }
+      if (role === 'client-admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para criar outro utilizador client-admin'
+        });
+      }
     }
 
     // Verificar se o cliente pertence à organização
@@ -277,6 +322,22 @@ export const updateClientUser = async (req, res, next) => {
       });
     }
 
+    // Isolamento por cliente
+    if (isClientActor(req.user)) {
+      if (user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para visualizar utilizador de outro cliente'
+        });
+      }
+      if (isClientSelfOnly(req.user) && user.id !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Você só pode visualizar o seu próprio perfil'
+        });
+      }
+    }
+
     // Verificar permissões
     // Tenant admin pode atualizar tudo
     // Client-admin pode atualizar usuários do mesmo cliente
@@ -289,7 +350,7 @@ export const updateClientUser = async (req, res, next) => {
           error: 'Sem permissão para modificar usuário de outro cliente'
         });
       }
-    } else if (req.user.role === 'client-user') {
+    } else if (isClientSelfOnly(req.user)) {
       // Só pode modificar a si mesmo
       if (user.id !== req.user.id) {
         return res.status(403).json({
@@ -306,6 +367,9 @@ export const updateClientUser = async (req, res, next) => {
         error: 'Sem permissão para promover usuário a client-admin'
       });
     }
+
+    // Bloquear auto-promoção de role, permissions ou isActive por client-user / client-viewer
+    const canModifyPrivilegedFields = !isClientSelfOnly(req.user);
 
     // Se mudou email, verificar se não está em uso
     if (email && email !== user.email) {
@@ -328,13 +392,13 @@ export const updateClientUser = async (req, res, next) => {
     const updateData = {
       name: name || user.name,
       email: email || user.email,
-      role: role !== undefined ? role : user.role,
+      role: canModifyPrivilegedFields && role !== undefined ? role : user.role,
       phone,
       position,
       departmentName,
       location: location !== undefined ? location : user.location,
-      permissions: permissions !== undefined ? permissions : user.permissions,
-      isActive: isActive !== undefined ? isActive : user.isActive
+      permissions: canModifyPrivilegedFields && permissions !== undefined ? permissions : user.permissions,
+      isActive: canModifyPrivilegedFields && isActive !== undefined ? isActive : user.isActive
     };
 
     // Se forneceu nova senha
@@ -372,12 +436,30 @@ export const deleteClientUser = async (req, res, next) => {
       });
     }
 
+    // Isolamento por cliente
+    if (isClientActor(req.user)) {
+      if (user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para visualizar utilizador de outro cliente'
+        });
+      }
+      if (isClientSelfOnly(req.user) && user.id !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Você só pode visualizar o seu próprio perfil'
+        });
+      }
+    }
+
     // Verificar permissões
-    if (req.user.role === 'client-admin' && user.clientId !== req.user.clientId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Sem permissão para desativar usuário de outro cliente'
-      });
+    if (isClientActor(req.user)) {
+      if (req.user.role !== 'client-admin' || user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para desativar este utilizador'
+        });
+      }
     }
 
     // Verificar se tem tickets abertos
@@ -431,12 +513,30 @@ export const activateClientUser = async (req, res, next) => {
       });
     }
 
+    // Isolamento por cliente
+    if (isClientActor(req.user)) {
+      if (user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para visualizar utilizador de outro cliente'
+        });
+      }
+      if (isClientSelfOnly(req.user) && user.id !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Você só pode visualizar o seu próprio perfil'
+        });
+      }
+    }
+
     // Verificar permissões
-    if (req.user.role === 'client-admin' && user.clientId !== req.user.clientId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Sem permissão para reativar usuário de outro cliente'
-      });
+    if (isClientActor(req.user)) {
+      if (req.user.role !== 'client-admin' || user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para reativar este utilizador'
+        });
+      }
     }
 
     // Verificar se cliente está ativo
@@ -494,6 +594,22 @@ export const changePassword = async (req, res, next) => {
         success: false,
         error: 'Usuário não encontrado'
       });
+    }
+
+    // Isolamento por cliente
+    if (isClientActor(req.user)) {
+      if (user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para visualizar utilizador de outro cliente'
+        });
+      }
+      if (isClientSelfOnly(req.user) && user.id !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Você só pode visualizar o seu próprio perfil'
+        });
+      }
     }
 
     // Apenas o próprio usuário pode alterar sua senha
@@ -563,15 +679,31 @@ export const resetPasswordByAdmin = async (req, res, next) => {
       });
     }
 
+    // Isolamento por cliente
+    if (isClientActor(req.user)) {
+      if (user.clientId !== req.user.clientId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para visualizar utilizador de outro cliente'
+        });
+      }
+      if (isClientSelfOnly(req.user) && user.id !== req.user.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Você só pode visualizar o seu próprio perfil'
+        });
+      }
+    }
+
     // Atualizar senha diretamente (o hook beforeUpdate vai fazer o hash)
     await user.update({ password: passwordToSet });
 
-    // Sincronizar senha em todos os contextos do usuário
+    // Sincronizar senha nos contextos do usuário dentro da mesma organização
     try {
       const { syncPasswordAcrossContexts } = await import('../../utils/passwordSync.js');
       await user.reload();
-      await syncPasswordAcrossContexts(user.email, user.password);
-      logger.info(`✅ Senha sincronizada em todos os contextos para ${user.email}`);
+      await syncPasswordAcrossContexts(user.email, user.password, { organizationId: user.organizationId || organizationId });
+      logger.info(`✅ Senha sincronizada no escopo da organização para ${user.email}`);
     } catch (syncError) {
       logger.error('Erro ao sincronizar senha entre contextos:', syncError);
     }

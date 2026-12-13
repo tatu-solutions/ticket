@@ -72,7 +72,7 @@ router.get('/auth/contexts/audit', authenticate, validateContext, injectContext,
 router.get('/auth/profile', authenticate, authController.getProfile);
 router.put('/auth/profile', authenticate, validate(schemas.updateProfile), authController.updateProfile);
 router.put('/auth/change-password', authenticate, validate(schemas.changePassword), authController.changePassword);
-router.get('/auth/users', authenticate, authController.getUsers);
+router.get('/auth/users', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), authController.getUsers);
 router.post('/auth/password-reset/request', validate(schemas.requestPasswordReset), authController.requestPasswordReset);
 router.post('/auth/password-reset/validate', validate(schemas.validatePasswordResetToken), authController.validatePasswordResetToken);
 router.post('/auth/password-reset/reset', validate(schemas.resetPasswordWithToken), authController.resetPasswordWithToken);
@@ -131,17 +131,17 @@ router.delete('/tickets/:ticketId/attachments/:attachmentId', authenticate, vali
 router.get('/users/:userId/tickets/history', authenticate, validateContext, injectContext, ticketController.getClientHistory);
 
 // Ticket Relationships
-router.post('/tickets/:ticketId/relationships', authenticate, validateContext, injectContext, ticketController.addRelationship);
+router.post('/tickets/:ticketId/relationships', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), ticketController.addRelationship);
 router.get('/tickets/:ticketId/relationships', authenticate, validateContext, injectContext, ticketController.getRelatedTickets);
-router.delete('/relationships/:relationshipId', authenticate, validateContext, injectContext, ticketController.removeRelationship);
+router.delete('/relationships/:relationshipId', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), ticketController.removeRelationship);
 
 // Ticket History & Management
 router.get('/tickets/:ticketId/history', authenticate, validateContext, injectContext, ticketController.getHistory);
 router.get('/tickets/:ticketId/permissions', authenticate, validateContext, injectContext, ticketController.getTicketPermissions);
-router.get('/tickets/:ticketId/eligible-assignees', authenticate, validateContext, injectContext, ticketController.getEligibleAssignees);
-router.post('/tickets/:ticketId/transfer', authenticate, validateContext, injectContext, auditLog('transfer', 'ticket'), ticketController.transferTicket);
-router.patch('/tickets/:ticketId/internal-priority', authenticate, validateContext, injectContext, auditLog('update_internal_priority', 'ticket'), ticketController.updateInternalPriority);
-router.patch('/tickets/:ticketId/resolution-status', authenticate, validateContext, injectContext, auditLog('update_resolution_status', 'ticket'), ticketController.updateResolutionStatus);
+router.get('/tickets/:ticketId/eligible-assignees', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), ticketController.getEligibleAssignees);
+router.post('/tickets/:ticketId/transfer', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), auditLog('transfer', 'ticket'), ticketController.transferTicket);
+router.patch('/tickets/:ticketId/internal-priority', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), auditLog('update_internal_priority', 'ticket'), ticketController.updateInternalPriority);
+router.patch('/tickets/:ticketId/resolution-status', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), auditLog('update_resolution_status', 'ticket'), ticketController.updateResolutionStatus);
 
 // ==================== DIRECTIONS ====================
 router.get('/directions', authenticate, validateContext, injectContext, directionController.getDirections);
@@ -288,7 +288,7 @@ import * as subscriptionController from '../modules/subscriptions/subscriptionCo
 
 // Rota para organização obter sua própria subscrição (deve vir ANTES de /subscriptions/:id)
 router.get('/subscription', authenticate, validateContext, injectContext, subscriptionController.getCurrentOrganizationSubscription);
-router.post('/subscription/renew', authenticate, validateContext, injectContext, auditLog('update', 'subscription'), subscriptionController.renewSubscription);
+router.post('/subscription/renew', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'subscription'), subscriptionController.renewSubscription);
 
 // Rotas admin (super-admin e provider-admin)
 router.get('/subscriptions', authenticate, authorize('super-admin', 'provider-admin'), subscriptionController.getSubscriptions);
@@ -381,7 +381,7 @@ import * as todoControllerV2 from '../modules/todos/todoControllerV2.js';
 router.get('/organization/todos', authenticate, todoControllerV2.getOrganizationTodos);
 router.post('/organization/todos', authenticate, todoControllerV2.createOrganizationTodo);
 router.put('/organization/todos/reorder', authenticate, todoControllerV2.reorderOrganizationTodos);
-router.get('/organization/todos/available-users', authenticate, todoControllerV2.getAvailableUsersForOrganization);
+router.get('/organization/todos/available-users', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), todoControllerV2.getAvailableUsersForOrganization);
 router.put('/organization/todos/:id', authenticate, todoControllerV2.updateOrganizationTodo);
 router.put('/organization/todos/:id/move', authenticate, todoControllerV2.moveOrganizationTodo);
 router.delete('/organization/todos/:id', authenticate, todoControllerV2.deleteOrganizationTodo);
@@ -427,11 +427,11 @@ router.delete('/tickets/:ticketId/tags/:tagId', authenticate, tagController.remo
 router.get('/tickets/:ticketId/tags', authenticate, tagController.getTicketTags);
 
 // ==================== RESPONSE TEMPLATES ====================
-router.get('/templates', authenticate, templateController.getTemplates);
-router.post('/templates', authenticate, auditLog('create', 'template'), templateController.createTemplate);
-router.get('/templates/:id', authenticate, templateController.getTemplateById);
-router.put('/templates/:id', authenticate, auditLog('update', 'template'), templateController.updateTemplate);
-router.delete('/templates/:id', authenticate, auditLog('delete', 'template'), templateController.deleteTemplate);
+router.get('/templates', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), templateController.getTemplates);
+router.post('/templates', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), auditLog('create', 'template'), templateController.createTemplate);
+router.get('/templates/:id', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), templateController.getTemplateById);
+router.put('/templates/:id', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), auditLog('update', 'template'), templateController.updateTemplate);
+router.delete('/templates/:id', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), auditLog('delete', 'template'), templateController.deleteTemplate);
 
 // ==================== TICKET MERGE ====================
 router.post('/tickets/merge', authenticate, authorize('org-admin', 'agent'), auditLog('update', 'ticket'), ticketMergeController.mergeTickets);

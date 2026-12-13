@@ -12,8 +12,17 @@ import uploadConfig from '../../config/multer.js';
 
 const router = express.Router();
 
-// All routes require authentication
+// All routes require authentication and are restricted to internal organization/provider users
 router.use(authenticate);
+router.use((req, res, next) => {
+  if (req.user?.userType === 'client' || String(req.user?.role || '').startsWith('client-')) {
+    return res.status(403).json({
+      success: false,
+      error: 'Utilizadores cliente não têm acesso ao módulo de projetos internos'
+    });
+  }
+  next();
+});
 
 // ==================== REPORTS (must be before /:id routes) ====================
 

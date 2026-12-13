@@ -365,6 +365,9 @@ export const getTicketById = async (req, res, next) => {
         {
           model: Comment,
           as: 'comments',
+          where: (req.user.userType === 'client' || String(req.user.role || '').startsWith('client-'))
+            ? { isInternal: false }
+            : undefined,
           separate: true,
           include: [
             // Autor polimórfico
@@ -604,9 +607,11 @@ export const createTicket = async (req, res, next) => {
       requesterUserId = req.user.id;
     }
 
+    const isClientRequester = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+
     const ticket = await Ticket.create({
       organizationId: req.user.organizationId,
-      clientId: clientId || req.user.clientId || null,
+      clientId: isClientRequester ? req.user.clientId : (clientId || req.user.clientId || null),
       // Campos polimórficos
       requesterType,
       requesterUserId,
@@ -1452,8 +1457,9 @@ export const downloadAttachment = async (req, res, next) => {
 
     // Verificar permissão de acesso ao ticket
     const ticket = attachment.ticket;
-    const isOrgUser = req.user.organizationId && ticket.organizationId === req.user.organizationId;
-    const isClientUser = req.user.clientId && ticket.clientId === req.user.clientId;
+    const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    const isOrgUser = !isClientActor && req.user.organizationId && ticket.organizationId === req.user.organizationId;
+    const isClientUser = isClientActor && req.user.clientId && ticket.clientId === req.user.clientId;
     const isRequester = ticket.requesterId === req.user.id || 
                         ticket.requesterClientUserId === req.user.id ||
                         ticket.requesterUserId === req.user.id;
@@ -1513,8 +1519,9 @@ export const viewAttachment = async (req, res, next) => {
 
     // Verificar permissão de acesso ao ticket
     const ticket = attachment.ticket;
-    const isOrgUser = req.user.organizationId && ticket.organizationId === req.user.organizationId;
-    const isClientUser = req.user.clientId && ticket.clientId === req.user.clientId;
+    const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    const isOrgUser = !isClientActor && req.user.organizationId && ticket.organizationId === req.user.organizationId;
+    const isClientUser = isClientActor && req.user.clientId && ticket.clientId === req.user.clientId;
     const isRequester = ticket.requesterId === req.user.id || 
                         ticket.requesterClientUserId === req.user.id ||
                         ticket.requesterUserId === req.user.id;
@@ -1574,6 +1581,19 @@ export const deleteAttachment = async (req, res, next) => {
         success: false,
         error: 'Anexo não encontrado'
       });
+    }
+
+    // Verificar isolamento por cliente ao eliminar anexo
+    const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    if (isClientActor) {
+      const sameClient = req.user.clientId && attachment.ticket?.clientId === req.user.clientId;
+      const isOwner = attachment.uploadedById === req.user.id || attachment.ticket?.requesterClientUserId === req.user.id;
+      if (!sameClient || (!isOwner && req.user.role !== 'client-admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para eliminar este anexo'
+        });
+      }
     }
 
     // Deletar arquivo físico
@@ -1786,6 +1806,19 @@ export const removeRelationship = async (req, res, next) => {
     const relationship = await TicketRelationship.findByPk(relationshipId);
 
     if (!relationship) {
+      return res.status(404).json({ error: 'Relacionamento não encontrado' });
+    }
+
+    // Validar que o ticket de origem pertence à organização do requisitante
+    const sourceTicket = await Ticket.findOne({
+      where: {
+        id: relationship.ticketId,
+        organizationId: req.user.organizationId
+      },
+      attributes: ['id']
+    });
+
+    if (!sourceTicket) {
       return res.status(404).json({ error: 'Relacionamento não encontrado' });
     }
 

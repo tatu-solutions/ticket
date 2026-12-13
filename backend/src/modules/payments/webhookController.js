@@ -4,29 +4,52 @@ import PaymentTransaction from '../../models/PaymentTransaction.js';
 import paymentService from '../../services/paymentService.js';
 
 /**
+ * Valida assinatura HMAC-SHA256 de forma segura contra timing attacks.
+ * Exige secret configurado e assinatura presente.
+ */
+export const verifyWebhookSignature = (payload, signature, webhookSecret) => {
+  if (!webhookSecret || !signature || typeof signature !== 'string') {
+    return false;
+  }
+
+  const expectedSignature = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(typeof payload === 'string' ? payload : JSON.stringify(payload))
+    .digest('hex');
+
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expBuf = Buffer.from(expectedSignature, 'utf8');
+
+  if (sigBuf.length !== expBuf.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(sigBuf, expBuf);
+};
+
+/**
  * POST /api/webhooks/tpagamento - Receber webhooks do TPagamento
  */
 export const handleTPagamentoWebhook = async (req, res) => {
   try {
-    console.log('[Webhook] Received TPagamento webhook:', req.body);
-
-    // Validar assinatura do webhook
+    // Validar assinatura do webhook (OBRIGATÓRIA)
     const signature = req.headers['x-webhook-signature'];
     const webhookSecret = process.env.TPAGAMENTO_WEBHOOK_SECRET;
 
-    if (webhookSecret && signature) {
-      const expectedSignature = crypto
-        .createHmac('sha256', webhookSecret)
-        .update(JSON.stringify(req.body))
-        .digest('hex');
+    if (!webhookSecret) {
+      console.error('[Webhook] TPAGAMENTO_WEBHOOK_SECRET is not configured');
+      return res.status(503).json({
+        success: false,
+        error: 'Webhook signature verification is not configured'
+      });
+    }
 
-      if (signature !== expectedSignature) {
-        console.error('[Webhook] Invalid signature');
-        return res.status(401).json({
-          success: false,
-          error: 'Invalid webhook signature'
-        });
-      }
+    if (!verifyWebhookSignature(req.body, signature, webhookSecret)) {
+      console.error('[Webhook] Missing or invalid webhook signature');
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or missing webhook signature'
+      });
     }
 
     const { event, data } = req.body;
@@ -87,6 +110,22 @@ async function handlePaymentCompleted(data) {
     if (!transaction) {
       console.error(`[Webhook] Transaction not found for paymentId: ${paymentId}, reference: ${reference}`);
       return;
+    }
+
+    // Idempotência: ignorar se a transação já foi processada como concluída
+    if (transaction.status === 'completed') {
+      console.log(`[Webhook] Transaction ${transaction.id} already completed — ignoring duplicate webhook`);
+      return;
+    }
+
+    // Validação de montante quando informado no webhook
+    if (amount !== undefined && amount !== null && transaction.amount !== undefined && transaction.amount !== null) {
+      const expectedAmount = Number(transaction.amount);
+      const receivedAmount = Number(amount);
+      if (Number.isFinite(expectedAmount) && Number.isFinite(receivedAmount) && Math.abs(expectedAmount - receivedAmount) > 0.01) {
+        console.error(`[Webhook] Amount mismatch for transaction ${transaction.id}: expected ${expectedAmount}, received ${receivedAmount}`);
+        return;
+      }
     }
 
     // Atualizar status

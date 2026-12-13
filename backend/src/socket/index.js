@@ -27,6 +27,8 @@ export const initializeSocket = (server) => {
       socket.userId = decoded.id;
       socket.organizationId = decoded.organizationId;
       socket.userRole = decoded.role;
+      socket.userType = decoded.userType || null;
+      socket.clientId = decoded.clientId || null;
       
       logger.info(`Socket autenticado: User ${decoded.id} (${decoded.role})`);
       next();
@@ -56,10 +58,32 @@ export const initializeSocket = (server) => {
       organizationId
     });
 
-    // Juntar sala específica de ticket
-    socket.on('join_ticket', (ticketId) => {
-      socket.join(`ticket_${ticketId}`);
-      logger.info(`User ${userId} entrou na sala do ticket ${ticketId}`);
+    // Juntar sala específica de ticket (com validação multi-tenant e de cliente)
+    socket.on('join_ticket', async (ticketId) => {
+      try {
+        if (!ticketId) return;
+        const { Ticket } = await import('../modules/models/index.js');
+        const ticket = await Ticket.findOne({
+          where: { id: ticketId, organizationId },
+          attributes: ['id', 'organizationId', 'clientId']
+        });
+
+        if (!ticket) {
+          logger.warn(`Socket join_ticket negado (ticket fora do tenant): User ${userId} -> ${ticketId}`);
+          return;
+        }
+
+        const isClientSocket = socket.userType === 'client' || String(socket.userRole || '').startsWith('client-');
+        if (isClientSocket && (!socket.clientId || ticket.clientId !== socket.clientId)) {
+          logger.warn(`Socket join_ticket negado (cliente diferente): User ${userId} -> ${ticketId}`);
+          return;
+        }
+
+        socket.join(`ticket_${ticketId}`);
+        logger.info(`User ${userId} entrou na sala do ticket ${ticketId}`);
+      } catch (err) {
+        logger.error(`Erro ao validar join_ticket (${ticketId}):`, err);
+      }
     });
 
     // Sair da sala de ticket

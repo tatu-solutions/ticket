@@ -1,4 +1,5 @@
 import { Subscription, Plan, Organization, OrganizationUser } from '../models/index.js';
+import PaymentTransaction from '../../models/PaymentTransaction.js';
 import Client from '../clients/clientModel.js';
 import Ticket from '../tickets/ticketModel.js';
 import { Op } from 'sequelize';
@@ -441,6 +442,35 @@ export const renewSubscription = async (req, res, next) => {
         success: false,
         error: 'Subscrição não encontrada'
       });
+    }
+
+    const isProviderAdmin = ['super-admin', 'provider-admin'].includes(req.user.role);
+
+    if (!isProviderAdmin) {
+      if (!paymentReference) {
+        return res.status(402).json({
+          success: false,
+          error: 'Pagamento verificado é obrigatório para renovar a subscrição'
+        });
+      }
+
+      const verifiedPayment = await PaymentTransaction.findOne({
+        where: {
+          organizationId,
+          status: 'completed',
+          [Op.or]: [
+            { referenceCode: paymentReference },
+            { paymentId: paymentReference }
+          ]
+        }
+      });
+
+      if (!verifiedPayment) {
+        return res.status(402).json({
+          success: false,
+          error: 'Referência de pagamento inválida ou ainda não confirmada'
+        });
+      }
     }
 
     // Calcular próximo período

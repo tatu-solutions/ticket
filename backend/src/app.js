@@ -95,8 +95,8 @@ app.get('/api-docs.json', (req, res) => {
 // Rotas
 app.use('/api', routes);
 
-// Servir arquivos estáticos (uploads)
-app.use('/uploads', express.static('uploads'));
+// Servir apenas assets públicos (logos de organizações). Anexos privados são servidos via endpoints autenticados.
+app.use('/uploads/logos', express.static('uploads/logos'));
 
 // 404
 app.use(notFound);

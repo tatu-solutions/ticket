@@ -1,13 +1,14 @@
 import express from 'express';
 import * as clientUserController from '../modules/clients/clientUserManagementController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
+import { validateContext, injectContext } from '../middleware/contextMiddleware.js';
 import { requireSmartPermission } from '../middleware/smartPermission.js';
 import { auditLog } from '../middleware/audit.js';
 
 const router = express.Router();
 
-// Todas as rotas precisam de autenticação
-router.use(authenticate);
+// Todas as rotas precisam de autenticação e validação de contexto multi-tenant
+router.use(authenticate, validateContext, injectContext);
 
 // Listar usuários de um cliente
 router.get('/clients/:clientId/users', clientUserController.getClientUsers);

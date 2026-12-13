@@ -24,8 +24,16 @@ export const requireProjectPermission = (resource, action) => {
         });
       }
 
+      // Bloquear utilizadores do portal cliente de aceder a projetos internos da organização
+      if (req.user.userType === 'client' || String(req.user.role || '').startsWith('client-')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Utilizadores cliente não têm acesso ao módulo de projetos internos'
+        });
+      }
+
       // Admin roles always have access
-      const adminRoles = ['super-admin', 'org-admin', 'client-admin', 'provider-admin'];
+      const adminRoles = ['super-admin', 'org-admin', 'provider-admin'];
       if (adminRoles.includes(req.user.role)) {
         return next();
       }
@@ -104,8 +112,16 @@ export const requireProjectOwnerOrPermission = (resource, action) => {
         });
       }
 
+      // Bloquear utilizadores do portal cliente de aceder a projetos internos da organização
+      if (req.user.userType === 'client' || String(req.user.role || '').startsWith('client-')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Utilizadores cliente não têm acesso ao módulo de projetos internos'
+        });
+      }
+
       // Admin roles always have access
-      const adminRoles = ['super-admin', 'org-admin', 'client-admin', 'provider-admin'];
+      const adminRoles = ['super-admin', 'org-admin', 'provider-admin'];
       if (adminRoles.includes(req.user.role)) {
         return next();
       }
@@ -194,8 +210,16 @@ export const requireAnyProjectPermission = (...permissions) => {
         });
       }
 
+      // Bloquear utilizadores do portal cliente de aceder a projetos internos da organização
+      if (req.user.userType === 'client' || String(req.user.role || '').startsWith('client-')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Utilizadores cliente não têm acesso ao módulo de projetos internos'
+        });
+      }
+
       // Admin roles always have access
-      const adminRoles = ['super-admin', 'org-admin', 'client-admin', 'provider-admin'];
+      const adminRoles = ['super-admin', 'org-admin', 'provider-admin'];
       if (adminRoles.includes(req.user.role)) {
         return next();
       }

@@ -2,7 +2,7 @@ import Role from '../../models/Role.js';
 import Permission from '../../models/Permission.js';
 import RolePermission from '../../models/RolePermission.js';
 import UserPermission from '../../models/UserPermission.js';
-import { User } from '../models/index.js';
+import { User, OrganizationUser, ClientUser } from '../models/index.js';
 import permissionService from '../../services/permissionService.js';
 import logger from '../../config/logger.js';
 import { Op } from 'sequelize';
@@ -275,12 +275,12 @@ export const updateRole = async (req, res, next) => {
       });
     }
 
-    // Para roles do sistema, apenas org-admin pode editar permissões
+    // Para roles do sistema (globais), apenas super-admin pode editar permissões
     if (role.isSystem) {
-      if (req.user.role !== 'org-admin') {
+      if (!['super-admin', 'provider-admin'].includes(req.user.role)) {
         return res.status(403).json({
           success: false,
-          error: 'Apenas org-admin pode editar permissões de roles do sistema'
+          error: 'Roles do sistema são globais e não podem ser alterados por administradores de organização. Crie um role customizado.'
         });
       }
 
@@ -468,13 +468,45 @@ export const getPermissions = async (req, res, next) => {
 
 // ==================== USER PERMISSIONS ====================
 
+// Helper: localizar utilizador dentro do escopo multi-tenant do requisitante
+const findScopedUserForRbac = async (userId, reqUser) => {
+  const isProvider = ['super-admin', 'provider-admin'].includes(reqUser.role);
+  const attrs = ['id', 'name', 'email', 'role', 'organizationId'];
+
+  const orgUser = await OrganizationUser.findOne({
+    where: isProvider ? { id: userId } : { id: userId, organizationId: reqUser.organizationId },
+    attributes: attrs
+  });
+  if (orgUser) return orgUser;
+
+  const clientUser = await ClientUser.findOne({
+    where: isProvider ? { id: userId } : { id: userId, organizationId: reqUser.organizationId },
+    attributes: attrs
+  });
+  if (clientUser) return clientUser;
+
+  if (isProvider) {
+    return User.findByPk(userId, { attributes: ['id', 'name', 'email', 'role'] });
+  }
+
+  return null;
+};
+
 // GET /api/rbac/users/:userId/permissions - Obter permissões de um utilizador
 export const getUserPermissions = async (req, res, next) => {
   try {
     const { userId } = req.params;
 
+    const user = await findScopedUserForRbac(userId, req.user);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: 'Utilizador não encontrado nesta organização'
+      });
+    }
+
     // Verificar se pode acessar este utilizador
-    if (userId !== req.user.id && req.user.role !== 'org-admin') {
+    if (userId !== req.user.id && !['org-admin', 'super-admin', 'provider-admin'].includes(req.user.role)) {
       const canAccess = await permissionService.canAccessUserResource(
         req.user,
         userId,
@@ -491,10 +523,6 @@ export const getUserPermissions = async (req, res, next) => {
     }
 
     const permissions = await permissionService.getUserPermissions(userId);
-
-    const user = await User.findByPk(userId, {
-      attributes: ['id', 'name', 'email', 'role']
-    });
 
     res.json({
       success: true,
@@ -513,6 +541,14 @@ export const grantUserPermission = async (req, res, next) => {
   try {
     const { userId } = req.params;
     const { permissionId, expiresAt, reason } = req.body;
+
+    const targetUser = await findScopedUserForRbac(userId, req.user);
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        error: 'Utilizador não encontrado nesta organização'
+      });
+    }
 
     const userPermission = await permissionService.grantPermissionToUser(
       userId,
@@ -538,6 +574,14 @@ export const grantUserPermission = async (req, res, next) => {
 export const revokeUserPermission = async (req, res, next) => {
   try {
     const { userId, permissionId } = req.params;
+
+    const targetUser = await findScopedUserForRbac(userId, req.user);
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        error: 'Utilizador não encontrado nesta organização'
+      });
+    }
 
     await permissionService.revokePermissionFromUser(userId, permissionId);
 

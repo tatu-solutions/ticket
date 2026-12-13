@@ -1,4 +1,5 @@
 import multer from 'multer';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -14,43 +15,65 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-// Configuração do storage
+export const ALLOWED_UPLOAD_MIMES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+  'text/csv',
+  'application/zip',
+  'application/x-zip-compressed'
+];
+
+export const ALLOWED_UPLOAD_EXTENSIONS = [
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.webp',
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.txt',
+  '.csv',
+  '.zip'
+];
+
+export const isAllowedUploadFile = (originalname, mimetype) => {
+  if (!originalname || !mimetype) return false;
+  const ext = path.extname(String(originalname)).toLowerCase();
+  if (!ALLOWED_UPLOAD_EXTENSIONS.includes(ext)) return false;
+  if (!ALLOWED_UPLOAD_MIMES.includes(String(mimetype).toLowerCase())) return false;
+  return true;
+};
+
+// Configuração do storage com nomes UUID seguros (previne sobrescrita e path traversal)
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1E9)}`;
-    const ext = path.extname(file.originalname);
-    const name = path.basename(file.originalname, ext);
-    cb(null, `${name}-${uniqueSuffix}${ext}`);
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ALLOWED_UPLOAD_EXTENSIONS.includes(ext) ? ext : '';
+    cb(null, `${Date.now()}-${crypto.randomUUID()}${safeExt}`);
   }
 });
 
-// Filtro de tipos de arquivo permitidos
+// Filtro de tipos de arquivo permitidos (MIME + extensão obrigatórios)
 const fileFilter = (req, file, cb) => {
-  // Tipos permitidos
-  const allowedMimes = [
-    'image/jpeg',
-    'image/jpg',
-    'image/png',
-    'image/gif',
-    'image/webp',
-    'application/pdf',
-    'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/vnd.ms-excel',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'text/plain',
-    'text/csv',
-    'application/zip',
-    'application/x-zip-compressed'
-  ];
-
-  if (allowedMimes.includes(file.mimetype)) {
+  if (isAllowedUploadFile(file.originalname, file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error(`Tipo de arquivo não permitido: ${file.mimetype}`), false);
+    cb(new Error(`Tipo ou extensão de arquivo não permitido: ${file.originalname} (${file.mimetype})`), false);
   }
 };
 
