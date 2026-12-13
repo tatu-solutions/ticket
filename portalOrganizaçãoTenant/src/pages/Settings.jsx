@@ -15,8 +15,13 @@ import {
   Building2,
   ExternalLink,
   Loader2,
+  FileText,
+  Activity,
 } from 'lucide-react';
 import api from '../services/api';
+import EmailUnitsTab from '../components/settings/EmailUnitsTab';
+import EmailTemplatesTab from '../components/settings/EmailTemplatesTab';
+import EmailLogsDnsTab from '../components/settings/EmailLogsDnsTab';
 
 const DEFAULT_FORM = {
   usePlatformDefault: true,
@@ -46,6 +51,7 @@ const DEFAULT_FORM = {
 };
 
 const Settings = () => {
+  const [activeTab, setActiveTab] = useState('server');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -214,10 +220,55 @@ const Settings = () => {
           Configurações da Organização
         </h1>
         <p className="text-gray-600 dark:text-gray-400 mt-1">
-          Configure o servidor de email da sua organização (envio, receção e roteamento por estrutura organizacional)
+          Configure o servidor de email da sua organização, caixas por unidade, templates e diagnóstico DNS
         </p>
       </div>
 
+      {/* Abas da Gestão de Email */}
+      <div className="border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <nav className="flex gap-2 -mb-px min-w-max">
+          {[
+            { id: 'server', label: 'Servidor & Receção', icon: Server },
+            { id: 'units', label: 'Caixas por Unidade', icon: Building2 },
+            { id: 'templates', label: 'Templates de Email', icon: FileText },
+            { id: 'logs', label: 'Logs & Diagnóstico DNS', icon: Activity },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+                  active
+                    ? 'border-primary-600 text-primary-600 dark:text-primary-400 dark:border-primary-400'
+                    : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:border-gray-300 dark:hover:border-gray-600'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {activeTab === 'units' && <EmailUnitsTab />}
+
+      {activeTab === 'templates' && <EmailTemplatesTab />}
+
+      {activeTab === 'logs' && (
+        <EmailLogsDnsTab
+          defaultDomain={
+            formData.fromEmail && formData.fromEmail.includes('@')
+              ? formData.fromEmail.split('@')[1]
+              : ''
+          }
+        />
+      )}
+
+      {activeTab === 'server' && (
       <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           {/* Origem do Envio */}
@@ -715,6 +766,7 @@ const Settings = () => {
           </div>
         </div>
       </form>
+      )}
     </div>
   );
 };

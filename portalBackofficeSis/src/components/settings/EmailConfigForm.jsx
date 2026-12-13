@@ -11,11 +11,13 @@ import {
   Server,
   Globe,
   Building2,
+  Activity,
 } from 'lucide-react';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Input from '../common/Input';
 import Loading from '../common/Loading';
+import EmailObservabilityPanel from './EmailObservabilityPanel';
 import { showSuccess, showError } from '../../utils/alerts';
 
 const DEFAULT_FORM = {
@@ -50,9 +52,13 @@ const EmailConfigForm = ({
   loadConfig,
   saveConfig,
   sendTestEmail,
+  checkDns,
+  loadLogs,
+  retryLog,
   title,
   subtitle,
 }) => {
+  const [subTab, setSubTab] = useState('config');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -206,6 +212,7 @@ const EmailConfigForm = ({
 
   const isHttpsApi = formData.outboundProvider === 'resend' || formData.outboundProvider === 'brevo';
   const usingOwnServer = isProvider || !formData.usePlatformDefault;
+  const hasObservability = Boolean(checkDns || loadLogs);
 
   return (
     <div className="space-y-6">
@@ -216,6 +223,49 @@ const EmailConfigForm = ({
         </div>
       )}
 
+      {hasObservability && (
+        <div className="border-b border-gray-200 dark:border-gray-700">
+          <nav className="flex gap-3 -mb-px">
+            <button
+              type="button"
+              onClick={() => setSubTab('config')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                subTab === 'config'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                  : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+              }`}
+            >
+              <Server className="w-4 h-4" />
+              Configuração & Receção
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('observability')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                subTab === 'observability'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                  : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+              }`}
+            >
+              <Activity className="w-4 h-4" />
+              Logs & Diagnóstico DNS
+            </button>
+          </nav>
+        </div>
+      )}
+
+      {subTab === 'observability' && hasObservability ? (
+        <EmailObservabilityPanel
+          defaultDomain={
+            formData.fromEmail && formData.fromEmail.includes('@')
+              ? formData.fromEmail.split('@')[1]
+              : ''
+          }
+          checkDns={checkDns}
+          loadLogs={loadLogs}
+          retryLog={retryLog}
+        />
+      ) : (
       <form onSubmit={handleSubmit}>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
@@ -649,6 +699,7 @@ const EmailConfigForm = ({
           </div>
         </div>
       </form>
+      )}
     </div>
   );
 };

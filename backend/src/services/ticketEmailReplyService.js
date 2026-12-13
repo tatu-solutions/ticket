@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Comment, Organization, OrganizationUser, ClientUser, User } from '../modules/models/index.js';
 import emailRouterService from './emailRouterService.js';
 import { sendTenantEmail } from './tenantEmailService.js';
+import { resolveTenantEmailTemplate, renderEmailTemplate } from './emailTemplateService.js';
 import logger from '../config/logger.js';
 
 /**
@@ -90,35 +91,31 @@ export const sendTicketPublicReplyEmail = async ({ ticket, comment, authorName, 
       headers['References'] = references.join(' ');
     }
 
+    const tpl = await resolveTenantEmailTemplate('ticket_reply', {
+      organizationId: ticket.organizationId,
+      organization: org,
+    });
+
+    const templateVars = {
+      ticketNumber: ticket.ticketNumber,
+      subject: ticket.subject,
+      requesterName: requester.name || 'Cliente',
+      authorName: authorName || 'Equipa de Suporte',
+      messageHtml: escapedContent,
+      organizationName: orgName,
+      primaryColor,
+      ticketUrl,
+    };
+
     const result = await sendTenantEmail({
       organizationId: ticket.organizationId,
+      ticketId: ticket.id,
+      ticketNumber: ticket.ticketNumber,
       to: requester.email,
       replyTo: replyToUnitEmail || undefined,
-      subject: `Re: [#${ticket.ticketNumber}] ${ticket.subject}`,
+      subject: renderEmailTemplate(tpl.subject, templateVars),
       headers,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;">
-          <div style="background: ${primaryColor}; color: #ffffff; padding: 20px 24px; border-radius: 8px 8px 0 0;">
-            <p style="margin: 0; font-size: 12px; opacity: 0.9;">${orgName} • Ticket #${ticket.ticketNumber}</p>
-            <h2 style="margin: 6px 0 0 0; font-size: 18px;">${ticket.subject}</h2>
-          </div>
-          <div style="background: #ffffff; border: 1px solid #e5e7eb; border-top: none; padding: 24px; border-radius: 0 0 8px 8px;">
-            <p style="margin-top: 0;">Olá <strong>${requester.name || 'Cliente'}</strong>,</p>
-            <p style="color: #4b5563; font-size: 14px;"><strong>${authorName || 'Equipa de Suporte'}</strong> respondeu ao seu ticket:</p>
-            <div style="background: #f9fafb; border-left: 4px solid ${primaryColor}; padding: 16px; margin: 16px 0; border-radius: 4px; line-height: 1.6;">
-              ${escapedContent}
-            </div>
-            <p style="font-size: 13px; color: #6b7280; margin-top: 20px;">
-              Pode responder diretamente a este email ou acompanhar pelo portal:
-            </p>
-            <p style="margin: 16px 0;">
-              <a href="${ticketUrl}" style="display: inline-block; padding: 10px 20px; background: ${primaryColor}; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600;">
-                Ver Ticket #${ticket.ticketNumber}
-              </a>
-            </p>
-          </div>
-        </div>
-      `,
+      html: renderEmailTemplate(tpl.html, templateVars),
       text: `${authorName || 'Equipa de Suporte'} respondeu ao ticket #${ticket.ticketNumber}:\n\n${comment.content}\n\nVer no portal: ${ticketUrl}`,
     });
 

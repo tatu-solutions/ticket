@@ -13,6 +13,8 @@ import {
 } from '../modules/models/index.js';
 import emailRouterService from './emailRouterService.js';
 import { sendTenantEmail } from './tenantEmailService.js';
+import { recordEmailLog } from './emailLogService.js';
+import { resolveTenantEmailTemplate, renderEmailTemplate } from './emailTemplateService.js';
 import {
   extractSingleEmail,
   extractEmailList,
@@ -261,6 +263,27 @@ class EmailProcessor {
         process.env.IMAP_USER,
       ].filter(Boolean);
 
+      const inboundProvider = context.inboundProvider || (context.organizationId ? 'webhook' : 'imap');
+      const logInbound = (status, action, extra = {}) => {
+        recordEmailLog({
+          organizationId: extra.organizationId || organizationId || null,
+          direction: 'inbound',
+          provider: inboundProvider,
+          source: 'inbound',
+          fromEmail,
+          toEmail: recipients.join(', ') || normalizedEmail.to,
+          ccEmails: normalizedEmail.cc,
+          subject: normalizedEmail.subject,
+          status,
+          action,
+          messageId: normalizedEmail.messageId || null,
+          ticketId: extra.ticket?.id || null,
+          ticketNumber: extra.ticket?.ticketNumber || null,
+          errorMessage: extra.reason || null,
+          metadata: extra.metadata || {},
+        }).catch(() => {});
+      };
+
       const loopCheck = detectAutoReplyOrLoop({
         headers: normalizedEmail.headers,
         from: fromEmail,
@@ -270,6 +293,7 @@ class EmailProcessor {
 
       if (loopCheck.isLoop) {
         logger.info(`🛡️ Email ignorado (anti-loop: ${loopCheck.reason}) de ${fromEmail}`);
+        logInbound('ignored', 'ignored', { reason: loopCheck.reason });
         return { action: 'ignored', reason: loopCheck.reason };
       }
 
@@ -320,11 +344,17 @@ class EmailProcessor {
         }
 
         logger.info(`📎 Adicionando resposta ao ticket #${existingTicket.ticketNumber}`);
-        return await this.addCommentToTicket(existingTicket, normalizedEmail, {
+        const commentResult = await this.addCommentToTicket(existingTicket, normalizedEmail, {
           organizationId: ticketOrgId,
           emailConfig,
           organization,
         });
+        logInbound(
+          commentResult.action === 'rejected' ? 'rejected' : 'received',
+          commentResult.action,
+          { organizationId: ticketOrgId, ticket: existingTicket, reason: commentResult.reason }
+        );
+        return commentResult;
       }
 
       // 4. Resolver utilizador remetente (respeitando isolamento multi-tenant e política do tenant)
@@ -338,6 +368,7 @@ class EmailProcessor {
             organization,
           });
         }
+        logInbound('rejected', 'rejected', { reason: 'sender_not_registered' });
         return { action: 'rejected', reason: 'sender_not_registered' };
       }
 
@@ -371,9 +402,27 @@ class EmailProcessor {
         });
       }
 
+      logInbound('received', 'ticket_created', {
+        organizationId: ticket.organizationId,
+        ticket,
+        metadata: routingInfo ? { routedUnit: routingInfo.unitName, routedType: routingInfo.type } : {},
+      });
+
       return { action: 'ticket_created', ticket };
     } catch (error) {
       logger.error('Erro ao processar e-mail:', error);
+      recordEmailLog({
+        organizationId: context.organizationId || null,
+        direction: 'inbound',
+        provider: context.inboundProvider || 'webhook',
+        source: 'inbound',
+        fromEmail: extractSingleEmail(email?.from),
+        toEmail: email?.to || null,
+        subject: email?.subject || null,
+        status: 'failed',
+        action: 'error',
+        errorMessage: error.message,
+      }).catch(() => {});
       return { action: 'error', reason: error.message };
     }
   }
@@ -577,42 +626,18 @@ class EmailProcessor {
       const orgName = organization?.name || process.env.SYSTEM_NAME || 'T-Desk';
       const primaryColor = organization?.primaryColor || '#2563eb';
       const portalUrl = process.env.CLIENT_PORTAL_URL || process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com';
+      const tpl = await resolveTenantEmailTemplate('user_not_registered', { organizationId, organization });
+      const vars = { recipientEmail, originalSubject, organizationName: orgName, primaryColor, portalUrl };
 
       await sendTenantEmail({
         organizationId,
         to: recipientEmail,
-        subject: `Re: ${originalSubject} - Registo Necessário`,
+        subject: renderEmailTemplate(tpl.subject, vars),
         headers: {
           'Auto-Submitted': 'auto-replied',
           'X-TDesk-Auto-Generated': 'true',
         },
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-            <div style="background: ${primaryColor}; padding: 28px; border-radius: 10px 10px 0 0; text-align: center;">
-              <h1 style="color: white; margin: 0; font-size: 24px;">Registo Necessário — ${orgName}</h1>
-            </div>
-            <div style="background: #f8f9fa; padding: 28px; border-radius: 0 0 10px 10px;">
-              <p style="font-size: 15px; color: #333; line-height: 1.6;">Olá,</p>
-              <p style="font-size: 15px; color: #333; line-height: 1.6;">
-                Recebemos o seu email, mas <strong>não foi possível criar um ticket</strong> porque o endereço
-                <strong>${recipientEmail}</strong> não está registado no portal da organização <strong>${orgName}</strong>.
-              </p>
-              <div style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 14px; margin: 18px 0; border-radius: 4px;">
-                <p style="margin: 0; color: #856404; font-size: 14px;">
-                  <strong>Assunto recebido:</strong><br>${originalSubject}
-                </p>
-              </div>
-              <p style="font-size: 14px; color: #555; line-height: 1.6;">
-                Contacte o administrador de suporte para solicitar o registo do seu email ou aceda diretamente ao portal:
-              </p>
-              <div style="text-align: center; margin-top: 24px;">
-                <a href="${portalUrl}" style="display: inline-block; padding: 12px 24px; background: ${primaryColor}; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
-                  Aceder ao Portal
-                </a>
-              </div>
-            </div>
-          </div>
-        `,
+        html: renderEmailTemplate(tpl.html, vars),
         text: `Olá, recebemos o seu email "${originalSubject}", mas o endereço ${recipientEmail} não está registado em ${orgName}. Contacte o administrador para solicitar acesso.`,
       });
 
@@ -870,8 +895,13 @@ class EmailProcessor {
 
   async sendAutoResponse(ticket, recipientEmail, { organizationId, organization, replyTo, inReplyTo } = {}) {
     try {
-      const template = await this.getAutoResponseTemplate();
+      const effectiveOrgId = organizationId || ticket.organizationId;
+      const tpl = await resolveTenantEmailTemplate('auto_response', {
+        organizationId: effectiveOrgId,
+        organization,
+      });
       const orgName = organization?.name || process.env.SYSTEM_NAME || 'T-Desk';
+      const primaryColor = organization?.primaryColor || '#2563eb';
       const portalUrl =
         ticket.requesterType === 'client'
           ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
@@ -885,6 +915,7 @@ class EmailProcessor {
         'Auto-Submitted': 'auto-replied',
         'X-TDesk-Auto-Generated': 'true',
         'X-TDesk-Ticket-Number': ticket.ticketNumber,
+        'X-TDesk-Ticket-ID': ticket.id,
       };
       if (inReplyTo) {
         headers['In-Reply-To'] = inReplyTo;
@@ -892,21 +923,25 @@ class EmailProcessor {
       }
 
       const resolvedReplyTo = replyTo || (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
+      const vars = {
+        ticketNumber: ticket.ticketNumber,
+        ticketId: ticket.id,
+        subject: ticket.subject,
+        status: ticket.status,
+        organizationName: orgName,
+        primaryColor,
+        portalUrl: portalUrl.replace(/\/+$/, ''),
+      };
 
       await sendTenantEmail({
-        organizationId: organizationId || ticket.organizationId,
+        organizationId: effectiveOrgId,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
         to: recipientEmail,
         replyTo: resolvedReplyTo,
-        subject: `[#${ticket.ticketNumber}] ${ticket.subject}`,
+        subject: renderEmailTemplate(tpl.subject, vars),
         headers,
-        html: this.renderTemplate(template, {
-          ticketNumber: ticket.ticketNumber,
-          ticketId: ticket.id,
-          subject: ticket.subject,
-          status: ticket.status,
-          organizationName: orgName,
-          portalUrl: portalUrl.replace(/\/+$/, ''),
-        }),
+        html: renderEmailTemplate(tpl.html, vars),
         text: `Recebemos a sua solicitação e criámos o ticket #${ticket.ticketNumber}: ${ticket.subject}. Pode responder diretamente a este email para adicionar mais informações.`,
       });
 

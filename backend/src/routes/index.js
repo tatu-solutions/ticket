@@ -241,11 +241,21 @@ router.get('/organizations/:id/clients', authenticate, authorize('super-admin', 
 router.get('/organizations/:id/email-settings', authenticate, authorize('super-admin', 'provider-admin'), settingsController.getTenantEmailSettings);
 router.put('/organizations/:id/email-settings', authenticate, authorize('super-admin', 'provider-admin'), auditLog('update', 'organization_email'), settingsController.updateTenantEmailSettings);
 router.post('/organizations/:id/email-settings/test', authenticate, authorize('super-admin', 'provider-admin'), settingsController.testTenantEmail);
+router.get('/organizations/:id/email-logs', authenticate, authorize('super-admin', 'provider-admin'), settingsController.getTenantEmailLogs);
+router.post('/organizations/:id/email-logs/:logId/retry', authenticate, authorize('super-admin', 'provider-admin'), settingsController.retryTenantEmailLog);
+router.get('/organizations/:id/email-dns-check', authenticate, authorize('super-admin', 'provider-admin'), settingsController.checkTenantDnsHealth);
 
 // ==================== ORGANIZATION EMAIL SETTINGS (Própria Organização Tenant) ====================
 router.get('/settings/email', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailSettings);
 router.put('/settings/email', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_email'), settingsController.updateOrganizationEmailSettings);
 router.post('/settings/email/test', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.testOrganizationEmail);
+router.get('/settings/email/logs', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailLogs);
+router.post('/settings/email/logs/:logId/retry', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.retryOrganizationEmailLog);
+router.get('/settings/email/dns-check', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.checkOrganizationDnsHealth);
+router.get('/settings/email/templates', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailTemplates);
+router.put('/settings/email/templates', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_email_templates'), settingsController.updateOrganizationEmailTemplates);
+router.get('/settings/email/units', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailUnits);
+router.patch('/settings/email/units/:type/:unitId', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_unit_email'), settingsController.updateOrganizationUnitEmail);
 
 // ==================== SAAS (Onboarding & Plan Management) ====================
 router.use('/saas', saasRoutes);

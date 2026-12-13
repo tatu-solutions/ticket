@@ -119,6 +119,23 @@ export const dashboardService = {
     return response.data;
   },
 
+  async getEmailLogs(params = {}) {
+    const response = await api.get('/provider/settings/email/logs', { params });
+    return response.data;
+  },
+
+  async retryEmailLog(logId) {
+    const response = await api.post(`/provider/settings/email/logs/${logId}/retry`);
+    return response.data;
+  },
+
+  async checkEmailDns(domain) {
+    const response = await api.get('/provider/settings/email/dns-check', {
+      params: domain ? { domain } : {},
+    });
+    return response.data;
+  },
+
   // ==================== REPORTS ====================
 
   // Relatório financeiro

@@ -8,6 +8,12 @@ import {
   invalidateEmailConfigCache,
   sendTenantEmail,
 } from '../../services/tenantEmailService.js';
+import { listEmailLogs, retryFailedEmailLog } from '../../services/emailLogService.js';
+import { checkEmailDnsHealth } from '../../services/emailDnsService.js';
+import {
+  mergeTenantTemplates,
+  buildStoredEmailTemplates,
+} from '../../services/emailTemplateService.js';
 
 // Configurações padrão do provider
 const defaultSettings = {
@@ -680,6 +686,326 @@ export const updateOrganizationEmailSettings = async (req, res, next) => {
 export const testOrganizationEmail = async (req, res, next) => {
   req.params.id = req.context?.organizationId || req.user?.organizationId;
   return testTenantEmail(req, res, next);
+};
+
+// ==================== FASE 4: LOGS, REENVIO, DNS HEALTH, TEMPLATES & CAIXAS POR UNIDADE ====================
+
+// GET /api/provider/settings/email/logs
+export const getProviderEmailLogs = async (req, res, next) => {
+  try {
+    const { organizationId, direction, status, search, page = 1, limit = 25 } = req.query;
+    const data = await listEmailLogs({
+      organizationId: organizationId || null,
+      direction,
+      status,
+      search,
+      page,
+      limit,
+    });
+    res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('Erro ao listar logs de email (provider):', error);
+    next(error);
+  }
+};
+
+// POST /api/provider/settings/email/logs/:logId/retry
+export const retryProviderEmailLog = async (req, res, next) => {
+  try {
+    const result = await retryFailedEmailLog({
+      logId: req.params.logId,
+      isProvider: true,
+    });
+    return res.status(result.statusCode || 200).json(result);
+  } catch (error) {
+    console.error('Erro ao reenviar email (provider):', error);
+    next(error);
+  }
+};
+
+// GET /api/provider/settings/email/dns-check
+export const checkProviderDnsHealth = async (req, res, next) => {
+  try {
+    const provider = await Organization.findOne({ where: { type: 'provider' } });
+    const target =
+      req.query.domain ||
+      provider?.settings?.email?.fromEmail ||
+      provider?.email ||
+      process.env.SMTP_FROM ||
+      process.env.SMTP_USER;
+
+    if (!target) {
+      return res.status(400).json({
+        success: false,
+        error: 'Informe um domínio ou configure primeiro o Email Remetente (From).',
+      });
+    }
+
+    const diagnostics = await checkEmailDnsHealth(target, {
+      dkimSelector: req.query.dkimSelector || '',
+    });
+    res.json({ success: true, diagnostics });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error.message || 'Erro ao verificar DNS do domínio',
+    });
+  }
+};
+
+// GET /api/provider/tenants/:id/email-logs | /api/organizations/:id/email-logs
+export const getTenantEmailLogs = async (req, res, next) => {
+  try {
+    const { direction, status, search, page = 1, limit = 25 } = req.query;
+    const data = await listEmailLogs({
+      organizationId: req.params.id,
+      direction,
+      status,
+      search,
+      page,
+      limit,
+    });
+    res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('Erro ao listar logs de email da organização:', error);
+    next(error);
+  }
+};
+
+// POST /api/provider/tenants/:id/email-logs/:logId/retry
+export const retryTenantEmailLog = async (req, res, next) => {
+  try {
+    const result = await retryFailedEmailLog({
+      logId: req.params.logId,
+      organizationId: req.params.id,
+      isProvider: false,
+    });
+    return res.status(result.statusCode || 200).json(result);
+  } catch (error) {
+    console.error('Erro ao reenviar email da organização:', error);
+    next(error);
+  }
+};
+
+// GET /api/provider/tenants/:id/email-dns-check
+export const checkTenantDnsHealth = async (req, res, next) => {
+  try {
+    const org = await Organization.findByPk(req.params.id, { attributes: ['id', 'email', 'settings'] });
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const target = req.query.domain || org.settings?.email?.fromEmail || org.email;
+    if (!target) {
+      return res.status(400).json({
+        success: false,
+        error: 'Informe um domínio ou configure primeiro o Email Remetente (From).',
+      });
+    }
+
+    const diagnostics = await checkEmailDnsHealth(target, {
+      dkimSelector: req.query.dkimSelector || '',
+    });
+    res.json({ success: true, diagnostics });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error.message || 'Erro ao verificar DNS da organização',
+    });
+  }
+};
+
+// GET /api/settings/email/logs (Portal Organização)
+export const getOrganizationEmailLogs = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return getTenantEmailLogs(req, res, next);
+};
+
+// POST /api/settings/email/logs/:logId/retry (Portal Organização)
+export const retryOrganizationEmailLog = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return retryTenantEmailLog(req, res, next);
+};
+
+// GET /api/settings/email/dns-check (Portal Organização)
+export const checkOrganizationDnsHealth = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return checkTenantDnsHealth(req, res, next);
+};
+
+// GET /api/settings/email/templates (Portal Organização)
+export const getOrganizationEmailTemplates = async (req, res, next) => {
+  try {
+    const orgId = req.context?.organizationId || req.user?.organizationId;
+    const org = await Organization.findByPk(orgId, { attributes: ['id', 'name', 'settings'] });
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const templates = mergeTenantTemplates(org.settings?.emailTemplates || {});
+    res.json({ success: true, templates });
+  } catch (error) {
+    console.error('Erro ao obter templates de email:', error);
+    next(error);
+  }
+};
+
+// PUT /api/settings/email/templates (Portal Organização)
+export const updateOrganizationEmailTemplates = async (req, res, next) => {
+  try {
+    const orgId = req.context?.organizationId || req.user?.organizationId;
+    const org = await Organization.findByPk(orgId);
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const updatedTemplates = buildStoredEmailTemplates(
+      org.settings?.emailTemplates || {},
+      req.body?.templates || req.body || {}
+    );
+
+    await org.update({
+      settings: {
+        ...(org.settings || {}),
+        emailTemplates: updatedTemplates,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: 'Templates de email atualizados com sucesso',
+      templates: mergeTenantTemplates(updatedTemplates),
+    });
+  } catch (error) {
+    console.error('Erro ao atualizar templates de email:', error);
+    next(error);
+  }
+};
+
+// GET /api/settings/email/units (Lista TODAS Direções, Departamentos e Secções com ou sem email)
+export const getOrganizationEmailUnits = async (req, res, next) => {
+  try {
+    const organizationId = req.context?.organizationId || req.user?.organizationId;
+    const [directions, departments, sections] = await Promise.all([
+      Direction.findAll({
+        where: { organizationId },
+        attributes: ['id', 'name', 'email', 'isActive'],
+        order: [['name', 'ASC']],
+      }),
+      Department.findAll({
+        where: { organizationId },
+        attributes: ['id', 'name', 'email', 'directionId', 'isActive'],
+        order: [['name', 'ASC']],
+      }),
+      Section.findAll({
+        where: { organizationId },
+        attributes: ['id', 'name', 'email', 'departmentId', 'isActive'],
+        order: [['name', 'ASC']],
+      }),
+    ]);
+
+    const dirMap = new Map(directions.map((d) => [d.id, d.name]));
+    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+
+    const units = [
+      ...sections.map((s) => ({
+        type: 'section',
+        typeLabel: 'Secção',
+        priority: 1,
+        id: s.id,
+        name: s.name,
+        parentName: deptMap.get(s.departmentId) || null,
+        email: s.email || '',
+        isActive: s.isActive !== false,
+      })),
+      ...departments.map((d) => ({
+        type: 'department',
+        typeLabel: 'Departamento',
+        priority: 2,
+        id: d.id,
+        name: d.name,
+        parentName: dirMap.get(d.directionId) || null,
+        email: d.email || '',
+        isActive: d.isActive !== false,
+      })),
+      ...directions.map((d) => ({
+        type: 'direction',
+        typeLabel: 'Direção',
+        priority: 3,
+        id: d.id,
+        name: d.name,
+        parentName: null,
+        email: d.email || '',
+        isActive: d.isActive !== false,
+      })),
+    ];
+
+    res.json({ success: true, units });
+  } catch (error) {
+    console.error('Erro ao listar unidades organizacionais para email:', error);
+    next(error);
+  }
+};
+
+// PATCH /api/settings/email/units/:type/:unitId (Edição rápida de email de uma unidade organizacional)
+export const updateOrganizationUnitEmail = async (req, res, next) => {
+  try {
+    const organizationId = req.context?.organizationId || req.user?.organizationId;
+    const { type, unitId } = req.params;
+    const rawEmail = req.body?.email;
+    const normalizedEmail = rawEmail && String(rawEmail).trim() ? String(rawEmail).trim().toLowerCase() : null;
+
+    if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({ success: false, error: 'Formato de email inválido' });
+    }
+
+    const modelMap = {
+      direction: Direction,
+      department: Department,
+      section: Section,
+    };
+    const TargetModel = modelMap[type];
+    if (!TargetModel) {
+      return res.status(400).json({ success: false, error: 'Tipo de unidade inválido' });
+    }
+
+    const unit = await TargetModel.findOne({ where: { id: unitId, organizationId } });
+    if (!unit) {
+      return res.status(404).json({ success: false, error: 'Unidade organizacional não encontrada' });
+    }
+
+    // Evitar colisão de email entre unidades da mesma organização
+    if (normalizedEmail) {
+      const [dupDir, dupDept, dupSec] = await Promise.all([
+        Direction.findOne({ where: { organizationId, email: normalizedEmail } }),
+        Department.findOne({ where: { organizationId, email: normalizedEmail } }),
+        Section.findOne({ where: { organizationId, email: normalizedEmail } }),
+      ]);
+      const conflict = [
+        dupDir && !(type === 'direction' && dupDir.id === unitId) ? `Direção "${dupDir.name}"` : null,
+        dupDept && !(type === 'department' && dupDept.id === unitId) ? `Departamento "${dupDept.name}"` : null,
+        dupSec && !(type === 'section' && dupSec.id === unitId) ? `Secção "${dupSec.name}"` : null,
+      ].find(Boolean);
+
+      if (conflict) {
+        return res.status(409).json({
+          success: false,
+          error: `Este endereço já está atribuído a ${conflict}`,
+        });
+      }
+    }
+
+    await unit.update({ email: normalizedEmail });
+
+    res.json({
+      success: true,
+      message: 'Email da unidade atualizado com sucesso',
+      unit: { id: unit.id, type, name: unit.name, email: unit.email || '' },
+    });
+  } catch (error) {
+    console.error('Erro ao atualizar email da unidade:', error);
+    next(error);
+  }
 };
 
 

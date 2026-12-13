@@ -1,32 +1,43 @@
-# Plano de Execução — Fase 2 + Fase 3 Core: Receção Híbrida (Webhook HTTPS + Multi-Tenant), Roteamento Organizacional, Anti-Loop & Threading Bidirecional
+# Plano de Execução — Fase 4: Observabilidade (`EmailLog` + Reenvio), Diagnóstico DNS (SPF/DKIM/DMARC), Templates Multi-Tenant e Painel de Caixas por Unidade
 
 ## 1. Objetivo da Tarefa
-Completar o ciclo bidirecional **Email ↔ Ticket** multi-tenant do T-Desk:
-1. Criar o endpoint **Inbound Webhook HTTPS** (`POST /api/webhooks/email/inbound/:orgSlug/:secret`) compatível com Resend, Brevo, Cloudflare Email Workers, Mailgun e JSON genérico — funcionando via porta `443` mesmo com IMAP bloqueado na VPS.
-2. Refatorar [emailProcessor.js](file:///d:/Dev/ticket/backend/src/services/emailProcessor.js) para isolamento multi-tenant rigoroso, roteamento completo por estrutura organizacional (`Secção → Departamento → Direção` a partir de `Delivered-To`/`X-Original-To`/`To`/`Cc`), correção do regex `[#TKT-YYYYMMDD-XXXX]`, proteção anti-loop/auto-reply, validação segura de anexos, sincronização `CC → Watchers`, comentários polimórficos corretos e envio via `tenantEmailService`.
-3. Implementar envio automático de **respostas públicas no portal → email ao solicitante** com **threading RFC 5322** (`Message-ID`, `In-Reply-To`, `References`) e `Reply-To` dinâmico da unidade organizacional, além de passar `organizationId` nas notificações de watchers.
+Completar a arquitetura profissional de Email Multi-Tenant do T-Desk com observabilidade completa, autodiagnóstico e personalização por organização:
+1. **Histórico de Emails (`EmailLog`) com Reenvio Manual**: persistir todos os emails enviados (`outbound`) e recebidos (`inbound`) por organização (com auto-criação segura da tabela `email_logs` sem migrações manuais na VPS), permitindo filtragem e reenvio manual de mensagens falhadas.
+2. **Diagnóstico DNS (SPF / DKIM / DMARC / MX)**: verificar automaticamente a saúde DNS do domínio de envio da organização ou do Backoffice usando `dns/promises` nativo do Node.js.
+3. **Templates de Email Multi-Tenant**: permitir que cada organização personalize templates de `auto_response`, `ticket_reply` e `user_not_registered` (com cascata `Tenant → Provider → Padrão do Sistema`), usados no `emailProcessor` e `ticketEmailReplyService`.
+4. **UI Completa nos Portais (Organização e Backoffice)**:
+   - Portal Organização (`Settings.jsx`): abas **Servidor & Receção**, **Caixas por Unidade** (com edição rápida inline de emails de Direções/Departamentos/Secções), **Templates** e **Logs & Diagnóstico DNS**.
+   - Portal Backoffice (`EmailConfigForm.jsx`, `EmailSettings.jsx`, `OrganizationDetail.jsx`): integração de **Diagnóstico DNS** e **Histórico de Logs com Reenvio Manual** (tanto para o Provider quanto para cada Tenant).
 
 ## 2. Ficheiros a Criar e Alterar
-- **Criar**: `backend/src/utils/emailInboundUtils.js` (parser de ticket ref, multi-destinatários, anti-loop, limpeza de citações PT/EN/ES, validação de anexos, normalizador de webhooks).
-- **Criar**: `backend/src/services/ticketEmailReplyService.js` (envio de respostas públicas do portal com threading RFC 5322 e `Reply-To` por unidade).
-- **Criar**: `backend/src/modules/settings/emailInboundController.js` (endpoint `POST /api/webhooks/email/inbound/:orgSlug/:secret`).
-- **Criar**: `backend/tests/unit/emailInboundUtils.test.js` (suite Mocha cobrindo todas as regras puras de inbound/anti-loop/parsing).
+- **Criar**:
+  - `backend/src/models/EmailLog.js`
+  - `backend/src/services/emailLogService.js`
+  - `backend/src/services/emailDnsService.js`
+  - `backend/src/services/emailTemplateService.js`
+  - `backend/tests/unit/emailPhase4.test.js`
 - **Alterar**:
-  - `backend/src/services/emailRouterService.js` (lookup multi-destinatário + resolução de hierarquia completa + `getTicketReplyToAddress`).
-  - `backend/src/services/emailProcessor.js` (refatoração multi-tenant completa, fix de bugs reais e integração com `tenantEmailService`).
-  - `backend/src/services/watcherNotificationService.js` (passar `organizationId` e `replyTo`, ignorar notas internas para watchers externos).
-  - `backend/src/modules/tickets/ticketController.js` e `backend/src/modules/comments/commentController.js` (disparar email de resposta pública com threading RFC 5322).
-  - `backend/src/routes/index.js` (montar rota pública autenticada por segredo `/webhooks/email/inbound/:orgSlug/:secret`).
-  - `backend/package.json` (incluir `tests/unit/emailInboundUtils.test.js` em `test:unit:fast`).
+  - `backend/src/services/tenantEmailService.js` (registar logs de envio em `sendTenantEmail`)
+  - `backend/src/services/emailProcessor.js` (registar logs de receção + usar templates multi-tenant do `emailTemplateService`)
+  - `backend/src/services/ticketEmailReplyService.js` (usar template `ticket_reply` multi-tenant)
+  - `backend/src/modules/settings/settingsController.js` (endpoints de logs, retry, DNS check, templates e atualização rápida de email de unidade)
+  - `backend/src/routes/index.js` e `backend/src/routes/providerRoutes.js` (montar rotas da Fase 4)
+  - `backend/package.json` (adicionar `tests/unit/emailPhase4.test.js` em `test:unit:fast`)
+  - `portalOrganizaçãoTenant/src/pages/Settings.jsx` (interface com 4 abas: Servidor, Caixas por Unidade, Templates, Logs & DNS)
+  - `portalBackofficeSis/src/services/dashboardService.js`, `portalBackofficeSis/src/services/organizationService.js`, `portalBackofficeSis/src/components/settings/EmailConfigForm.jsx`, `portalBackofficeSis/src/pages/Settings/EmailSettings.jsx`, `portalBackofficeSis/src/pages/Organizations/OrganizationDetail.jsx`
 
 ## 3. Estratégia de Testes e Validação
-- Executar `npm run lint:backend` (0 erros).
-- Executar `npm run check` (`lint:backend` + Vitest 31 tests + Mocha com novos testes `emailInboundUtils` + builds dos 4 portais).
+- Testes unitários Mocha (`emailPhase4.test.js`) cobrindo:
+  - Parsing e avaliação de registos SPF, DMARC, DKIM e resumo de saúde DNS (`emailDnsService.js`).
+  - Resolução em cascata e renderização segura de templates multi-tenant (`emailTemplateService.js`).
+- Validação completa via `npm run check` (`lint:backend` + Vitest + Mocha + builds dos 4 portais).
 
 ## 4. Checklist Atômico
-- [x] Criar `emailInboundUtils.js`, `ticketEmailReplyService.js` e `emailInboundController.js`.
-- [x] Atualizar `emailRouterService.js` e refatorar `emailProcessor.js`.
-- [x] Integrar `watcherNotificationService.js`, `ticketController.js`, `commentController.js` e `routes/index.js`.
-- [x] Criar `backend/tests/unit/emailInboundUtils.test.js` e adicionar ao `test:unit:fast`.
-- [x] Executar `npm run check` (100% aprovação, exit code `0`).
-- [x] Versionar em `feature/multi-tenant-email-phase2`, push e atualizar `QaS`.
+- [x] Criar `EmailLog.js`, `emailLogService.js`, `emailDnsService.js` e `emailTemplateService.js`.
+- [x] Integrar logs e templates em `tenantEmailService.js`, `emailProcessor.js` e `ticketEmailReplyService.js`.
+- [x] Adicionar controllers e rotas em `settingsController.js`, `routes/index.js` e `routes/providerRoutes.js`.
+- [x] Atualizar UI do Portal Organização (`Settings.jsx`) com 4 abas (Servidor, Caixas por Unidade, Templates, Logs & DNS).
+- [x] Atualizar UI do Portal Backoffice (`EmailConfigForm.jsx`, `EmailSettings.jsx`, `OrganizationDetail.jsx` e services).
+- [x] Criar `backend/tests/unit/emailPhase4.test.js` e registar em `backend/package.json`.
+- [x] Executar `npm run check` até exit code `0`.
+- [x] Versionar em `feature/multi-tenant-email-phase4`, push e atualizar `QaS`.

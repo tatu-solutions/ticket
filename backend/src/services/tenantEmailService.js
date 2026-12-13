@@ -8,6 +8,7 @@ import {
   maskSecret,
   generateWebhookSecret,
 } from '../utils/secretCrypto.js';
+import { recordEmailLog } from './emailLogService.js';
 
 export const DEFAULT_EMAIL_CONFIG = {
   usePlatformDefault: true,
@@ -507,13 +508,40 @@ export const sendTenantEmail = async (options) => {
     attachments,
     organizationId = null,
     explicitConfig = null,
+    ticketId = null,
+    ticketNumber = null,
+    skipLog = false,
   } = options;
 
   const config = await resolveOutboundEmailConfig({ organizationId, explicitConfig });
+  const resolvedFromEmail = fromEmail || config.fromEmail || config.smtpUser || null;
+  const effectiveTicketId = ticketId || headers?.['X-TDesk-Ticket-ID'] || null;
+  const effectiveTicketNumber = ticketNumber || headers?.['X-TDesk-Ticket-Number'] || null;
+  const effectiveOrgId = organizationId || config.organizationId || null;
 
   if (!hasValidOutboundCredentials(config)) {
     const msg = `Serviço de email não configurado (provider=${config.outboundProvider}, source=${config.source})`;
     logger.warn(msg, { to, subject, organizationId });
+    if (!skipLog) {
+      recordEmailLog({
+        organizationId: effectiveOrgId,
+        direction: 'outbound',
+        provider: config.outboundProvider,
+        source: config.source,
+        fromEmail: resolvedFromEmail,
+        toEmail: to,
+        ccEmails: Array.isArray(cc) ? cc : [],
+        replyTo: replyTo || config.replyToEmail || null,
+        subject,
+        status: 'failed',
+        action: 'outbound_send',
+        ticketId: effectiveTicketId,
+        ticketNumber: effectiveTicketNumber,
+        errorMessage: msg,
+        htmlBody: html,
+        textBody: text,
+      }).catch(() => {});
+    }
     return { success: false, message: msg, error: msg, provider: config.outboundProvider, source: config.source };
   }
 
@@ -530,6 +558,24 @@ export const sendTenantEmail = async (options) => {
     }
 
     logger.info(`Email enviado via ${result.provider} (${result.source}): ${result.messageId} para ${to}`);
+    if (!skipLog) {
+      recordEmailLog({
+        organizationId: effectiveOrgId,
+        direction: 'outbound',
+        provider: result.provider,
+        source: result.source,
+        fromEmail: resolvedFromEmail,
+        toEmail: to,
+        ccEmails: Array.isArray(cc) ? cc : [],
+        replyTo: replyTo || config.replyToEmail || null,
+        subject,
+        status: 'sent',
+        action: 'outbound_send',
+        messageId: result.messageId || headers?.['Message-ID'] || null,
+        ticketId: effectiveTicketId,
+        ticketNumber: effectiveTicketNumber,
+      }).catch(() => {});
+    }
     return result;
   } catch (error) {
     const apiErrorMsg =
@@ -547,6 +593,27 @@ export const sendTenantEmail = async (options) => {
       code: error.code || error.response?.status,
       message: apiErrorMsg,
     });
+
+    if (!skipLog) {
+      recordEmailLog({
+        organizationId: effectiveOrgId,
+        direction: 'outbound',
+        provider: config.outboundProvider,
+        source: config.source,
+        fromEmail: resolvedFromEmail,
+        toEmail: to,
+        ccEmails: Array.isArray(cc) ? cc : [],
+        replyTo: replyTo || config.replyToEmail || null,
+        subject,
+        status: 'failed',
+        action: 'outbound_send',
+        ticketId: effectiveTicketId,
+        ticketNumber: effectiveTicketNumber,
+        errorMessage: apiErrorMsg,
+        htmlBody: html,
+        textBody: text,
+      }).catch(() => {});
+    }
 
     return {
       success: false,

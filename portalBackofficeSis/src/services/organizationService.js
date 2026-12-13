@@ -77,6 +77,23 @@ export const organizationService = {
   async testEmail(id, email) {
     const response = await api.post(`/organizations/${id}/email-settings/test`, { email });
     return response.data;
+  },
+
+  async getEmailLogs(id, params = {}) {
+    const response = await api.get(`/organizations/${id}/email-logs`, { params });
+    return response.data;
+  },
+
+  async retryEmailLog(id, logId) {
+    const response = await api.post(`/organizations/${id}/email-logs/${logId}/retry`);
+    return response.data;
+  },
+
+  async checkEmailDns(id, domain) {
+    const response = await api.get(`/organizations/${id}/email-dns-check`, {
+      params: domain ? { domain } : {},
+    });
+    return response.data;
   }
 };
 
