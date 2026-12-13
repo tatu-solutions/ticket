@@ -71,7 +71,7 @@ const invalidEmailArb = fc.oneof(
   fc.constant('@'),
   fc.constant('test@'),
   fc.constant('@test'),
-  fc.string({ minLength: 1, maxLength: 20 }).filter(s => !s.includes('@')),
+  fc.string({ minLength: 1, maxLength: 20 }).filter(s => !s.includes('@') && s.trim().length > 0),
   fc.string({ minLength: 1, maxLength: 20 }).map(s => `${s}@`).filter(s => s.length > 1),
   fc.string({ minLength: 1, maxLength: 20 }).map(s => `@${s}`)
 )

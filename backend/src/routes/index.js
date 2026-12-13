@@ -241,6 +241,7 @@ router.get('/organizations/:id/clients', authenticate, authorize('super-admin', 
 router.get('/organizations/:id/email-settings', authenticate, authorize('super-admin', 'provider-admin'), settingsController.getTenantEmailSettings);
 router.put('/organizations/:id/email-settings', authenticate, authorize('super-admin', 'provider-admin'), auditLog('update', 'organization_email'), settingsController.updateTenantEmailSettings);
 router.post('/organizations/:id/email-settings/test', authenticate, authorize('super-admin', 'provider-admin'), settingsController.testTenantEmail);
+router.post('/organizations/:id/email-settings/test-imap', authenticate, authorize('super-admin', 'provider-admin'), settingsController.testTenantImap);
 router.get('/organizations/:id/email-logs', authenticate, authorize('super-admin', 'provider-admin'), settingsController.getTenantEmailLogs);
 router.post('/organizations/:id/email-logs/:logId/retry', authenticate, authorize('super-admin', 'provider-admin'), settingsController.retryTenantEmailLog);
 router.get('/organizations/:id/email-dns-check', authenticate, authorize('super-admin', 'provider-admin'), settingsController.checkTenantDnsHealth);
@@ -249,6 +250,7 @@ router.get('/organizations/:id/email-dns-check', authenticate, authorize('super-
 router.get('/settings/email', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailSettings);
 router.put('/settings/email', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_email'), settingsController.updateOrganizationEmailSettings);
 router.post('/settings/email/test', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.testOrganizationEmail);
+router.post('/settings/email/test-imap', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.testOrganizationImap);
 router.get('/settings/email/logs', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailLogs);
 router.post('/settings/email/logs/:logId/retry', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.retryOrganizationEmailLog);
 router.get('/settings/email/dns-check', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.checkOrganizationDnsHealth);

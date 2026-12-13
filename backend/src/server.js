@@ -13,6 +13,7 @@ import app from './app.js';
 import { initializeSocket } from './socket/index.js';
 import emailInboxService from './services/emailInboxService.js';
 import emailProcessor from './services/emailProcessor.js';
+import tenantImapPollerService from './services/tenantImapPollerService.js';
 import slaMonitor from './jobs/slaMonitor.js';
 import healthCheckMonitor from './jobs/healthCheckMonitor.js';
 import { startExpirationJob } from './jobs/expireRemoteAccessRequests.js';
@@ -61,14 +62,13 @@ const startServer = async () => {
       logger.info(`🔌 WebSocket: ws://localhost:${PORT}`);
       logger.info(`❤️  Health: http://localhost:${PORT}/api/health`);
       
-      // Inicializar serviço de processamento de e-mail
+      // Inicializar serviço de processamento de e-mail (IMAP legado .env + Worker IMAP Multi-Tenant BD)
       try {
         if (process.env.IMAP_USER && process.env.IMAP_PASS) {
           await emailProcessor.initialize();
-          logger.info('✅ Serviço de processamento de e-mail iniciado');
-        } else {
-          logger.info('📧 Configuração de e-mail não encontrada (IMAP_USER/IMAP_PASS)');
+          logger.info('✅ Serviço de processamento de e-mail (.env) iniciado');
         }
+        tenantImapPollerService.start();
       } catch (error) {
         logger.error('❌ Erro ao inicializar serviço de e-mail:', error.message);
         logger.warn('⚠️ Sistema continuará sem processamento de e-mail');

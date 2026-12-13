@@ -119,6 +119,11 @@ export const dashboardService = {
     return response.data;
   },
 
+  async testImap(payload = {}) {
+    const response = await api.post('/provider/settings/email/test-imap', payload);
+    return response.data;
+  },
+
   async getEmailLogs(params = {}) {
     const response = await api.get('/provider/settings/email/logs', { params });
     return response.data;

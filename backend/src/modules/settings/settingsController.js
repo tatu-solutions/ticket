@@ -14,6 +14,10 @@ import {
   mergeTenantTemplates,
   buildStoredEmailTemplates,
 } from '../../services/emailTemplateService.js';
+import tenantImapPollerService, {
+  resolveImapConfigForOrg,
+  testImapConnection,
+} from '../../services/tenantImapPollerService.js';
 
 // Configurações padrão do provider
 const defaultSettings = {
@@ -505,6 +509,7 @@ export const updateEmailSettings = async (req, res, next) => {
     });
 
     invalidateEmailConfigCache();
+    tenantImapPollerService.resetBackoff(provider.id);
 
     const sanitized = sanitizeEmailConfigForClient(storedEmail, {
       isProvider: true,
@@ -610,6 +615,7 @@ export const updateTenantEmailSettings = async (req, res, next) => {
     });
 
     invalidateEmailConfigCache(org.id);
+    tenantImapPollerService.resetBackoff(org.id);
 
     const sanitized = sanitizeEmailConfigForClient(storedEmail, {
       isProvider: org.type === 'provider',
@@ -686,6 +692,65 @@ export const updateOrganizationEmailSettings = async (req, res, next) => {
 export const testOrganizationEmail = async (req, res, next) => {
   req.params.id = req.context?.organizationId || req.user?.organizationId;
   return testTenantEmail(req, res, next);
+};
+
+// Helper interno para testar conexão IMAP (aceita credenciais gravadas na BD ou override do formulário)
+const handleTestImapForOrg = async ({ org, body = {} }) => {
+  const imapConfig = resolveImapConfigForOrg(org, body, { requireEnabled: false });
+  if (!imapConfig) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: 'Preencha Host IMAP, Utilizador IMAP e Senha IMAP (ou guarde-os antes de testar).',
+    };
+  }
+
+  const result = await testImapConnection(imapConfig);
+
+  if (org && result.success) {
+    tenantImapPollerService.resetBackoff(org.id);
+  }
+
+  return {
+    ...result,
+    statusCode: result.success ? 200 : 400,
+    message: result.success
+      ? `Conexão IMAP validada com sucesso em ${result.host}:${result.port} (${result.totalMessages} emails na INBOX, ${result.latencyMs}ms)`
+      : undefined,
+  };
+};
+
+// POST /api/provider/settings/email/test-imap
+export const testProviderImap = async (req, res, next) => {
+  try {
+    const provider = await Organization.findOne({ where: { type: 'provider' } });
+    const result = await handleTestImapForOrg({ org: provider, body: req.body || {} });
+    return res.status(result.statusCode).json(result);
+  } catch (error) {
+    console.error('Erro ao testar IMAP do provider:', error);
+    next(error);
+  }
+};
+
+// POST /api/provider/tenants/:id/email-settings/test-imap | /api/organizations/:id/email-settings/test-imap
+export const testTenantImap = async (req, res, next) => {
+  try {
+    const org = await Organization.findByPk(req.params.id);
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+    const result = await handleTestImapForOrg({ org, body: req.body || {} });
+    return res.status(result.statusCode).json(result);
+  } catch (error) {
+    console.error('Erro ao testar IMAP da organização:', error);
+    next(error);
+  }
+};
+
+// POST /api/settings/email/test-imap (Portal Organização)
+export const testOrganizationImap = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return testTenantImap(req, res, next);
 };
 
 // ==================== FASE 4: LOGS, REENVIO, DNS HEALTH, TEMPLATES & CAIXAS POR UNIDADE ====================

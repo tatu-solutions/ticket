@@ -122,6 +122,7 @@ router.post('/settings/integrations/generate-key', settingsController.generateAp
 router.get('/settings/email', settingsController.getEmailSettings);
 router.put('/settings/email', settingsController.updateEmailSettings);
 router.post('/settings/email/test', settingsController.testEmail);
+router.post('/settings/email/test-imap', settingsController.testProviderImap);
 router.get('/settings/email/logs', settingsController.getProviderEmailLogs);
 router.post('/settings/email/logs/:logId/retry', settingsController.retryProviderEmailLog);
 router.get('/settings/email/dns-check', settingsController.checkProviderDnsHealth);
@@ -130,6 +131,7 @@ router.get('/settings/email/dns-check', settingsController.checkProviderDnsHealt
 router.get('/tenants/:id/email-settings', settingsController.getTenantEmailSettings);
 router.put('/tenants/:id/email-settings', settingsController.updateTenantEmailSettings);
 router.post('/tenants/:id/email-settings/test', settingsController.testTenantEmail);
+router.post('/tenants/:id/email-settings/test-imap', settingsController.testTenantImap);
 router.get('/tenants/:id/email-logs', settingsController.getTenantEmailLogs);
 router.post('/tenants/:id/email-logs/:logId/retry', settingsController.retryTenantEmailLog);
 router.get('/tenants/:id/email-dns-check', settingsController.checkTenantDnsHealth);

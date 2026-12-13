@@ -79,6 +79,11 @@ export const organizationService = {
     return response.data;
   },
 
+  async testImap(id, payload = {}) {
+    const response = await api.post(`/organizations/${id}/email-settings/test-imap`, payload);
+    return response.data;
+  },
+
   async getEmailLogs(id, params = {}) {
     const response = await api.get(`/organizations/${id}/email-logs`, { params });
     return response.data;

@@ -55,6 +55,8 @@ const Settings = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [testingImap, setTestingImap] = useState(false);
+  const [imapTestStatus, setImapTestStatus] = useState(null);
   const [testEmailAddress, setTestEmailAddress] = useState('');
   const [formData, setFormData] = useState(DEFAULT_FORM);
   const [meta, setMeta] = useState({
@@ -200,6 +202,28 @@ const Settings = () => {
     if (!meta.webhookUrl) return;
     navigator.clipboard?.writeText(meta.webhookUrl);
     toast.success('URL do webhook copiada!');
+  };
+
+  const handleTestImap = async () => {
+    try {
+      setTestingImap(true);
+      setImapTestStatus(null);
+      const { data } = await api.post('/settings/email/test-imap', {
+        imapHost: formData.imapHost,
+        imapPort: formData.imapPort,
+        imapTls: formData.imapTls,
+        imapUser: formData.imapUser,
+        imapPassword: formData.imapPassword || undefined,
+      });
+      setImapTestStatus({ ok: true, message: data.message || 'Conexão IMAP validada com sucesso!' });
+      toast.success(data.message || 'Conexão IMAP validada com sucesso!');
+    } catch (error) {
+      const msg = error?.response?.data?.error || 'Falha ao conectar ao servidor IMAP';
+      setImapTestStatus({ ok: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setTestingImap(false);
+    }
   };
 
   if (loading) {
@@ -594,6 +618,43 @@ const Settings = () => {
                     className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                   />
                 </div>
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-sm text-gray-700 dark:text-gray-300">
+                    <input
+                      type="checkbox"
+                      name="imapTls"
+                      checked={formData.imapTls}
+                      onChange={handleChange}
+                      className="w-4 h-4 text-primary-600 rounded"
+                    />
+                    Usar SSL/TLS (porta 993)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleTestImap}
+                    disabled={testingImap}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-100 disabled:opacity-50"
+                  >
+                    {testingImap ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    {testingImap ? 'A testar IMAP...' : 'Testar Conexão IMAP'}
+                  </button>
+                </div>
+                {imapTestStatus && (
+                  <div
+                    className={`sm:col-span-2 p-2.5 rounded-lg text-xs flex items-center gap-2 ${
+                      imapTestStatus.ok
+                        ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300'
+                    }`}
+                  >
+                    {imapTestStatus.ok ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{imapTestStatus.message}</span>
+                  </div>
+                )}
               </div>
             )}
 
