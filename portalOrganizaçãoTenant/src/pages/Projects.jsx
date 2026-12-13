@@ -12,12 +12,14 @@ import {
   X,
   ArrowUpDown,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  Users
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import PermissionGate from '../components/PermissionGate'
+import ProjectWorkloadView from '../components/ProjectWorkloadView'
 import { 
   getProjects, 
   PROJECT_STATUSES, 
@@ -32,6 +34,7 @@ const Projects = () => {
   const [projects, setProjects] = useState([])
   const [loading, setLoading] = useState(true)
   const [showFilters, setShowFilters] = useState(false)
+  const [showPortfolioWorkload, setShowPortfolioWorkload] = useState(false)
   
   // Pagination state
   const [pagination, setPagination] = useState({
@@ -208,6 +211,13 @@ const Projects = () => {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => setShowPortfolioWorkload(true)}
+            className="flex items-center gap-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 px-4 py-2 rounded-lg font-medium transition-colors"
+          >
+            <Users className="w-5 h-5 text-primary-600" />
+            Carga da Equipa
+          </button>
           <PermissionGate permission="projects.create">
             <button
               onClick={() => navigate('/projects/new')}
@@ -568,6 +578,25 @@ const Projects = () => {
           </>
         )}
       </div>
+
+      {/* Modal Carga da Equipa (Portfólio) */}
+      {showPortfolioWorkload && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-gray-50 dark:bg-gray-900 rounded-xl w-full max-w-5xl max-h-[90vh] overflow-y-auto border border-gray-200 dark:border-gray-700 p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold">Mapa de Carga da Equipa — Portfólio</h3>
+              <button
+                onClick={() => setShowPortfolioWorkload(false)}
+                className="p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"
+                aria-label="Fechar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ProjectWorkloadView portfolio />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

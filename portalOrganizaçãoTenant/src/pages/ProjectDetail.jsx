@@ -16,7 +16,10 @@ import {
   Layers,
   Link as LinkIcon,
   Zap,
-  Flag
+  Flag,
+  ShieldAlert,
+  DollarSign,
+  Activity
 } from 'lucide-react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { pt } from 'date-fns/locale'
@@ -29,6 +32,10 @@ import TicketAssociation from '../components/TicketAssociation'
 import ProjectStats from '../components/ProjectStats'
 import ScrumSprintBoard from '../components/ScrumSprintBoard'
 import WaterfallGovernancePanel from '../components/WaterfallGovernancePanel'
+import ProjectRaidLog from '../components/ProjectRaidLog'
+import ProjectBudgetEvm from '../components/ProjectBudgetEvm'
+import ProjectCalendarView from '../components/ProjectCalendarView'
+import ProjectWorkloadView from '../components/ProjectWorkloadView'
 import { 
   getProjectDashboard,
   getMethodologyHub,
@@ -125,6 +132,10 @@ const ProjectDetail = () => {
     ...(['waterfall', 'hybrid'].includes(currentMethodology)
       ? [{ id: 'governance', label: 'Marcos, Baseline & CPM', icon: Flag }]
       : []),
+    { id: 'raid', label: 'RAID Log', icon: ShieldAlert },
+    { id: 'budget', label: 'Orçamento / EVM', icon: DollarSign },
+    { id: 'calendar', label: 'Calendário', icon: Calendar },
+    { id: 'workload', label: 'Recursos', icon: Activity },
     { id: 'stakeholders', label: 'Stakeholders', icon: Users },
     { id: 'tickets', label: 'Tickets', icon: LinkIcon },
   ]
@@ -232,8 +243,8 @@ const ProjectDetail = () => {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex space-x-8">
+      <div className="border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <nav className="flex space-x-6 whitespace-nowrap">
           {tabs.map((tab) => {
             const Icon = tab.icon
             return (
@@ -306,6 +317,22 @@ const ProjectDetail = () => {
           projectId={id} 
           onUpdate={loadDashboard}
         />
+      )}
+
+      {activeTab === 'raid' && (
+        <ProjectRaidLog projectId={id} />
+      )}
+
+      {activeTab === 'budget' && (
+        <ProjectBudgetEvm projectId={id} />
+      )}
+
+      {activeTab === 'calendar' && (
+        <ProjectCalendarView projectId={id} projectCode={project.code} />
+      )}
+
+      {activeTab === 'workload' && (
+        <ProjectWorkloadView projectId={id} />
       )}
 
       {activeTab === 'stakeholders' && (

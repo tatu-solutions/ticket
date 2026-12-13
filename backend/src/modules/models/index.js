@@ -72,7 +72,9 @@ import {
   ProjectTaskAttachment,
   ProjectTicket,
   ProjectReport,
-  ProjectSprint
+  ProjectSprint,
+  ProjectRaidItem,
+  ProjectExpense
 } from '../projects/index.js';
 import {
   ClientCatalogAccess,
@@ -532,11 +534,18 @@ const setupAssociations = () => {
 
   // Project associations
   Project.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
+  Project.belongsTo(Client, { foreignKey: 'clientId', as: 'client' });
+  Client.hasMany(Project, { foreignKey: 'clientId', as: 'projects' });
   Project.belongsTo(User, { foreignKey: 'createdBy', as: 'creatorUser' });
   Project.belongsTo(OrganizationUser, { foreignKey: 'createdBy', as: 'creator' });
   Project.hasMany(ProjectPhase, { foreignKey: 'projectId', as: 'phases' });
   Project.hasMany(ProjectTask, { foreignKey: 'projectId', as: 'tasks' });
   Project.hasMany(ProjectSprint, { foreignKey: 'projectId', as: 'sprints' });
+  Project.hasMany(ProjectRaidItem, { foreignKey: 'projectId', as: 'raidItems' });
+  Project.hasMany(ProjectExpense, { foreignKey: 'projectId', as: 'expenses' });
+  ProjectRaidItem.belongsTo(Project, { foreignKey: 'projectId', as: 'project' });
+  ProjectRaidItem.belongsTo(OrganizationUser, { foreignKey: 'ownerId', as: 'owner' });
+  ProjectExpense.belongsTo(Project, { foreignKey: 'projectId', as: 'project' });
   ProjectSprint.belongsTo(Project, { foreignKey: 'projectId', as: 'project' });
   ProjectSprint.hasMany(ProjectTask, { foreignKey: 'sprintId', as: 'tasks' });
   ProjectTask.belongsTo(ProjectSprint, { foreignKey: 'sprintId', as: 'sprint' });
@@ -776,6 +785,8 @@ export {
   ProjectTaskAttachment,
   ProjectTicket,
   ProjectSprint,
+  ProjectRaidItem,
+  ProjectExpense,
   ClientCatalogAccess,
   ClientUserCatalogAccess,
   CatalogAccessAuditLog,

@@ -17,6 +17,7 @@ import {
   Monitor,
   Download,
   CheckSquare,
+  FolderKanban,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
@@ -32,6 +33,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
     { path: '/service-catalog', icon: ShoppingCart, label: 'Catálogo de Serviços', permission: ['catalog', 'view'] },
     { path: '/my-requests', icon: ShoppingBag, label: 'Minhas Solicitações', permission: ['tickets', 'view'] },
     { path: '/todos', icon: CheckSquare, label: 'Minhas Tarefas', permission: null }, // Tarefas sempre visíveis
+    { path: '/my-projects', icon: FolderKanban, label: 'Meus Projetos', permission: null }, // Projetos read-only do cliente
     { path: '/knowledge', icon: BookOpen, label: 'Base de Conhecimento', permission: ['knowledge', 'view'] },
     { path: '/my-assets', icon: HardDrive, label: 'Meus Equipamentos', permission: ['assets', 'view'] },
     { path: '/hours-bank', icon: Clock, label: 'Bolsa de Horas', permission: ['hours_bank', 'view'] },

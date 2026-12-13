@@ -27,6 +27,8 @@ const MyAssetDetail = lazy(() => import('./pages/MyAssetDetail'))
 const Organization = lazy(() => import('./pages/Organization'))
 const DesktopAgent = lazy(() => import('./pages/DesktopAgent'))
 const TodoList = lazy(() => import('./pages/TodoList'))
+const MyProjects = lazy(() => import('./pages/MyProjects'))
+const MyProjectDetail = lazy(() => import('./pages/MyProjectDetail'))
 
 const PageLoader = () => (
   <div className="flex items-center justify-center min-h-[40vh]">
@@ -101,6 +103,8 @@ function App() {
                         <Route path="/my-requests" element={<MyRequests />} />
                         <Route path="/my-requests/:id" element={<RequestDetail />} />
                         <Route path="/todos" element={<TodoList />} />
+                        <Route path="/my-projects" element={<MyProjects />} />
+                        <Route path="/my-projects/:id" element={<MyProjectDetail />} />
                         <Route path="/my-assets" element={<MyAssets />} />
                         <Route path="/my-assets/:id" element={<MyAssetDetail />} />
                         <Route path="/organization" element={<Organization />} />

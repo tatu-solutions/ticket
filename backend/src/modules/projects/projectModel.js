@@ -134,6 +134,24 @@ const Project = sequelize.define('Project', {
   scope: {
     type: DataTypes.TEXT,
     allowNull: true
+  },
+  budgetPlanned: {
+    type: DataTypes.DECIMAL(14, 2),
+    allowNull: true,
+    defaultValue: 0,
+    field: 'budget_planned'
+  },
+  budgetCurrency: {
+    type: DataTypes.STRING(10),
+    allowNull: false,
+    defaultValue: 'AOA',
+    field: 'budget_currency'
+  },
+  hourlyRate: {
+    type: DataTypes.DECIMAL(12, 2),
+    allowNull: true,
+    defaultValue: 0,
+    field: 'hourly_rate'
   }
 }, {
   tableName: 'projects',

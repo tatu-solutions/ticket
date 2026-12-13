@@ -2,6 +2,7 @@ import express from 'express';
 import * as projectController from './projectController.js';
 import * as projectReportController from './projectReportController.js';
 import * as projectMethodologyController from './projectMethodologyController.js';
+import * as projectGovernanceController from './projectGovernanceController.js';
 import { authenticate, authorize } from '../../middleware/auth.js';
 import { auditLog } from '../../middleware/audit.js';
 import { 
@@ -25,7 +26,18 @@ router.use((req, res, next) => {
   next();
 });
 
-// ==================== REPORTS (must be before /:id routes) ====================
+// ==================== REPORTS & PORTFOLIO (must be before /:id routes) ====================
+
+/**
+ * @route GET /api/projects/portfolio/workload
+ * @desc Cross-project resource workload across active projects
+ * @access Users with projects.view permission
+ */
+router.get(
+  '/portfolio/workload',
+  requireProjectPermission('projects', 'view'),
+  projectGovernanceController.getPortfolioWorkload
+);
 
 /**
  * @route GET /api/projects/reports/history
@@ -523,6 +535,57 @@ router.put(
   auditLog('update', 'project_task'),
   projectMethodologyController.updateTaskMethodologyFields
 );
+
+// ==================== PMO GOVERNANCE: RAID, BUDGET/EVM, CALENDAR/ICS & WORKLOAD (WAVE 9) ====================
+router.get('/:id/raid', projectGovernanceController.getRaidItems);
+router.post(
+  '/:id/raid',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('create', 'project_raid'),
+  projectGovernanceController.createRaidItem
+);
+router.put(
+  '/:id/raid/:raidId',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('update', 'project_raid'),
+  projectGovernanceController.updateRaidItem
+);
+router.delete(
+  '/:id/raid/:raidId',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('delete', 'project_raid'),
+  projectGovernanceController.deleteRaidItem
+);
+
+router.get('/:id/budget', projectGovernanceController.getProjectBudgetEvm);
+router.put(
+  '/:id/budget',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('update', 'project_budget'),
+  projectGovernanceController.updateProjectBudget
+);
+router.post(
+  '/:id/expenses',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('create', 'project_expense'),
+  projectGovernanceController.createProjectExpense
+);
+router.put(
+  '/:id/expenses/:expenseId',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('update', 'project_expense'),
+  projectGovernanceController.updateProjectExpense
+);
+router.delete(
+  '/:id/expenses/:expenseId',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('delete', 'project_expense'),
+  projectGovernanceController.deleteProjectExpense
+);
+
+router.get('/:id/calendar', projectGovernanceController.getProjectCalendar);
+router.get('/:id/calendar.ics', projectGovernanceController.exportProjectCalendarIcs);
+router.get('/:id/workload', projectGovernanceController.getProjectWorkload);
 
 // ==================== REPORTS ====================
 

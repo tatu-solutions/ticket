@@ -374,6 +374,12 @@ router.get('/client/hours-banks/:id', authenticate, validateContext, injectConte
 router.get('/client/hours-banks/:id/transactions', authenticate, validateContext, injectContext, requirePermission('hours_bank', 'view'), clientHoursController.getClientHoursBankTransactions);
 router.get('/client/hours-transactions', authenticate, validateContext, injectContext, requirePermission('hours_bank', 'view'), clientHoursController.getClientAllTransactions);
 
+// ==================== CLIENT PROJECTS (Visão Read-Only no Portal Cliente - Onda 9) ====================
+import * as clientProjectController from '../modules/projects/clientProjectController.js';
+router.get('/client/projects', authenticate, validateContext, injectContext, clientProjectController.getClientProjects);
+router.get('/client/projects/:id', authenticate, validateContext, injectContext, clientProjectController.getClientProjectDetail);
+router.get('/client/projects/:id/calendar.ics', authenticate, validateContext, injectContext, clientProjectController.exportClientProjectCalendarIcs);
+
 // ==================== CLIENT TODOS (Tarefas do Cliente) ====================
 import * as todoController from '../modules/todos/todoController.js';
 router.get('/client/todos', authenticate, todoController.getTodos);

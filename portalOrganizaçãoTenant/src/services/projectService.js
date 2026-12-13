@@ -667,6 +667,115 @@ export const exportGantt = async (element, format, projectName, projectCode) => 
   return { success: true, format, filename };
 };
 
+// ==================== PMO GOVERNANCE: RAID, BUDGET/EVM, CALENDAR & WORKLOAD (WAVE 9) ====================
+
+export const getProjectRaid = async (projectId, params = {}) => {
+  const response = await api.get(`/projects/${projectId}/raid`, { params });
+  return response.data;
+};
+
+export const createProjectRaidItem = async (projectId, data) => {
+  const response = await api.post(`/projects/${projectId}/raid`, data);
+  return response.data;
+};
+
+export const updateProjectRaidItem = async (projectId, raidId, data) => {
+  const response = await api.put(`/projects/${projectId}/raid/${raidId}`, data);
+  return response.data;
+};
+
+export const deleteProjectRaidItem = async (projectId, raidId) => {
+  const response = await api.delete(`/projects/${projectId}/raid/${raidId}`);
+  return response.data;
+};
+
+export const getProjectBudget = async (projectId) => {
+  const response = await api.get(`/projects/${projectId}/budget`);
+  return response.data;
+};
+
+export const updateProjectBudget = async (projectId, data) => {
+  const response = await api.put(`/projects/${projectId}/budget`, data);
+  return response.data;
+};
+
+export const createProjectExpense = async (projectId, data) => {
+  const response = await api.post(`/projects/${projectId}/expenses`, data);
+  return response.data;
+};
+
+export const updateProjectExpense = async (projectId, expenseId, data) => {
+  const response = await api.put(`/projects/${projectId}/expenses/${expenseId}`, data);
+  return response.data;
+};
+
+export const deleteProjectExpense = async (projectId, expenseId) => {
+  const response = await api.delete(`/projects/${projectId}/expenses/${expenseId}`);
+  return response.data;
+};
+
+export const getProjectCalendar = async (projectId) => {
+  const response = await api.get(`/projects/${projectId}/calendar`);
+  return response.data;
+};
+
+export const downloadProjectCalendarIcs = async (projectId, fileName = 'projeto.ics') => {
+  const response = await api.get(`/projects/${projectId}/calendar.ics`, {
+    responseType: 'blob'
+  });
+  const blob = new Blob([response.data], { type: 'text/calendar;charset=utf-8' });
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', fileName);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+  return true;
+};
+
+export const getProjectWorkload = async (projectId, params = {}) => {
+  const response = await api.get(`/projects/${projectId}/workload`, { params });
+  return response.data;
+};
+
+export const getPortfolioWorkload = async (params = {}) => {
+  const response = await api.get('/projects/portfolio/workload', { params });
+  return response.data;
+};
+
+export const RAID_TYPES = [
+  { value: 'risk', label: 'Risco', color: 'red' },
+  { value: 'issue', label: 'Problema', color: 'orange' },
+  { value: 'assumption', label: 'Premissa', color: 'blue' },
+  { value: 'dependency', label: 'Dependência', color: 'purple' },
+  { value: 'decision', label: 'Decisão', color: 'green' }
+];
+
+export const RAID_STATUSES = [
+  { value: 'open', label: 'Aberto', color: 'red' },
+  { value: 'mitigating', label: 'Em Mitigação', color: 'yellow' },
+  { value: 'monitoring', label: 'Em Monitorização', color: 'blue' },
+  { value: 'resolved', label: 'Resolvido', color: 'green' },
+  { value: 'closed', label: 'Encerrado', color: 'gray' }
+];
+
+export const EXPENSE_CATEGORIES = [
+  { value: 'labor', label: 'Mão de Obra / Consultoria' },
+  { value: 'software', label: 'Software / Licenças' },
+  { value: 'hardware', label: 'Hardware / Infraestrutura' },
+  { value: 'vendor', label: 'Fornecedor Externo' },
+  { value: 'travel', label: 'Deslocações' },
+  { value: 'other', label: 'Outros' }
+];
+
+export const EXPENSE_STATUSES = [
+  { value: 'planned', label: 'Planeada', color: 'gray' },
+  { value: 'committed', label: 'Comprometida', color: 'yellow' },
+  { value: 'paid', label: 'Paga', color: 'green' }
+];
+
 // ==================== CONSTANTS ====================
 
 /**
@@ -808,6 +917,24 @@ export default {
   completeSprint,
   updateTaskMethodology,
   TASK_TYPES,
+  // PMO Governance (Wave 9)
+  getProjectRaid,
+  createProjectRaidItem,
+  updateProjectRaidItem,
+  deleteProjectRaidItem,
+  getProjectBudget,
+  updateProjectBudget,
+  createProjectExpense,
+  updateProjectExpense,
+  deleteProjectExpense,
+  getProjectCalendar,
+  downloadProjectCalendarIcs,
+  getProjectWorkload,
+  getPortfolioWorkload,
+  RAID_TYPES,
+  RAID_STATUSES,
+  EXPENSE_CATEGORIES,
+  EXPENSE_STATUSES,
   // Reports
   getReportData,
   generateProjectReport,

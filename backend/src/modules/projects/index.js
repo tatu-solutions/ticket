@@ -9,6 +9,8 @@ import ProjectTaskAttachment from './projectTaskAttachmentModel.js';
 import ProjectTicket from './projectTicketModel.js';
 import ProjectReport from './projectReportModel.js';
 import ProjectSprint from './projectSprintModel.js';
+import ProjectRaidItem from './projectRaidModel.js';
+import ProjectExpense from './projectExpenseModel.js';
 
 export {
   Project,
@@ -20,7 +22,9 @@ export {
   ProjectTaskAttachment,
   ProjectTicket,
   ProjectReport,
-  ProjectSprint
+  ProjectSprint,
+  ProjectRaidItem,
+  ProjectExpense
 };
 
 export default {
@@ -33,5 +37,7 @@ export default {
   ProjectTaskAttachment,
   ProjectTicket,
   ProjectReport,
-  ProjectSprint
+  ProjectSprint,
+  ProjectRaidItem,
+  ProjectExpense
 };

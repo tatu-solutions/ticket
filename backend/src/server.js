@@ -50,10 +50,12 @@ const startServer = async () => {
       logger.warn('⚠️  Migração de comments:', error.message);
     }
 
-    // Garantir schema PMO (Metodologias, Sprints, Baseline, WIP, Marcos, Bloqueios)
+    // Garantir schema PMO (Metodologias, Sprints, Baseline, WIP, Marcos, Bloqueios & Governança RAID/EVM)
     try {
       const { ensureProjectMethodologySchema } = await import('./modules/projects/projectMethodologyService.js');
       await ensureProjectMethodologySchema();
+      const { ensureProjectGovernanceSchema } = await import('./modules/projects/projectGovernanceService.js');
+      await ensureProjectGovernanceSchema();
     } catch (error) {
       logger.warn('⚠️  Migração schema PMO:', error.message);
     }
