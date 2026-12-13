@@ -898,6 +898,100 @@ export const checkOrganizationDnsHealth = async (req, res, next) => {
   return checkTenantDnsHealth(req, res, next);
 };
 
+// GET /api/provider/settings/email/templates
+export const getProviderEmailTemplates = async (req, res, next) => {
+  try {
+    const provider = await Organization.findOne({
+      where: { type: 'provider' },
+      attributes: ['id', 'name', 'settings'],
+    });
+    const templates = mergeTenantTemplates(provider?.settings?.emailTemplates || {});
+    res.json({ success: true, templates });
+  } catch (error) {
+    console.error('Erro ao obter templates de email do provider:', error);
+    next(error);
+  }
+};
+
+// PUT /api/provider/settings/email/templates
+export const updateProviderEmailTemplates = async (req, res, next) => {
+  try {
+    const provider = await Organization.findOne({ where: { type: 'provider' } });
+    if (!provider) {
+      return res.status(404).json({ success: false, error: 'Organização provider não encontrada' });
+    }
+
+    const updatedTemplates = buildStoredEmailTemplates(
+      provider.settings?.emailTemplates || {},
+      req.body?.templates || req.body || {}
+    );
+
+    await provider.update({
+      settings: {
+        ...(provider.settings || {}),
+        emailTemplates: updatedTemplates,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: 'Templates de email da plataforma atualizados com sucesso',
+      templates: mergeTenantTemplates(updatedTemplates),
+    });
+  } catch (error) {
+    console.error('Erro ao atualizar templates de email do provider:', error);
+    next(error);
+  }
+};
+
+// GET /api/provider/tenants/:id/email-templates | /api/organizations/:id/email-templates
+export const getTenantEmailTemplates = async (req, res, next) => {
+  try {
+    const org = await Organization.findByPk(req.params.id, { attributes: ['id', 'name', 'settings'] });
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+    res.json({
+      success: true,
+      templates: mergeTenantTemplates(org.settings?.emailTemplates || {}),
+    });
+  } catch (error) {
+    console.error('Erro ao obter templates da organização:', error);
+    next(error);
+  }
+};
+
+// PUT /api/provider/tenants/:id/email-templates | /api/organizations/:id/email-templates
+export const updateTenantEmailTemplates = async (req, res, next) => {
+  try {
+    const org = await Organization.findByPk(req.params.id);
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const updatedTemplates = buildStoredEmailTemplates(
+      org.settings?.emailTemplates || {},
+      req.body?.templates || req.body || {}
+    );
+
+    await org.update({
+      settings: {
+        ...(org.settings || {}),
+        emailTemplates: updatedTemplates,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: 'Templates de email da organização atualizados com sucesso',
+      templates: mergeTenantTemplates(updatedTemplates),
+    });
+  } catch (error) {
+    console.error('Erro ao atualizar templates da organização:', error);
+    next(error);
+  }
+};
+
 // GET /api/settings/email/templates (Portal Organização)
 export const getOrganizationEmailTemplates = async (req, res, next) => {
   try {

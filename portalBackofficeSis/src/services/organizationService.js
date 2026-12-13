@@ -99,6 +99,16 @@ export const organizationService = {
       params: domain ? { domain } : {},
     });
     return response.data;
+  },
+
+  async getEmailTemplates(id) {
+    const response = await api.get(`/organizations/${id}/email-templates`);
+    return response.data;
+  },
+
+  async updateEmailTemplates(id, templates) {
+    const response = await api.put(`/organizations/${id}/email-templates`, { templates });
+    return response.data;
   }
 };
 

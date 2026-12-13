@@ -655,6 +655,13 @@ export const createTicket = async (req, res, next) => {
     notificationService.notifyTicketCreated(fullTicket, req.user.id, req.user.userType || 'organization')
       .catch(err => logger.error('Erro ao notificar criação de ticket:', err));
 
+    // ✉️ Enviar confirmação de criação ao solicitante com Message-ID RFC 5322 e Reply-To da unidade (async)
+    import('../../services/ticketEmailReplyService.js')
+      .then(({ sendTicketCreatedConfirmationEmail }) =>
+        sendTicketCreatedConfirmationEmail({ ticket: fullTicket, requester })
+      )
+      .catch(err => logger.error('Erro ao enviar confirmação de criação de ticket por email:', err));
+
     // Se houver responsável atribuído, notificar
     if (fullTicket.assigneeId) {
       notificationService.notifyTicketAssigned(fullTicket, fullTicket.assigneeId, req.user.id, req.user.name)

@@ -352,7 +352,7 @@ export const notifyTicketCreated = async (ticket, creatorId, creatorType) => {
   try {
     const notifications = [];
 
-    // 1. Notificar o CLIENTE que criou o ticket (confirmação de criação)
+    // 1. Notificar o CLIENTE que criou o ticket (in-app/WebSocket; email rico com threading é enviado por sendTicketCreatedConfirmationEmail)
     if (creatorType === 'client' && creatorId) {
       notifications.push({
         recipientId: creatorId,
@@ -364,6 +364,7 @@ export const notifyTicketCreated = async (ticket, creatorId, creatorType) => {
         ticketId: ticket.id,
         link: `/tickets/${ticket.id}`,
         priority: 'normal',
+        sendEmail: false,
         data: {
           ticketNumber: ticket.ticketNumber,
           subject: ticket.subject,

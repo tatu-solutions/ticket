@@ -20,6 +20,7 @@ import { startExpirationJob } from './jobs/expireRemoteAccessRequests.js';
 import { startCleanupJob } from './jobs/cleanupExpiredReports.js';
 import { startSessionCleanupJob } from './jobs/cleanupExpiredSessions.js';
 import { startSubscriptionCheckJob } from './jobs/subscriptionCheckJob.js';
+import { startEmailRetryJob } from './jobs/emailRetryJob.js';
 import logger from './config/logger.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -118,6 +119,13 @@ const startServer = async () => {
         logger.info('✅ Job de verificação de subscrições iniciado (diariamente às 9h)');
       } catch (error) {
         logger.warn('⚠️ Job de verificação de subscrições desabilitado:', error.message);
+      }
+
+      // Inicializar job de retry automático para emails falhados no EmailLog
+      try {
+        startEmailRetryJob();
+      } catch (error) {
+        logger.warn('⚠️ Job de retry de emails desabilitado:', error.message);
       }
     });
   } catch (error) {

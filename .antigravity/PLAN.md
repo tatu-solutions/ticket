@@ -1,37 +1,43 @@
-# Plano de Execução — Pacote 1: Correções Críticas de Email Multi-Tenant, Segurança HTML, Redis IPv4, Rate-Limit CPU Overflow e Contagem de Utilizadores
+# Plano de Execução — Pacote 2: Anexos Outbound (SMTP/Resend/Brevo), Fila Automática de Retry (`EmailLog`), Threading desde Criação no Portal e Editor de Templates no Backoffice
 
 ## 1. Objetivo da Tarefa
-Corrigir todos os 5 bugs críticos identificados na auditoria do código e nos logs reais da VPS:
-1. **Notificações Multi-Tenant (`notificationService.js`)**: passar `organizationId` e `replyTo` da unidade organizacional em `sendNotificationEmail`, usar o portal correto por tipo de destinatário (`ORGANIZATION_PORTAL_URL` vs `CLIENT_PORTAL_URL`), evitar email duplicado ao cliente em respostas públicas de agentes (já enviadas com threading RFC 5322 por `ticketEmailReplyService.js`) e adicionar `X-TDesk-Auto-Generated: 'true'`.
-2. **Email Service Legado (`emailService.js`)**: passar `organizationId`, `replyTo` da unidade organizacional, `ticketId`/`ticketNumber`, URLs de produção corretas (em vez de `localhost:3001`/`5173`) e escape HTML em todas as funções de notificação.
-3. **Segurança HTML (Escape XSS/Layout)**: criar helper `escapeHtml` (em `emailInboundUtils.js`) e aplicá-lo ao conteúdo dinâmico em `ticketEmailReplyService.js`, `emailProcessor.js`, `notificationService.js` e `emailService.js`.
-4. **Redis IPv4 + Backoff (`config/redis.js`)**: usar `127.0.0.1` por padrão (em vez de `localhost` que resolve para `::1` no Node 18+), adicionar `reconnectStrategy` com backoff controlado e deduplicação de logs de erro.
-5. **`TimeoutOverflowWarning: 1e+21` + `trust proxy` (`app.js`) & Contagem de Utilizadores (`subscriptionController.js`)**:
-   - Limitar `RATE_LIMIT_WINDOW_MS` com clamp seguro (`60s` a `24h`, nunca acima do limite de 32 bits do Node), configurar `app.set('trust proxy', 1)` para Nginx e isentar `/webhooks/` do rate limiter de IP.
-   - Corrigir `getCurrentOrganizationSubscription` em `subscriptionController.js` para contar `OrganizationUser` (e não a tabela legada `User`), resolvendo o `usage.users: 0`.
+Completar os 4 recursos do Pacote 2 de excelência no fluxo Email ↔ Ticket:
+1. **Anexos na Direção Portal → Email (Outbound)**:
+   - Suportar `attachments` no envio via **Resend**, **Brevo** e **SMTP** em `tenantEmailService.js` (conversão segura de Buffer/path para Base64 nas APIs HTTPS).
+   - Em `ticketEmailReplyService.js`, carregar anexos ligados ao comentário (`Attachment` por `commentId`), respeitando limite seguro total (10 MB) e anexá-los ao email enviado ao solicitante.
+2. **Fila Automática de Retry para `EmailLog` Falhados**:
+   - Criar `backend/src/jobs/emailRetryJob.js` (cron a cada 5 min) com backoff progressivo (5 min → 15 min → 30 min, máximo 3 tentativas nas últimas 24h) integrado no boot em `backend/src/server.js`.
+3. **Confirmação de Abertura de Ticket pelo Portal com Threading RFC 5322**:
+   - Criar `sendTicketCreatedConfirmationEmail` em `ticketEmailReplyService.js` usando template `auto_response` multi-tenant, `Message-ID` e `Reply-To` da unidade organizacional.
+   - Integrar em `ticketController.createTicket` (desativando email duplicado do criador em `notificationService.notifyTicketCreated` mas preservando sino + WebSocket).
+4. **Editor de Templates de Email no Portal Backoffice (Provider + Tenants)**:
+   - Expor `GET/PUT /api/provider/settings/email/templates`, `GET/PUT /api/provider/tenants/:id/email-templates` e aliases `/api/organizations/:id/email-templates`.
+   - Criar `portalBackofficeSis/src/components/settings/EmailTemplatesPanel.jsx` e ligar como sub-aba **"Templates de Email"** em `EmailConfigForm.jsx`, `EmailSettings.jsx` e `OrganizationDetail.jsx`.
 
 ## 2. Ficheiros a Criar e Alterar
-- **Alterar**:
-  - `backend/src/utils/emailInboundUtils.js` (adicionar `escapeHtml` e `formatSafeHtmlText`)
-  - `backend/src/services/ticketEmailReplyService.js` (escapar HTML de `comment.content`, `subject`, `requester.name`, `authorName`)
-  - `backend/src/services/emailProcessor.js` (escapar HTML em `notifyAgent` e `renderUpdateTemplate`)
-  - `backend/src/modules/notifications/notificationService.js` (passar `organizationId`, URL correta por `recipientType`, escapar HTML, não duplicar email ao cliente quando já coberto por `sendTicketPublicReplyEmail`)
-  - `backend/src/services/emailService.js` (passar `organizationId`, `ticketId`, `ticketNumber`, `replyTo`, escapar HTML e URLs corretas)
-  - `backend/src/config/redis.js` (default IPv4 `127.0.0.1` + `reconnectStrategy` com backoff)
-  - `backend/src/app.js` (clamp seguro de `RATE_LIMIT_WINDOW_MS` eliminando `TimeoutOverflowWarning: 1e+21`, `trust proxy`, skip `/webhooks/`)
-  - `backend/src/modules/subscriptions/subscriptionController.js` (contar `OrganizationUser` em `getCurrentOrganizationSubscription`)
-  - `backend/package.json` (incluir `tests/unit/package1Fixes.test.js` em `test:unit:fast`)
 - **Criar**:
-  - `backend/tests/unit/package1Fixes.test.js` (testes unitários Mocha para `escapeHtml`/`formatSafeHtmlText`, clamp de `RATE_LIMIT_WINDOW_MS`, URL por tipo de destinatário e validação de zero `TimeoutOverflowWarning`).
+  - `backend/src/jobs/emailRetryJob.js`
+  - `backend/tests/unit/package2Features.test.js`
+  - `portalBackofficeSis/src/components/settings/EmailTemplatesPanel.jsx`
+- **Alterar**:
+  - `backend/src/services/tenantEmailService.js` (formatador de anexos para Resend/Brevo + SMTP)
+  - `backend/src/services/ticketEmailReplyService.js` (anexos outbound no reply + `sendTicketCreatedConfirmationEmail` com threading)
+  - `backend/src/modules/notifications/notificationService.js` (`sendEmail: false` para confirmação in-app do criador em `notifyTicketCreated` para evitar duplicado)
+  - `backend/src/modules/tickets/ticketController.js` (chamar `sendTicketCreatedConfirmationEmail` assíncrono em `createTicket`)
+  - `backend/src/server.js` (iniciar `startEmailRetryJob()` no boot)
+  - `backend/src/modules/settings/settingsController.js`, `backend/src/routes/providerRoutes.js`, `backend/src/routes/index.js` (endpoints de templates no Backoffice)
+  - `backend/package.json` (incluir `tests/unit/package2Features.test.js` em `test:unit:fast`)
+  - `portalBackofficeSis/src/services/dashboardService.js`, `portalBackofficeSis/src/services/organizationService.js`, `portalBackofficeSis/src/components/settings/EmailConfigForm.jsx`, `portalBackofficeSis/src/pages/Settings/EmailSettings.jsx`, `portalBackofficeSis/src/pages/Organizations/OrganizationDetail.jsx`
 
 ## 3. Estratégia de Testes e Validação
-- Suite Mocha `package1Fixes.test.js` + `npm run check` (`lint:backend` + Vitest + Mocha + 4 portal builds).
-- Verificar com `node --trace-warnings` no `backend/src/app.js` que o `TimeoutOverflowWarning` desapareceu completamente.
+- Suite Mocha `package2Features.test.js` cobrindo conversão de anexos para Resend/Brevo/SMTP e regras de elegibilidade/backoff do `emailRetryJob`.
+- Suite completa `npm run check` (`lint:backend` + Vitest + Mocha + builds dos 4 portais).
 
 ## 4. Checklist Atômico
-- [x] Adicionar `escapeHtml` / `formatSafeHtmlText` em `emailInboundUtils.js` e aplicar em `ticketEmailReplyService.js` e `emailProcessor.js`.
-- [x] Corrigir `notificationService.js` e `emailService.js` (multi-tenant `organizationId`, portal URL correta, sem duplicação, escape HTML).
-- [x] Corrigir `config/redis.js`, `app.js` (clamp `RATE_LIMIT_WINDOW_MS` + `trust proxy`) e `subscriptionController.js` (`OrganizationUser.count`).
-- [x] Criar `backend/tests/unit/package1Fixes.test.js` e registar em `backend/package.json`.
-- [x] Executar `npm run check` + verificação `--trace-warnings` até exit code `0`.
-- [x] Versionar em `feature/fix-email-multitenant-and-infra`, push e atualizar `QaS`.
+- [x] Adicionar suporte a anexos em `tenantEmailService.js` (Resend, Brevo, SMTP) e `ticketEmailReplyService.js`.
+- [x] Adicionar `sendTicketCreatedConfirmationEmail` e ligar em `ticketController.js` + `notificationService.js`.
+- [x] Criar `backend/src/jobs/emailRetryJob.js` e iniciar no `backend/src/server.js`.
+- [x] Adicionar endpoints e UI do editor de templates no Portal Backoffice (Provider + Tenants).
+- [x] Criar `backend/tests/unit/package2Features.test.js` e registar em `backend/package.json`.
+- [x] Executar `npm run check` até exit code `0`.
+- [x] Versionar em `feature/email-pack2-attachments-retry-templates`, push e atualizar `QaS`.

@@ -126,6 +126,8 @@ router.post('/settings/email/test-imap', settingsController.testProviderImap);
 router.get('/settings/email/logs', settingsController.getProviderEmailLogs);
 router.post('/settings/email/logs/:logId/retry', settingsController.retryProviderEmailLog);
 router.get('/settings/email/dns-check', settingsController.checkProviderDnsHealth);
+router.get('/settings/email/templates', settingsController.getProviderEmailTemplates);
+router.put('/settings/email/templates', settingsController.updateProviderEmailTemplates);
 
 // Configurações de email por Organização Tenant (gerido pelo Backoffice)
 router.get('/tenants/:id/email-settings', settingsController.getTenantEmailSettings);
@@ -135,6 +137,8 @@ router.post('/tenants/:id/email-settings/test-imap', settingsController.testTena
 router.get('/tenants/:id/email-logs', settingsController.getTenantEmailLogs);
 router.post('/tenants/:id/email-logs/:logId/retry', settingsController.retryTenantEmailLog);
 router.get('/tenants/:id/email-dns-check', settingsController.checkTenantDnsHealth);
+router.get('/tenants/:id/email-templates', settingsController.getTenantEmailTemplates);
+router.put('/tenants/:id/email-templates', settingsController.updateTenantEmailTemplates);
 
 // ==================== AUDIT LOGS ====================
 

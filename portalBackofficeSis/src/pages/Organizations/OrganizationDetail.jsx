@@ -82,6 +82,8 @@ const OrganizationDetail = () => {
   const checkOrgDns = useCallback((domain) => organizationService.checkEmailDns(id, domain), [id]);
   const loadOrgLogs = useCallback((params) => organizationService.getEmailLogs(id, params), [id]);
   const retryOrgLog = useCallback((logId) => organizationService.retryEmailLog(id, logId), [id]);
+  const loadOrgTemplates = useCallback(() => organizationService.getEmailTemplates(id), [id]);
+  const saveOrgTemplates = useCallback((templates) => organizationService.updateEmailTemplates(id, templates), [id]);
 
   if (loading) return <Loading />;
   if (!organization) return <div>Organização não encontrada</div>;
@@ -268,6 +270,8 @@ const OrganizationDetail = () => {
           checkDns={checkOrgDns}
           loadLogs={loadOrgLogs}
           retryLog={retryOrgLog}
+          loadTemplates={loadOrgTemplates}
+          saveTemplates={saveOrgTemplates}
         />
       )}
     </div>

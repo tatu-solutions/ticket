@@ -141,6 +141,16 @@ export const dashboardService = {
     return response.data;
   },
 
+  async getEmailTemplates() {
+    const response = await api.get('/provider/settings/email/templates');
+    return response.data;
+  },
+
+  async updateEmailTemplates(templates) {
+    const response = await api.put('/provider/settings/email/templates', { templates });
+    return response.data;
+  },
+
   // ==================== REPORTS ====================
 
   // Relatório financeiro

@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import fs from 'fs';
+import path from 'path';
 import axios from 'axios';
 import nodemailer from 'nodemailer';
 import logger from '../config/logger.js';
@@ -375,6 +377,54 @@ export const resolveOutboundEmailConfig = async ({
 };
 
 /**
+ * Normaliza lista de anexos para o formato exigido por cada provedor (Resend, Brevo ou SMTP).
+ */
+export const normalizeAttachmentsForProvider = (attachments = [], provider = 'smtp') => {
+  if (!Array.isArray(attachments) || attachments.length === 0) return [];
+
+  const prepared = [];
+  for (const att of attachments) {
+    if (!att) continue;
+    const filename = att.filename || att.name || (att.path ? path.basename(att.path) : 'anexo');
+    let buffer = null;
+
+    if (Buffer.isBuffer(att.content)) {
+      buffer = att.content;
+    } else if (typeof att.content === 'string') {
+      buffer = att.encoding === 'base64' ? Buffer.from(att.content, 'base64') : Buffer.from(att.content, 'utf8');
+    } else if (att.path && fs.existsSync(att.path)) {
+      try {
+        buffer = fs.readFileSync(att.path);
+      } catch {
+        continue;
+      }
+    }
+
+    if (!buffer) continue;
+
+    if (provider === 'resend') {
+      prepared.push({
+        filename,
+        content: buffer.toString('base64'),
+      });
+    } else if (provider === 'brevo') {
+      prepared.push({
+        name: filename,
+        content: buffer.toString('base64'),
+      });
+    } else {
+      prepared.push({
+        filename,
+        content: buffer,
+        contentType: att.contentType || att.mimetype || undefined,
+      });
+    }
+  }
+
+  return prepared;
+};
+
+/**
  * Envia email via API HTTPS do Resend (porta 443).
  */
 export const sendViaResend = async (config, mail) => {
@@ -391,6 +441,11 @@ export const sendViaResend = async (config, mail) => {
 
   if (Array.isArray(mail.cc) && mail.cc.length > 0) {
     payload.cc = mail.cc;
+  }
+
+  const resendAttachments = normalizeAttachmentsForProvider(mail.attachments, 'resend');
+  if (resendAttachments.length > 0) {
+    payload.attachments = resendAttachments;
   }
 
   const response = await axios.post('https://api.resend.com/emails', payload, {
@@ -432,6 +487,11 @@ export const sendViaBrevo = async (config, mail) => {
 
   if (Array.isArray(mail.cc) && mail.cc.length > 0) {
     payload.cc = mail.cc.map((email) => ({ email }));
+  }
+
+  const brevoAttachments = normalizeAttachmentsForProvider(mail.attachments, 'brevo');
+  if (brevoAttachments.length > 0) {
+    payload.attachment = brevoAttachments;
   }
 
   const response = await axios.post('https://api.brevo.com/v3/smtp/email', payload, {

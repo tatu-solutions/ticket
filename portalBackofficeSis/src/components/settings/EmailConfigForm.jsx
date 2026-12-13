@@ -12,12 +12,14 @@ import {
   Globe,
   Building2,
   Activity,
+  FileText,
 } from 'lucide-react';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Input from '../common/Input';
 import Loading from '../common/Loading';
 import EmailObservabilityPanel from './EmailObservabilityPanel';
+import EmailTemplatesPanel from './EmailTemplatesPanel';
 import { showSuccess, showError } from '../../utils/alerts';
 
 const DEFAULT_FORM = {
@@ -56,6 +58,8 @@ const EmailConfigForm = ({
   checkDns,
   loadLogs,
   retryLog,
+  loadTemplates,
+  saveTemplates,
   title,
   subtitle,
 }) => {
@@ -239,6 +243,8 @@ const EmailConfigForm = ({
   const isHttpsApi = formData.outboundProvider === 'resend' || formData.outboundProvider === 'brevo';
   const usingOwnServer = isProvider || !formData.usePlatformDefault;
   const hasObservability = Boolean(checkDns || loadLogs);
+  const hasTemplates = Boolean(loadTemplates && saveTemplates);
+  const hasSubTabs = hasObservability || hasTemplates;
 
   return (
     <div className="space-y-6">
@@ -249,9 +255,9 @@ const EmailConfigForm = ({
         </div>
       )}
 
-      {hasObservability && (
-        <div className="border-b border-gray-200 dark:border-gray-700">
-          <nav className="flex gap-3 -mb-px">
+      {hasSubTabs && (
+        <div className="border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+          <nav className="flex gap-3 -mb-px min-w-max">
             <button
               type="button"
               onClick={() => setSubTab('config')}
@@ -264,23 +270,41 @@ const EmailConfigForm = ({
               <Server className="w-4 h-4" />
               Configuração & Receção
             </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('observability')}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                subTab === 'observability'
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
-                  : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-            >
-              <Activity className="w-4 h-4" />
-              Logs & Diagnóstico DNS
-            </button>
+            {hasTemplates && (
+              <button
+                type="button"
+                onClick={() => setSubTab('templates')}
+                className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                  subTab === 'templates'
+                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                    : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                Templates de Email
+              </button>
+            )}
+            {hasObservability && (
+              <button
+                type="button"
+                onClick={() => setSubTab('observability')}
+                className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                  subTab === 'observability'
+                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                    : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+                }`}
+              >
+                <Activity className="w-4 h-4" />
+                Logs & Diagnóstico DNS
+              </button>
+            )}
           </nav>
         </div>
       )}
 
-      {subTab === 'observability' && hasObservability ? (
+      {subTab === 'templates' && hasTemplates ? (
+        <EmailTemplatesPanel loadTemplates={loadTemplates} saveTemplates={saveTemplates} />
+      ) : subTab === 'observability' && hasObservability ? (
         <EmailObservabilityPanel
           defaultDomain={
             formData.fromEmail && formData.fromEmail.includes('@')

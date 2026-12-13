@@ -10,12 +10,14 @@ const EmailSettings = () => {
   const checkDns = useCallback((domain) => dashboardService.checkEmailDns(domain), []);
   const loadLogs = useCallback((params) => dashboardService.getEmailLogs(params), []);
   const retryLog = useCallback((logId) => dashboardService.retryEmailLog(logId), []);
+  const loadTemplates = useCallback(() => dashboardService.getEmailTemplates(), []);
+  const saveTemplates = useCallback((templates) => dashboardService.updateEmailTemplates(templates), []);
 
   return (
     <EmailConfigForm
       isProvider
       title="Configurações de Email (Backoffice / Provider)"
-      subtitle="Configure o servidor de envio (Resend, Brevo ou SMTP), receção (IMAP ou Webhook), diagnóstico DNS e histórico da plataforma sem depender do .env"
+      subtitle="Configure o servidor de envio (Resend, Brevo ou SMTP), receção (IMAP ou Webhook), templates, diagnóstico DNS e histórico da plataforma sem depender do .env"
       loadConfig={loadConfig}
       saveConfig={saveConfig}
       sendTestEmail={sendTestEmail}
@@ -23,6 +25,8 @@ const EmailSettings = () => {
       checkDns={checkDns}
       loadLogs={loadLogs}
       retryLog={retryLog}
+      loadTemplates={loadTemplates}
+      saveTemplates={saveTemplates}
     />
   );
 };

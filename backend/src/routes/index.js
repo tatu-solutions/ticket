@@ -245,6 +245,8 @@ router.post('/organizations/:id/email-settings/test-imap', authenticate, authori
 router.get('/organizations/:id/email-logs', authenticate, authorize('super-admin', 'provider-admin'), settingsController.getTenantEmailLogs);
 router.post('/organizations/:id/email-logs/:logId/retry', authenticate, authorize('super-admin', 'provider-admin'), settingsController.retryTenantEmailLog);
 router.get('/organizations/:id/email-dns-check', authenticate, authorize('super-admin', 'provider-admin'), settingsController.checkTenantDnsHealth);
+router.get('/organizations/:id/email-templates', authenticate, authorize('super-admin', 'provider-admin'), settingsController.getTenantEmailTemplates);
+router.put('/organizations/:id/email-templates', authenticate, authorize('super-admin', 'provider-admin'), auditLog('update', 'organization_email_templates'), settingsController.updateTenantEmailTemplates);
 
 // ==================== ORGANIZATION EMAIL SETTINGS (Própria Organização Tenant) ====================
 router.get('/settings/email', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailSettings);
