@@ -254,7 +254,13 @@ export const uploadAgent = async (req, res, next) => {
  * Resolve caminho seguro dentro do diretório base, prevenindo Path Traversal (../, \, null bytes).
  */
 export const resolveSafeDownloadPath = (baseDir, filename) => {
-  if (!filename || typeof filename !== 'string' || filename.includes('\0')) {
+  if (
+    !filename ||
+    typeof filename !== 'string' ||
+    filename.includes('\0') ||
+    filename.includes('/') ||
+    filename.includes('\\')
+  ) {
     return null;
   }
 
