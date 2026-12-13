@@ -14,7 +14,9 @@ import {
   ChevronRight,
   Plus,
   Layers,
-  Link as LinkIcon
+  Link as LinkIcon,
+  Zap,
+  Flag
 } from 'lucide-react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { pt } from 'date-fns/locale'
@@ -25,8 +27,11 @@ import PhaseManager from '../components/PhaseManager'
 import StakeholderManager from '../components/StakeholderManager'
 import TicketAssociation from '../components/TicketAssociation'
 import ProjectStats from '../components/ProjectStats'
+import ScrumSprintBoard from '../components/ScrumSprintBoard'
+import WaterfallGovernancePanel from '../components/WaterfallGovernancePanel'
 import { 
   getProjectDashboard,
+  getMethodologyHub,
   PROJECT_STATUSES,
   PROJECT_METHODOLOGIES,
   PHASE_STATUSES,
@@ -39,7 +44,8 @@ const ProjectDetail = () => {
   
   const [loading, setLoading] = useState(true)
   const [dashboard, setDashboard] = useState(null)
-  const [activeTab, setActiveTab] = useState('overview') // overview, phases, stakeholders, tickets
+  const [methodologyHub, setMethodologyHub] = useState(null)
+  const [activeTab, setActiveTab] = useState('overview') // dynamic tabs by methodology
 
   useEffect(() => {
     loadDashboard()
@@ -48,8 +54,12 @@ const ProjectDetail = () => {
   const loadDashboard = async () => {
     setLoading(true)
     try {
-      const response = await getProjectDashboard(id)
+      const [response, hubRes] = await Promise.all([
+        getProjectDashboard(id),
+        getMethodologyHub(id).catch(() => null)
+      ])
       setDashboard(response.dashboard)
+      if (hubRes?.hub) setMethodologyHub(hubRes.hub)
     } catch (error) {
       console.error('Erro ao carregar dashboard do projeto:', error)
       toast.error('Erro ao carregar dados do projeto')
@@ -99,9 +109,22 @@ const ProjectDetail = () => {
     return 'bg-gray-400'
   }
 
+  // Abas dinâmicas alinhadas à metodologia selecionada no projeto (Onda 8 PMO)
+  const currentMethodology = dashboard?.project?.methodology || 'waterfall'
+  const blueprint = methodologyHub?.blueprint
   const tabs = [
     { id: 'overview', label: 'Visão Geral', icon: LayoutGrid },
-    { id: 'phases', label: 'Fases & Tarefas', icon: Layers },
+    ...(['scrum', 'agile', 'hybrid'].includes(currentMethodology)
+      ? [{ id: 'sprints', label: 'Sprints & Backlog', icon: Zap }]
+      : []),
+    {
+      id: 'phases',
+      label: blueprint?.phaseLabel || (currentMethodology === 'scrum' ? 'Épicos & Tarefas' : 'Fases & Tarefas'),
+      icon: Layers
+    },
+    ...(['waterfall', 'hybrid'].includes(currentMethodology)
+      ? [{ id: 'governance', label: 'Marcos, Baseline & CPM', icon: Flag }]
+      : []),
     { id: 'stakeholders', label: 'Stakeholders', icon: Users },
     { id: 'tickets', label: 'Tickets', icon: LinkIcon },
   ]
@@ -259,6 +282,22 @@ const ProjectDetail = () => {
           getStatusBadge={getStatusBadge}
           getProgressColor={getProgressColor}
           setActiveTab={setActiveTab}
+        />
+      )}
+
+      {activeTab === 'sprints' && (
+        <ScrumSprintBoard
+          projectId={id}
+          scrum={methodologyHub?.scrum}
+          onRefresh={loadDashboard}
+        />
+      )}
+
+      {activeTab === 'governance' && (
+        <WaterfallGovernancePanel
+          projectId={id}
+          governance={methodologyHub?.governance}
+          onRefresh={loadDashboard}
         />
       )}
 

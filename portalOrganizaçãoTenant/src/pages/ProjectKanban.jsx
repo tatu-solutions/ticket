@@ -14,7 +14,9 @@ import {
   Filter,
   X,
   AlertTriangle,
-  Plus
+  Plus,
+  Ban,
+  Gauge
 } from 'lucide-react'
 import { format, isPast, isToday } from 'date-fns'
 import { pt } from 'date-fns/locale'
@@ -25,6 +27,8 @@ import {
   moveTask,
   createTask,
   getProjectById,
+  getMethodologyHub,
+  updateTaskMethodology,
   TASK_PRIORITIES
 } from '../services/projectService'
 import { getUsers } from '../services/userService'
@@ -50,6 +54,9 @@ const ProjectKanban = () => {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [showFilters, setShowFilters] = useState(false)
+  const [kanbanMetrics, setKanbanMetrics] = useState(null)
+  const [wipLimits, setWipLimits] = useState({})
+  const [swimlaneBy, setSwimlaneBy] = useState('none') // none | priority | assignee
   const [selectedTaskId, setSelectedTaskId] = useState(null)
   const [showNewTaskModal, setShowNewTaskModal] = useState(false)
   const [creatingTask, setCreatingTask] = useState(false)
@@ -107,14 +114,19 @@ const ProjectKanban = () => {
   const loadData = async () => {
     setLoading(true)
     try {
-      const [projectRes, tasksRes, phasesRes, usersRes] = await Promise.all([
+      const [projectRes, tasksRes, phasesRes, usersRes, hubRes] = await Promise.all([
         getProjectById(projectId),
         getTasks(projectId),
         getPhases(projectId),
-        getUsers()
+        getUsers(),
+        getMethodologyHub(projectId).catch(() => null)
       ])
       
       setProject(projectRes.project || projectRes)
+      if (hubRes?.hub) {
+        setKanbanMetrics(hubRes.hub.kanban || null)
+        setWipLimits(hubRes.hub.config?.wipLimits || {})
+      }
       const tasksData = tasksRes.tasks || tasksRes.data || tasksRes || []
       setTasks(Array.isArray(tasksData) ? tasksData : [])
       const phasesData = phasesRes.phases || phasesRes.data || phasesRes || []
@@ -180,6 +192,21 @@ const ProjectKanban = () => {
       toast.error('Erro ao atualizar status da tarefa')
       // Revert on error
       loadData()
+    }
+  }
+
+  const handleToggleBlocked = async (e, task) => {
+    e.stopPropagation()
+    const nextBlocked = !task.isBlocked
+    const blockedReason = nextBlocked
+      ? window.prompt('Motivo do bloqueio (opcional):', task.blockedReason || '') || 'Bloqueada'
+      : null
+    try {
+      await updateTaskMethodology(projectId, task.id, { isBlocked: nextBlocked, blockedReason })
+      toast.success(nextBlocked ? 'Tarefa sinalizada como bloqueada' : 'Bloqueio removido')
+      loadData()
+    } catch {
+      toast.error('Erro ao atualizar bloqueio da tarefa')
     }
   }
 
@@ -407,17 +434,80 @@ const ProjectKanban = () => {
       )}
 
 
+      {/* Kanban Flow Metrics & WIP Limits Bar (Onda 8 PMO) */}
+      {kanbanMetrics && (
+        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-6 text-sm">
+            <div className="flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-primary-600" />
+              <span className="text-gray-500 dark:text-gray-400">Lead Time:</span>
+              <strong className="text-gray-900 dark:text-gray-100">{kanbanMetrics.avgLeadTimeHours}h</strong>
+            </div>
+            <div>
+              <span className="text-gray-500 dark:text-gray-400">Cycle Time:</span>{' '}
+              <strong className="text-gray-900 dark:text-gray-100">{kanbanMetrics.avgCycleTimeHours}h</strong>
+            </div>
+            <div>
+              <span className="text-gray-500 dark:text-gray-400">Throughput (7d/30d):</span>{' '}
+              <strong className="text-emerald-600 dark:text-emerald-400">
+                {kanbanMetrics.throughput7d} / {kanbanMetrics.throughput30d}
+              </strong>
+            </div>
+            {kanbanMetrics.blockedCount > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                <Ban className="w-3.5 h-3.5" />
+                {kanbanMetrics.blockedCount} bloqueada(s)
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-gray-500 dark:text-gray-400">Raias (Swimlanes):</span>
+            <select
+              value={swimlaneBy}
+              onChange={(e) => setSwimlaneBy(e.target.value)}
+              className="px-2.5 py-1 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
+            >
+              <option value="none">Nenhuma</option>
+              <option value="priority">Por Prioridade</option>
+              <option value="assignee">Por Responsável</option>
+            </select>
+          </div>
+        </div>
+      )}
+
       {/* Kanban Board - Requirements 6.1, 6.2, 6.4, 6.7 */}
       <DragDropContext onDragEnd={onDragEnd}>
         <div className="flex gap-4 overflow-x-auto pb-4" style={{ scrollBehavior: 'smooth' }}>
           {Object.entries(statusConfig).map(([status, config]) => {
             const Icon = config.icon
-            const columnTasks = columns[status] || []
+            const columnTasks = [...(columns[status] || [])].sort((a, b) => {
+              if (swimlaneBy === 'priority') {
+                const rank = { critical: 0, high: 1, medium: 2, low: 3 }
+                return (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2)
+              }
+              if (swimlaneBy === 'assignee') {
+                return (a.assignedTo || '').localeCompare(b.assignedTo || '')
+              }
+              return 0
+            })
+            const wipLimit = Number(wipLimits?.[status]) || 0
+            const wipExceeded = wipLimit > 0 && columnTasks.length > wipLimit
 
             return (
-              <div key={status} className="flex flex-col min-w-[300px] md:min-w-[340px] flex-shrink-0">
-                {/* Column Header - Requirements 6.7 */}
-                <div className={`${config.color} ${config.textColor} rounded-t-lg p-4 border-b-2 ${config.borderColor}`}>
+              <div
+                key={status}
+                className={`flex flex-col min-w-[300px] md:min-w-[340px] flex-shrink-0 ${
+                  wipExceeded ? 'ring-2 ring-red-500 rounded-lg' : ''
+                }`}
+              >
+                {/* Column Header - Requirements 6.7 + WIP Limit Indicator */}
+                <div className={`${wipExceeded ? 'bg-red-100 dark:bg-red-900/40 text-red-900 dark:text-red-200 border-red-400' : `${config.color} ${config.textColor} ${config.borderColor}`} rounded-t-lg p-4 border-b-2`}>
+                  {wipExceeded && (
+                    <div className="mb-1 text-[11px] font-semibold text-red-700 dark:text-red-300 flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      Limite WIP excedido ({columnTasks.length}/{wipLimit})
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Icon className={`w-5 h-5 ${status === 'in_progress' ? 'animate-spin' : ''}`} />
@@ -478,17 +568,31 @@ const ProjectKanban = () => {
                                         </p>
                                       )}
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        setSelectedTaskId(task.id)
-                                      }}
-                                      title="Ver detalhes da tarefa"
-                                      className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                                    >
-                                      <MoreVertical className="w-4 h-4" />
-                                    </button>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleToggleBlocked(e, task)}
+                                        title={task.isBlocked ? `Desbloquear (${task.blockedReason || 'Bloqueada'})` : 'Marcar como bloqueada'}
+                                        className={`p-1 rounded transition-colors ${
+                                          task.isBlocked
+                                            ? 'text-red-600 bg-red-100 dark:bg-red-900/40 dark:text-red-300'
+                                            : 'text-gray-400 hover:text-red-600'
+                                        }`}
+                                      >
+                                        <Ban className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          setSelectedTaskId(task.id)
+                                        }}
+                                        title="Ver detalhes da tarefa"
+                                        className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                                      >
+                                        <MoreVertical className="w-4 h-4" />
+                                      </button>
+                                    </div>
                                   </div>
 
                                   {/* Priority */}

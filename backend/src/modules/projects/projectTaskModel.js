@@ -116,6 +116,53 @@ const ProjectTask = sequelize.define('ProjectTask', {
     allowNull: true,
     field: 'created_by'
     // No foreign key - can reference organization_users
+  },
+  taskType: {
+    type: DataTypes.STRING(30),
+    allowNull: false,
+    defaultValue: 'task',
+    field: 'task_type',
+    validate: {
+      isIn: [['task', 'story', 'bug', 'epic', 'milestone']]
+    }
+  },
+  storyPoints: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    field: 'story_points',
+    validate: { min: 0 }
+  },
+  sprintId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'sprint_id'
+  },
+  isMilestone: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'is_milestone'
+  },
+  isBlocked: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'is_blocked'
+  },
+  blockedReason: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'blocked_reason'
+  },
+  startedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'started_at'
+  },
+  parentTaskId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'parent_task_id'
   }
 }, {
   tableName: 'project_tasks',

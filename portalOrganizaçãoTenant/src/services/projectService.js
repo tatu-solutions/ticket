@@ -470,6 +470,56 @@ export const convertTicketToTask = async (projectId, ticketId, data = {}) => {
   return response.data;
 };
 
+// ==================== METHODOLOGY HUB, SPRINTS, WIP & BASELINE ====================
+
+export const getMethodologyHub = async (projectId) => {
+  const response = await api.get(`/projects/${projectId}/methodology-hub`);
+  return response.data;
+};
+
+export const updateMethodologyConfig = async (projectId, data) => {
+  const response = await api.put(`/projects/${projectId}/methodology-config`, data);
+  return response.data;
+};
+
+export const getSprints = async (projectId) => {
+  const response = await api.get(`/projects/${projectId}/sprints`);
+  return response.data;
+};
+
+export const createSprint = async (projectId, data) => {
+  const response = await api.post(`/projects/${projectId}/sprints`, data);
+  return response.data;
+};
+
+export const updateSprint = async (projectId, sprintId, data) => {
+  const response = await api.put(`/projects/${projectId}/sprints/${sprintId}`, data);
+  return response.data;
+};
+
+export const startSprint = async (projectId, sprintId) => {
+  const response = await api.post(`/projects/${projectId}/sprints/${sprintId}/start`);
+  return response.data;
+};
+
+export const completeSprint = async (projectId, sprintId, data = {}) => {
+  const response = await api.post(`/projects/${projectId}/sprints/${sprintId}/complete`, data);
+  return response.data;
+};
+
+export const updateTaskMethodology = async (projectId, taskId, data) => {
+  const response = await api.put(`/projects/${projectId}/tasks/${taskId}/methodology`, data);
+  return response.data;
+};
+
+export const TASK_TYPES = [
+  { value: 'task', label: 'Tarefa' },
+  { value: 'story', label: 'User Story' },
+  { value: 'bug', label: 'Bug' },
+  { value: 'epic', label: 'Épico' },
+  { value: 'milestone', label: 'Marco (Milestone)' }
+];
+
 // ==================== REPORTS ====================
 
 /**
@@ -748,6 +798,16 @@ export default {
   getTaskTickets,
   linkTicketToTask,
   convertTicketToTask,
+  // Methodology Engine & Sprints
+  getMethodologyHub,
+  updateMethodologyConfig,
+  getSprints,
+  createSprint,
+  updateSprint,
+  startSprint,
+  completeSprint,
+  updateTaskMethodology,
+  TASK_TYPES,
   // Reports
   getReportData,
   generateProjectReport,

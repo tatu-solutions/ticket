@@ -110,6 +110,30 @@ const Project = sequelize.define('Project', {
     type: DataTypes.DATE,
     allowNull: true,
     field: 'archived_at'
+  },
+  methodologyConfig: {
+    type: DataTypes.JSONB,
+    allowNull: true,
+    defaultValue: {},
+    field: 'methodology_config'
+  },
+  baselineStartDate: {
+    type: DataTypes.DATEONLY,
+    allowNull: true,
+    field: 'baseline_start_date'
+  },
+  baselineEndDate: {
+    type: DataTypes.DATEONLY,
+    allowNull: true,
+    field: 'baseline_end_date'
+  },
+  objectives: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  scope: {
+    type: DataTypes.TEXT,
+    allowNull: true
   }
 }, {
   tableName: 'projects',

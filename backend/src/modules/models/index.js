@@ -71,7 +71,8 @@ import {
   ProjectTaskComment,
   ProjectTaskAttachment,
   ProjectTicket,
-  ProjectReport
+  ProjectReport,
+  ProjectSprint
 } from '../projects/index.js';
 import {
   ClientCatalogAccess,
@@ -535,6 +536,10 @@ const setupAssociations = () => {
   Project.belongsTo(OrganizationUser, { foreignKey: 'createdBy', as: 'creator' });
   Project.hasMany(ProjectPhase, { foreignKey: 'projectId', as: 'phases' });
   Project.hasMany(ProjectTask, { foreignKey: 'projectId', as: 'tasks' });
+  Project.hasMany(ProjectSprint, { foreignKey: 'projectId', as: 'sprints' });
+  ProjectSprint.belongsTo(Project, { foreignKey: 'projectId', as: 'project' });
+  ProjectSprint.hasMany(ProjectTask, { foreignKey: 'sprintId', as: 'tasks' });
+  ProjectTask.belongsTo(ProjectSprint, { foreignKey: 'sprintId', as: 'sprint' });
   Project.hasMany(ProjectStakeholder, { foreignKey: 'projectId', as: 'stakeholders' });
   Project.hasMany(ProjectTicket, { foreignKey: 'projectId', as: 'projectTickets' });
   Organization.hasMany(Project, { foreignKey: 'organizationId', as: 'projects' });
@@ -770,6 +775,7 @@ export {
   ProjectTaskComment,
   ProjectTaskAttachment,
   ProjectTicket,
+  ProjectSprint,
   ClientCatalogAccess,
   ClientUserCatalogAccess,
   CatalogAccessAuditLog,

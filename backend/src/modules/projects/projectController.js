@@ -12,6 +12,7 @@ import {
 } from './index.js';
 import { OrganizationUser, Ticket, TimeTracking, Notification } from '../models/index.js';
 import { getIO } from '../../socket/index.js';
+import { calculateCriticalPath } from './projectMethodologyService.js';
 import logger from '../../config/logger.js';
 import path from 'path';
 import fs from 'fs';
@@ -1815,6 +1816,9 @@ export const moveTask = async (req, res, next) => {
       updateData.status = status;
       updateData.progress = computeProgressForKanbanStatus(task.progress, status);
       updateData.completedAt = status === 'done' ? (task.completedAt || new Date()) : null;
+      if (status === 'in_progress' && !task.startedAt) {
+        updateData.startedAt = new Date();
+      }
     }
     if (phaseId) updateData.phaseId = phaseId;
     if (orderIndex !== undefined) updateData.orderIndex = orderIndex;
@@ -3590,7 +3594,7 @@ export const getGanttData = async (req, res, next) => {
     // Verify project exists and belongs to organization
     const project = await Project.findOne({
       where: { id, organizationId },
-      attributes: ['id', 'code', 'name', 'status', 'startDate', 'endDate', 'progress']
+      attributes: ['id', 'code', 'name', 'status', 'methodology', 'startDate', 'endDate', 'baselineStartDate', 'baselineEndDate', 'progress']
     });
 
     if (!project) {
@@ -3608,11 +3612,11 @@ export const getGanttData = async (req, res, next) => {
       attributes: ['id', 'name', 'status', 'progress', 'startDate', 'endDate', 'orderIndex']
     });
 
-    // Get all tasks with assignee info
+    // Get all tasks with assignee info (incluindo campos PMO para CPM & Marcos)
     const tasks = await ProjectTask.findAll({
       where: { projectId: id },
       order: [['phaseId', 'ASC'], ['orderIndex', 'ASC']],
-      attributes: ['id', 'phaseId', 'title', 'status', 'priority', 'progress', 'startDate', 'dueDate', 'assignedTo'],
+      attributes: ['id', 'phaseId', 'title', 'status', 'priority', 'progress', 'startDate', 'dueDate', 'assignedTo', 'estimatedHours', 'isMilestone', 'taskType', 'isBlocked'],
       include: [
         {
           model: OrganizationUser,
@@ -3647,18 +3651,27 @@ export const getGanttData = async (req, res, next) => {
       orderIndex: phase.orderIndex
     }));
 
-    // Format tasks for Gantt (Requirements 7.1, 7.4, 7.5)
+    // Calcular Caminho Crítico (CPM) para destacar no Gantt
+    const cpm = calculateCriticalPath(tasks, dependencies);
+
+    // Format tasks for Gantt (Requirements 7.1, 7.4, 7.5 + CPM + Milestones)
     const ganttTasks = tasks.map(task => {
       // Check if task is overdue (Requirement 7.4)
       const isOverdue = task.dueDate && 
                         task.status !== 'done' && 
                         new Date(task.dueDate) < today;
+      const cpmNode = cpm.nodes[task.id] || {};
 
       return {
         id: task.id,
         phaseId: task.phaseId,
         name: task.title,
-        type: 'task',
+        type: (task.isMilestone || task.taskType === 'milestone') ? 'milestone' : 'task',
+        taskType: task.taskType || 'task',
+        isMilestone: Boolean(task.isMilestone || task.taskType === 'milestone'),
+        isBlocked: Boolean(task.isBlocked),
+        isCritical: Boolean(cpmNode.isCritical),
+        slackDays: cpmNode.slack ?? 0,
         status: task.status,
         priority: task.priority,
         progress: task.progress, // Requirement 7.5
@@ -3723,14 +3736,25 @@ export const getGanttData = async (req, res, next) => {
           code: project.code,
           name: project.name,
           status: project.status,
+          methodology: project.methodology,
           progress: project.progress,
           startDate: projectStartDate,
-          endDate: projectEndDate
+          endDate: projectEndDate,
+          baselineStartDate: project.baselineStartDate,
+          baselineEndDate: project.baselineEndDate
         },
         phases: ganttPhases,
         tasks: ganttTasks,
         dependencies: ganttDependencies,
-        stats,
+        criticalPath: {
+          projectDurationDays: cpm.projectDurationDays,
+          criticalTaskIds: cpm.criticalTaskIds
+        },
+        stats: {
+          ...stats,
+          criticalTasks: cpm.criticalTaskIds.length,
+          milestones: ganttTasks.filter(t => t.isMilestone).length
+        },
         today: today.toISOString().split('T')[0] // Current date for timeline marker (Requirement 7.7)
       }
     });

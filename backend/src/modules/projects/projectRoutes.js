@@ -1,6 +1,7 @@
 import express from 'express';
 import * as projectController from './projectController.js';
 import * as projectReportController from './projectReportController.js';
+import * as projectMethodologyController from './projectMethodologyController.js';
 import { authenticate, authorize } from '../../middleware/auth.js';
 import { auditLog } from '../../middleware/audit.js';
 import { 
@@ -481,6 +482,46 @@ router.post(
   requireProjectOwnerOrPermission('project_tasks', 'create'),
   auditLog('create', 'project_task'),
   projectController.convertTicketToTask
+);
+
+// ==================== METHODOLOGY ENGINE, SPRINTS, WIP, BASELINE & CPM ====================
+router.get('/:id/methodology-hub', projectMethodologyController.getMethodologyHub);
+router.put(
+  '/:id/methodology-config',
+  requireProjectOwnerOrPermission('projects', 'update'),
+  auditLog('update', 'project_methodology'),
+  projectMethodologyController.updateMethodologyConfig
+);
+router.get('/:id/sprints', projectMethodologyController.getSprints);
+router.post(
+  '/:id/sprints',
+  requireProjectOwnerOrPermission('project_tasks', 'create'),
+  auditLog('create', 'project_sprint'),
+  projectMethodologyController.createSprint
+);
+router.put(
+  '/:id/sprints/:sprintId',
+  requireProjectOwnerOrPermission('project_tasks', 'update'),
+  auditLog('update', 'project_sprint'),
+  projectMethodologyController.updateSprint
+);
+router.post(
+  '/:id/sprints/:sprintId/start',
+  requireProjectOwnerOrPermission('project_tasks', 'update'),
+  auditLog('update', 'project_sprint'),
+  projectMethodologyController.startSprint
+);
+router.post(
+  '/:id/sprints/:sprintId/complete',
+  requireProjectOwnerOrPermission('project_tasks', 'update'),
+  auditLog('update', 'project_sprint'),
+  projectMethodologyController.completeSprint
+);
+router.put(
+  '/:id/tasks/:taskId/methodology',
+  requireProjectOwnerOrPermission('project_tasks', 'update'),
+  auditLog('update', 'project_task'),
+  projectMethodologyController.updateTaskMethodologyFields
 );
 
 // ==================== REPORTS ====================

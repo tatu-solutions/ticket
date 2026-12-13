@@ -50,6 +50,14 @@ const startServer = async () => {
       logger.warn('⚠️  Migração de comments:', error.message);
     }
 
+    // Garantir schema PMO (Metodologias, Sprints, Baseline, WIP, Marcos, Bloqueios)
+    try {
+      const { ensureProjectMethodologySchema } = await import('./modules/projects/projectMethodologyService.js');
+      await ensureProjectMethodologySchema();
+    } catch (error) {
+      logger.warn('⚠️  Migração schema PMO:', error.message);
+    }
+
     // Criar servidor HTTP
     const server = http.createServer(app);
 

@@ -8,6 +8,7 @@ import ProjectTaskComment from './projectTaskCommentModel.js';
 import ProjectTaskAttachment from './projectTaskAttachmentModel.js';
 import ProjectTicket from './projectTicketModel.js';
 import ProjectReport from './projectReportModel.js';
+import ProjectSprint from './projectSprintModel.js';
 
 export {
   Project,
@@ -18,7 +19,8 @@ export {
   ProjectTaskComment,
   ProjectTaskAttachment,
   ProjectTicket,
-  ProjectReport
+  ProjectReport,
+  ProjectSprint
 };
 
 export default {
@@ -30,5 +32,6 @@ export default {
   ProjectTaskComment,
   ProjectTaskAttachment,
   ProjectTicket,
-  ProjectReport
+  ProjectReport,
+  ProjectSprint
 };

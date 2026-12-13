@@ -101,6 +101,7 @@ const ProjectGantt = () => {
   const [showTaskInfo, setShowTaskInfo] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [showExportMenu, setShowExportMenu] = useState(false)
+  const [highlightCriticalPath, setHighlightCriticalPath] = useState(true)
 
   // View mode options - Requirement 7.3
   const viewModes = [
@@ -277,18 +278,29 @@ const ProjectGantt = () => {
         // Task displayOrder: immediately after its phase
         const taskDisplayOrder = phaseDisplayOrder + taskIndex + 1
 
+        const isMilestone = Boolean(task.isMilestone || task.type === 'milestone')
+        const isCritical = Boolean(task.isCritical)
+        const taskStyles = highlightCriticalPath && isCritical && !isDone
+          ? {
+              backgroundColor: '#fda4af',
+              backgroundSelectedColor: '#fb7185',
+              progressColor: '#be123c',
+              progressSelectedColor: '#9f1239'
+            }
+          : getTaskStyles(task.status, isOverdue, isDone, task.priority)
+
         tasks.push({
           id: task.id,
-          name: task.name,
+          name: isMilestone ? `◆ ${task.name}` : isCritical && highlightCriticalPath ? `⚡ ${task.name}` : task.name,
           start: taskStart,
-          end: taskEnd,
+          end: isMilestone ? taskStart : taskEnd,
           progress: task.progress || 0, // Requirement 7.5
-          type: 'task',
+          type: isMilestone ? 'milestone' : 'task',
           project: phase.id, // Link to parent phase
           dependencies: taskDependencies, // Requirement 7.2
           displayOrder: taskDisplayOrder,
           isDisabled: false,
-          styles: getTaskStyles(task.status, isOverdue, isDone, task.priority)
+          styles: taskStyles
         })
       })
     })
@@ -297,7 +309,7 @@ const ProjectGantt = () => {
     tasks.sort((a, b) => a.displayOrder - b.displayOrder)
 
     return tasks
-  }, [ganttData])
+  }, [ganttData, highlightCriticalPath])
 
   // Interactive date rescheduling via Gantt bar drag
   const handleDateChange = async (task) => {
@@ -516,6 +528,20 @@ const ProjectGantt = () => {
               </>
             )}
           </div>
+
+          {/* CPM Critical Path Toggle */}
+          <button
+            type="button"
+            onClick={() => setHighlightCriticalPath(prev => !prev)}
+            className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
+              highlightCriticalPath
+                ? 'bg-rose-50 dark:bg-rose-900/30 border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300'
+                : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400'
+            }`}
+            title="Destacar tarefas com folga zero (Caminho Crítico CPM)"
+          >
+            ⚡ Caminho Crítico ({ganttData?.stats?.criticalTasks ?? 0})
+          </button>
 
           {/* View Mode Selector - Requirement 7.3 */}
           <div className="flex items-center bg-gray-100 dark:bg-gray-800 rounded-lg p-1">
