@@ -1,6 +1,22 @@
 import { DataTypes } from 'sequelize';
 import { sequelize } from '../../config/database.js';
 
+/**
+ * Calcula numericamente o próximo código PRJ-XXX (evita colisão lexicográfica em PRJ-999 -> PRJ-1000).
+ */
+export const computeNextProjectCode = (existingCodes = []) => {
+  let maxNum = 0;
+  for (const code of existingCodes) {
+    if (!code) continue;
+    const match = String(code).match(/^PRJ-(\d+)$/i);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      if (parsed > maxNum) maxNum = parsed;
+    }
+  }
+  return `PRJ-${String(maxNum + 1).padStart(3, '0')}`;
+};
+
 const Project = sequelize.define('Project', {
   id: {
     type: DataTypes.UUID,
@@ -119,24 +135,11 @@ const Project = sequelize.define('Project', {
       // Generate unique project code: PRJ-XXX (must be done before validation)
       // Only generate code for new projects (not updates)
       if (!project.code && project.isNewRecord) {
-        // Find the highest code number for this organization
-        const lastProject = await Project.findOne({
+        const existingProjects = await Project.findAll({
           where: { organizationId: project.organizationId },
-          order: [['code', 'DESC']],
           attributes: ['code']
         });
-        
-        let nextNum = 1;
-        if (lastProject && lastProject.code) {
-          // Extract number from code like PRJ-001
-          const match = lastProject.code.match(/PRJ-(\d+)/);
-          if (match) {
-            nextNum = parseInt(match[1], 10) + 1;
-          }
-        }
-        
-        // Format as PRJ-XXX with leading zeros
-        project.code = `PRJ-${String(nextNum).padStart(3, '0')}`;
+        project.code = computeNextProjectCode(existingProjects.map(p => p.code));
       }
       
       // Validate that endDate is not before startDate
@@ -151,23 +154,13 @@ const Project = sequelize.define('Project', {
   }
 });
 
-// Static method to generate project code
+// Static method to generate project code (numerical max, collision-free past PRJ-999)
 Project.generateCode = async function(organizationId) {
-  const lastProject = await Project.findOne({
+  const existingProjects = await Project.findAll({
     where: { organizationId },
-    order: [['code', 'DESC']],
     attributes: ['code']
   });
-  
-  let nextNum = 1;
-  if (lastProject && lastProject.code) {
-    const match = lastProject.code.match(/PRJ-(\d+)/);
-    if (match) {
-      nextNum = parseInt(match[1], 10) + 1;
-    }
-  }
-  
-  return `PRJ-${String(nextNum).padStart(3, '0')}`;
+  return computeNextProjectCode(existingProjects.map(p => p.code));
 };
 
 // Instance method to check if project is archived
@@ -182,10 +175,28 @@ Project.prototype.archive = async function() {
   return this.save();
 };
 
-// Instance method to calculate progress based on phases/tasks
+// Instance method to calculate progress based on weighted tasks across the project
 Project.prototype.recalculateProgress = async function() {
-  // This will be implemented when ProjectTask model is available
-  // For now, return current progress
+  const ProjectTask = sequelize.models.ProjectTask;
+  if (!ProjectTask) return this.progress;
+
+  const tasks = await ProjectTask.findAll({
+    where: { projectId: this.id },
+    attributes: ['status', 'progress']
+  });
+
+  if (tasks.length === 0) {
+    this.progress = 0;
+  } else {
+    const sum = tasks.reduce((acc, t) => {
+      if (t.status === 'done') return acc + 100;
+      const pct = Number(t.progress);
+      return acc + (Number.isFinite(pct) ? Math.min(Math.max(pct, 0), 100) : 0);
+    }, 0);
+    this.progress = Math.round(sum / tasks.length);
+  }
+
+  await this.save({ hooks: false });
   return this.progress;
 };
 

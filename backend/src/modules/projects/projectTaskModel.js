@@ -164,8 +164,18 @@ const ProjectTask = sequelize.define('ProjectTask', {
           task.completedAt = null;
           await task.save({ hooks: false, transaction: options.transaction });
         }
-        
-        // Recalculate phase progress when status changes
+      }
+
+      const previousPhaseId = task.previous('phaseId');
+      const shouldRecalculate =
+        task.changed('status') ||
+        task.changed('progress') ||
+        task.changed('phaseId');
+
+      if (shouldRecalculate) {
+        if (previousPhaseId && previousPhaseId !== task.phaseId) {
+          await recalculatePhaseAndProjectProgress(previousPhaseId, task.projectId);
+        }
         await recalculatePhaseAndProjectProgress(task.phaseId, task.projectId);
       }
     },
@@ -282,7 +292,20 @@ ProjectTask.reorder = async function(phaseId, taskIds) {
 };
 
 /**
- * Helper function to recalculate phase and project progress
+ * Calcula progresso real de uma lista de tarefas (considerando status 'done' = 100% e progress parcial).
+ */
+export const calculateTasksProgress = (tasks = []) => {
+  if (!Array.isArray(tasks) || tasks.length === 0) return 0;
+  const total = tasks.reduce((sum, t) => {
+    if (t.status === 'done') return sum + 100;
+    const pct = Number(t.progress);
+    return sum + (Number.isFinite(pct) ? Math.min(Math.max(pct, 0), 100) : 0);
+  }, 0);
+  return Math.round(total / tasks.length);
+};
+
+/**
+ * Helper function to recalculate phase and project progress (weighted by tasks, never skewed by empty phases)
  * Requirements: 2.6, 2.7, 3.7
  * @param {string} phaseId - The phase ID
  * @param {string} projectId - The project ID
@@ -301,27 +324,23 @@ async function recalculatePhaseAndProjectProgress(phaseId, projectId) {
     if (phase) {
       const tasks = await ProjectTask.findAll({
         where: { phaseId },
-        attributes: ['status']
+        attributes: ['status', 'progress']
       });
       
       if (tasks.length === 0) {
         phase.progress = 0;
-        // Reset status if no tasks
         if (phase.status === 'completed') {
           phase.status = 'pending';
         }
       } else {
-        const completedTasks = tasks.filter(t => t.status === 'done').length;
-        phase.progress = Math.round((completedTasks / tasks.length) * 100);
+        phase.progress = calculateTasksProgress(tasks);
+        const allDone = tasks.every(t => t.status === 'done');
         
-        // Auto-complete phase if all tasks are done (Requirement 2.7)
-        if (phase.progress === 100 && phase.status !== 'completed') {
+        if (allDone && phase.status !== 'completed') {
           phase.status = 'completed';
-        } else if (phase.progress < 100 && phase.status === 'completed') {
-          // Revert to in_progress if not all tasks are done
+        } else if (!allDone && phase.status === 'completed') {
           phase.status = 'in_progress';
         } else if (phase.progress > 0 && phase.status === 'pending') {
-          // Set to in_progress if some tasks are done
           phase.status = 'in_progress';
         }
       }
@@ -329,24 +348,19 @@ async function recalculatePhaseAndProjectProgress(phaseId, projectId) {
       await phase.save({ hooks: false });
     }
     
-    // Recalculate project progress
-    const phases = await ProjectPhase.findAll({
+    // Recalculate project progress weighted by ALL project tasks (empty phases don't skew overall progress)
+    const allProjectTasks = await ProjectTask.findAll({
       where: { projectId },
-      attributes: ['progress']
+      attributes: ['status', 'progress']
     });
-    
-    if (phases.length > 0) {
-      const totalProgress = phases.reduce((sum, p) => sum + p.progress, 0);
-      const averageProgress = Math.round(totalProgress / phases.length);
-      
-      await Project.update(
-        { progress: averageProgress },
-        { where: { id: projectId }, hooks: false }
-      );
-    }
+
+    const projectProgress = calculateTasksProgress(allProjectTasks);
+    await Project.update(
+      { progress: projectProgress },
+      { where: { id: projectId }, hooks: false }
+    );
   } catch (error) {
     console.error('Error recalculating progress:', error);
-    // Don't throw - this is a side effect and shouldn't break the main operation
   }
 }
 

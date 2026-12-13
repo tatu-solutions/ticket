@@ -27,6 +27,7 @@ import RichTextEditor from '../components/RichTextEditor'
 import RemoteAccessButton from '../components/RemoteAccessButton'
 import TicketWatchers from '../components/TicketWatchers'
 import AttachmentViewer from '../components/AttachmentViewer'
+import TicketProjectLinker from '../components/TicketProjectLinker'
 import { confirmDelete } from '../utils/alerts'
 
 const TicketDetail = () => {
@@ -535,91 +536,8 @@ Você pode usar formatação para destacar informações importantes:
             </div>
           </div>
 
-          {/* Project/Task Association - Requirements: 5.6 */}
-          {ticket.projectInfo && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-4">
-              <h3 className="font-semibold flex items-center gap-2">
-                <FolderKanban className="w-5 h-5 text-primary-600" />
-                Projeto Associado
-              </h3>
-
-              <div className="space-y-3">
-                {/* Project Info */}
-                <div className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg border border-gray-200 dark:border-gray-600">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
-                      Projeto
-                    </span>
-                    <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${
-                      ticket.projectInfo.project.status === 'completed' ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400' :
-                      ticket.projectInfo.project.status === 'in_progress' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400' :
-                      ticket.projectInfo.project.status === 'on_hold' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                      ticket.projectInfo.project.status === 'cancelled' ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400' :
-                      'bg-gray-100 text-gray-800 dark:bg-gray-600 dark:text-gray-300'
-                    }`}>
-                      {ticket.projectInfo.project.status === 'planning' && 'Planeamento'}
-                      {ticket.projectInfo.project.status === 'in_progress' && 'Em Progresso'}
-                      {ticket.projectInfo.project.status === 'on_hold' && 'Em Espera'}
-                      {ticket.projectInfo.project.status === 'completed' && 'Concluído'}
-                      {ticket.projectInfo.project.status === 'cancelled' && 'Cancelado'}
-                    </span>
-                  </div>
-                  <Link
-                    to={`/projects/${ticket.projectInfo.project.id}`}
-                    className="group flex items-center gap-2 text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
-                  >
-                    <span className="font-medium">{ticket.projectInfo.project.code}</span>
-                    <span className="text-gray-600 dark:text-gray-400">-</span>
-                    <span className="truncate">{ticket.projectInfo.project.name}</span>
-                    <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-                  </Link>
-                  <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    Metodologia: {
-                      ticket.projectInfo.project.methodology === 'waterfall' ? 'Waterfall' :
-                      ticket.projectInfo.project.methodology === 'agile' ? 'Agile' :
-                      ticket.projectInfo.project.methodology === 'scrum' ? 'Scrum' :
-                      ticket.projectInfo.project.methodology === 'kanban' ? 'Kanban' :
-                      ticket.projectInfo.project.methodology === 'hybrid' ? 'Híbrido' :
-                      ticket.projectInfo.project.methodology
-                    }
-                  </div>
-                </div>
-
-                {/* Task Info (if linked to a specific task) */}
-                {ticket.projectInfo.task && (
-                  <div className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg border border-gray-200 dark:border-gray-600">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase flex items-center gap-1">
-                        <CheckSquare className="w-3.5 h-3.5" />
-                        Tarefa
-                      </span>
-                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${
-                        ticket.projectInfo.task.status === 'done' ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400' :
-                        ticket.projectInfo.task.status === 'in_progress' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400' :
-                        ticket.projectInfo.task.status === 'in_review' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                        'bg-gray-100 text-gray-800 dark:bg-gray-600 dark:text-gray-300'
-                      }`}>
-                        {ticket.projectInfo.task.status === 'todo' && 'A Fazer'}
-                        {ticket.projectInfo.task.status === 'in_progress' && 'Em Progresso'}
-                        {ticket.projectInfo.task.status === 'in_review' && 'Em Revisão'}
-                        {ticket.projectInfo.task.status === 'done' && 'Concluída'}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      {ticket.projectInfo.task.title}
-                    </p>
-                  </div>
-                )}
-
-                {/* Link date */}
-                {ticket.projectInfo.linkedAt && (
-                  <div className="text-xs text-gray-500 dark:text-gray-400 text-center">
-                    Associado em {format(new Date(ticket.projectInfo.linkedAt), 'dd/MM/yyyy', { locale: pt })}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          {/* Project/Task Association Bidirecional - Onda 7 */}
+          <TicketProjectLinker ticket={ticket} onUpdated={loadTicket} />
 
           {/* Time Tracker */}
           {canTrackTime && (

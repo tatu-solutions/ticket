@@ -354,6 +354,23 @@ async function aggregateStatusReportData(project, organizationId, period) {
     return due >= today && due <= nextWeek;
   });
 
+  // Filter tasks completed/created within selected period when period is provided
+  const inPeriod = (dateVal) => {
+    if (!dateVal) return false;
+    const d = new Date(dateVal);
+    if (periodStart && d < periodStart) return false;
+    if (periodEnd && d > periodEnd) return false;
+    return true;
+  };
+
+  const completedInPeriod = (periodStart || periodEnd)
+    ? tasks.filter(t => t.status === 'done' && inPeriod(t.completedAt || t.updatedAt))
+    : tasks.filter(t => t.status === 'done');
+
+  const createdInPeriod = (periodStart || periodEnd)
+    ? tasks.filter(t => inPeriod(t.createdAt))
+    : tasks;
+
   return {
     period: {
       start: periodStart,
@@ -367,8 +384,17 @@ async function aggregateStatusReportData(project, organizationId, period) {
       todo: tasksByStatus.todo.length,
       inProgress: tasksByStatus.inProgress.length,
       inReview: tasksByStatus.inReview.length,
-      done: tasksByStatus.done.length
+      done: tasksByStatus.done.length,
+      completedInPeriod: completedInPeriod.length,
+      createdInPeriod: createdInPeriod.length
     },
+    completedInPeriodTasks: completedInPeriod.map(t => ({
+      id: t.id,
+      title: t.title,
+      completedAt: t.completedAt || t.updatedAt,
+      assignee: t.assignee ? t.assignee.name : null,
+      phase: t.phase ? t.phase.name : null
+    })),
     overdueTasks: overdueTasks.map(t => ({
       id: t.id,
       title: t.title,

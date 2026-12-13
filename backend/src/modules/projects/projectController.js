@@ -10,10 +10,79 @@ import {
   ProjectTaskComment,
   ProjectTaskAttachment
 } from './index.js';
-import { OrganizationUser, Ticket } from '../models/index.js';
+import { OrganizationUser, Ticket, TimeTracking, Notification } from '../models/index.js';
+import { getIO } from '../../socket/index.js';
 import logger from '../../config/logger.js';
 import path from 'path';
 import fs from 'fs';
+
+const notifyTaskAssignee = async (project, task, actor) => {
+  try {
+    if (!task?.assignedTo || task.assignedTo === actor?.id) return;
+    const title = `Nova tarefa atribuída (${project.code})`;
+    const message = `${actor?.name || 'Equipa'} atribuiu-lhe a tarefa "${task.title}" no projeto ${project.name}.`;
+
+    const notification = await Notification.create({
+      organizationId: project.organizationId,
+      userId: task.assignedTo,
+      type: 'project_task_assigned',
+      title,
+      message,
+      data: {
+        projectId: project.id,
+        projectCode: project.code,
+        taskId: task.id,
+        link: `/projects/${project.id}`
+      },
+      isRead: false
+    }).catch(() => null);
+
+    const io = getIO();
+    if (io) {
+      io.to(`user_${task.assignedTo}`).emit('notification', notification || {
+        type: 'project_task_assigned',
+        title,
+        message,
+        projectId: project.id,
+        taskId: task.id
+      });
+    }
+  } catch (err) {
+    logger.warn('Falha não-crítica ao notificar responsável da tarefa:', err.message);
+  }
+};
+
+export const mapTicketPriorityToTaskPriority = (ticketPriority) => {
+  const map = {
+    baixa: 'low',
+    low: 'low',
+    media: 'medium',
+    medium: 'medium',
+    normal: 'medium',
+    alta: 'high',
+    high: 'high',
+    urgente: 'critical',
+    critica: 'critical',
+    critical: 'critical'
+  };
+  return map[String(ticketPriority || '').toLowerCase()] || 'medium';
+};
+
+export const computeProgressForKanbanStatus = (currentProgress, newStatus) => {
+  const current = Number(currentProgress) || 0;
+  switch (newStatus) {
+    case 'todo':
+      return 0;
+    case 'in_progress':
+      return Math.max(current, 25);
+    case 'in_review':
+      return Math.max(current, 75);
+    case 'done':
+      return 100;
+    default:
+      return current;
+  }
+};
 
 // Error codes for project management
 const ERROR_CODES = {
@@ -36,7 +105,8 @@ const ERROR_CODES = {
   VALIDATION_ERROR: 'VALIDATION_ERROR',
   TICKET_NOT_FOUND: 'TICKET_NOT_FOUND',
   TICKET_ALREADY_LINKED: 'TICKET_ALREADY_LINKED',
-  TICKET_NOT_LINKED: 'TICKET_NOT_LINKED'
+  TICKET_NOT_LINKED: 'TICKET_NOT_LINKED',
+  CLIENT_MISMATCH: 'CLIENT_MISMATCH'
 };
 
 // Valid phase statuses
@@ -496,10 +566,10 @@ export const getProjectDashboard = async (req, res, next) => {
       attributes: ['id', 'name', 'status', 'progress', 'startDate', 'endDate', 'orderIndex']
     });
 
-    // Get task statistics
+    // Get task statistics & hours
     const tasks = await ProjectTask.findAll({
       where: { projectId: id },
-      attributes: ['id', 'status', 'priority', 'dueDate', 'assignedTo', 'updatedAt']
+      attributes: ['id', 'status', 'priority', 'dueDate', 'assignedTo', 'updatedAt', 'estimatedHours', 'actualHours']
     });
 
     const today = new Date();
@@ -524,10 +594,39 @@ export const getProjectDashboard = async (req, res, next) => {
       attributes: ['id', 'name', 'role', 'type']
     });
 
-    // Get linked tickets count
-    const ticketsCount = await ProjectTicket.count({
-      where: { projectId: id }
+    // Get linked tickets and sum logged ticket hours (TimeTracking)
+    const linkedProjectTickets = await ProjectTicket.findAll({
+      where: { projectId: id },
+      attributes: ['ticketId']
     });
+    const ticketsCount = linkedProjectTickets.length;
+    const linkedTicketIds = linkedProjectTickets.map(lt => lt.ticketId).filter(Boolean);
+
+    let ticketHoursLogged = 0;
+    if (linkedTicketIds.length > 0 && TimeTracking) {
+      try {
+        const trackedRows = await TimeTracking.findAll({
+          where: {
+            organizationId,
+            ticketId: { [Op.in]: linkedTicketIds }
+          },
+          attributes: ['totalSeconds']
+        });
+        const totalSec = trackedRows.reduce((acc, r) => acc + (Number(r.totalSeconds) || 0), 0);
+        ticketHoursLogged = Number((totalSec / 3600).toFixed(2));
+      } catch (e) {
+        logger.warn('Não foi possível somar TimeTracking de tickets do projeto:', e.message);
+      }
+    }
+
+    const estimatedHours = Number(tasks.reduce((sum, t) => sum + (parseFloat(t.estimatedHours) || 0), 0).toFixed(2));
+    const taskActualHours = Number(tasks.reduce((sum, t) => sum + (parseFloat(t.actualHours) || 0), 0).toFixed(2));
+    const hoursSummary = {
+      estimated: estimatedHours,
+      taskActual: taskActualHours,
+      ticketLogged: ticketHoursLogged,
+      totalActual: Number((taskActualHours + ticketHoursLogged).toFixed(2))
+    };
 
     // Get upcoming deadlines (tasks due in next 7 days)
     const nextWeek = new Date();
@@ -589,6 +688,7 @@ export const getProjectDashboard = async (req, res, next) => {
           }
         },
         ticketsCount,
+        hoursSummary,
         upcomingDeadlines,
         recentActivity
       }
@@ -1412,6 +1512,7 @@ export const createTask = async (req, res, next) => {
     });
 
     logger.info(`Task created: ${task.title} in project ${project.code} by user ${req.user.email}`);
+    notifyTaskAssignee(project, fullTask, req.user);
 
     res.status(201).json({
       success: true,
@@ -1571,6 +1672,9 @@ export const updateTask = async (req, res, next) => {
     });
 
     logger.info(`Task updated: ${task.title} in project ${project.code} by user ${req.user.email}`);
+    if (assignedTo && assignedTo !== req.user.id) {
+      notifyTaskAssignee(project, task, req.user);
+    }
 
     res.json({
       success: true,
@@ -1705,9 +1809,13 @@ export const moveTask = async (req, res, next) => {
       }
     }
 
-    // Build update object
+    // Build update object (sincronizar progress e completedAt automaticamente com status no Kanban)
     const updateData = {};
-    if (status) updateData.status = status;
+    if (status) {
+      updateData.status = status;
+      updateData.progress = computeProgressForKanbanStatus(task.progress, status);
+      updateData.completedAt = status === 'done' ? (task.completedAt || new Date()) : null;
+    }
     if (phaseId) updateData.phaseId = phaseId;
     if (orderIndex !== undefined) updateData.orderIndex = orderIndex;
 
@@ -2995,6 +3103,15 @@ export const linkTicket = async (req, res, next) => {
       });
     }
 
+    // Validar consistência de cliente empresarial quando ambos possuem clientId
+    if (project.clientId && ticket.clientId && project.clientId !== ticket.clientId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Não é possível associar um ticket de outro cliente empresarial a este projeto',
+        code: ERROR_CODES.CLIENT_MISMATCH
+      });
+    }
+
     // If taskId is provided, verify task exists and belongs to project
     if (taskId) {
       const task = await ProjectTask.findOne({
@@ -3148,6 +3265,15 @@ export const linkTicketToTask = async (req, res, next) => {
         success: false,
         error: 'Ticket não encontrado',
         code: ERROR_CODES.TICKET_NOT_FOUND
+      });
+    }
+
+    // Validar consistência de cliente empresarial quando ambos possuem clientId
+    if (project.clientId && ticket.clientId && project.clientId !== ticket.clientId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Não é possível associar um ticket de outro cliente empresarial a este projeto',
+        code: ERROR_CODES.CLIENT_MISMATCH
       });
     }
 
@@ -3354,6 +3480,97 @@ export const getTaskTickets = async (req, res, next) => {
     });
   } catch (error) {
     logger.error('Error getting task tickets:', error);
+    next(error);
+  }
+};
+
+/**
+ * POST /api/projects/:id/tickets/:ticketId/convert-to-task
+ * Converte um ticket existente em tarefa do projeto e cria automaticamente o vínculo ProjectTicket.
+ */
+export const convertTicketToTask = async (req, res, next) => {
+  try {
+    const { id, ticketId } = req.params;
+    const { phaseId, title, assignedTo, estimatedHours, startDate, dueDate } = req.body || {};
+    const organizationId = req.user.organizationId;
+
+    const project = await Project.findOne({ where: { id, organizationId } });
+    if (!project) {
+      return res.status(404).json({
+        success: false,
+        error: 'Projeto não encontrado',
+        code: ERROR_CODES.PROJECT_NOT_FOUND
+      });
+    }
+
+    const ticket = await Ticket.findOne({ where: { id: ticketId, organizationId } });
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: 'Ticket não encontrado',
+        code: ERROR_CODES.TICKET_NOT_FOUND
+      });
+    }
+
+    if (project.clientId && ticket.clientId && project.clientId !== ticket.clientId) {
+      return res.status(400).json({
+        success: false,
+        error: 'O ticket pertence a um cliente empresarial diferente do projeto selecionado',
+        code: ERROR_CODES.CLIENT_MISMATCH
+      });
+    }
+
+    // Resolver fase de destino: fase pedida -> primeira fase do projeto -> criar fase padrão
+    let targetPhase = null;
+    if (phaseId) {
+      targetPhase = await ProjectPhase.findOne({ where: { id: phaseId, projectId: id } });
+    }
+    if (!targetPhase) {
+      targetPhase = await ProjectPhase.findOne({
+        where: { projectId: id },
+        order: [['orderIndex', 'ASC']]
+      });
+    }
+    if (!targetPhase) {
+      targetPhase = await ProjectPhase.create({
+        projectId: id,
+        name: 'Execução',
+        description: 'Fase criada automaticamente a partir de ticket',
+        status: 'in_progress',
+        orderIndex: 1
+      });
+    }
+
+    const task = await ProjectTask.create({
+      projectId: id,
+      phaseId: targetPhase.id,
+      title: (title || `[#${ticket.ticketNumber}] ${ticket.subject}`).slice(0, 255),
+      description: ticket.description || '',
+      status: 'todo',
+      priority: mapTicketPriorityToTaskPriority(ticket.priority),
+      assignedTo: assignedTo || ticket.assigneeId || null,
+      estimatedHours: estimatedHours !== undefined ? estimatedHours : null,
+      startDate: startDate || new Date().toISOString().split('T')[0],
+      dueDate: dueDate || null,
+      createdBy: req.user.id
+    });
+
+    const link = await ProjectTicket.linkTicket(id, ticketId, {
+      taskId: task.id,
+      linkedBy: req.user.id
+    });
+
+    notifyTaskAssignee(project, task, req.user);
+    logger.info(`Ticket #${ticket.ticketNumber} convertido em tarefa ${task.id} no projeto ${project.code}`);
+
+    res.status(201).json({
+      success: true,
+      message: 'Ticket convertido em tarefa de projeto com sucesso',
+      task,
+      projectTicket: link
+    });
+  } catch (error) {
+    logger.error('Erro ao converter ticket em tarefa de projeto:', error);
     next(error);
   }
 };

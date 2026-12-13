@@ -462,6 +462,14 @@ export const linkTicketToTask = async (projectId, taskId, ticketId) => {
   return response.data;
 };
 
+/**
+ * Convert a ticket into a new task in a project and link automatically
+ */
+export const convertTicketToTask = async (projectId, ticketId, data = {}) => {
+  const response = await api.post(`/projects/${projectId}/tickets/${ticketId}/convert-to-task`, data);
+  return response.data;
+};
+
 // ==================== REPORTS ====================
 
 /**
@@ -739,6 +747,7 @@ export default {
   unlinkTicket,
   getTaskTickets,
   linkTicketToTask,
+  convertTicketToTask,
   // Reports
   getReportData,
   generateProjectReport,

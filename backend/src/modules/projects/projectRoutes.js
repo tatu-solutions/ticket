@@ -471,6 +471,18 @@ router.post(
   projectController.linkTicketToTask
 );
 
+/**
+ * @route POST /api/projects/:id/tickets/:ticketId/convert-to-task
+ * @desc Convert an existing ticket into a project task and link them
+ * @access Users with project_tasks.create permission OR project creator
+ */
+router.post(
+  '/:id/tickets/:ticketId/convert-to-task',
+  requireProjectOwnerOrPermission('project_tasks', 'create'),
+  auditLog('create', 'project_task'),
+  projectController.convertTicketToTask
+);
+
 // ==================== REPORTS ====================
 
 /**

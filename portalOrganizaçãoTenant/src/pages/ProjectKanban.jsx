@@ -13,7 +13,8 @@ import {
   MoreVertical,
   Filter,
   X,
-  AlertTriangle
+  AlertTriangle,
+  Plus
 } from 'lucide-react'
 import { format, isPast, isToday } from 'date-fns'
 import { pt } from 'date-fns/locale'
@@ -22,10 +23,12 @@ import {
   getTasks,
   getPhases,
   moveTask,
+  createTask,
   getProjectById,
   TASK_PRIORITIES
 } from '../services/projectService'
 import { getUsers } from '../services/userService'
+import TaskDetail from '../components/TaskDetail'
 
 /**
  * ProjectKanban - Kanban board for project tasks
@@ -47,6 +50,16 @@ const ProjectKanban = () => {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [showFilters, setShowFilters] = useState(false)
+  const [selectedTaskId, setSelectedTaskId] = useState(null)
+  const [showNewTaskModal, setShowNewTaskModal] = useState(false)
+  const [creatingTask, setCreatingTask] = useState(false)
+  const [newTaskForm, setNewTaskForm] = useState({
+    title: '',
+    phaseId: '',
+    priority: 'medium',
+    assignedTo: '',
+    status: 'todo'
+  })
   
   // Filters state
   const [filters, setFilters] = useState({
@@ -158,15 +171,42 @@ const ProjectKanban = () => {
     )
     setTasks(updatedTasks)
 
-    // Update on backend
+    // Update on backend (persisting status + orderIndex)
     try {
-      await moveTask(projectId, taskId, { status: newStatus })
+      await moveTask(projectId, taskId, { status: newStatus, orderIndex: destination.index })
       toast.success(`Tarefa movida para ${statusConfig[newStatus].label}`)
     } catch (error) {
       console.error('Erro ao mover tarefa:', error)
       toast.error('Erro ao atualizar status da tarefa')
       // Revert on error
       loadData()
+    }
+  }
+
+  const handleCreateQuickTask = async (e) => {
+    e.preventDefault()
+    const targetPhaseId = newTaskForm.phaseId || phases[0]?.id
+    if (!newTaskForm.title.trim() || !targetPhaseId) {
+      toast.error('Informe o título e certifique-se de existir pelo menos uma fase no projeto')
+      return
+    }
+    try {
+      setCreatingTask(true)
+      await createTask(projectId, {
+        title: newTaskForm.title.trim(),
+        phaseId: targetPhaseId,
+        priority: newTaskForm.priority,
+        assignedTo: newTaskForm.assignedTo || null,
+        status: newTaskForm.status
+      })
+      toast.success('Tarefa criada no Kanban!')
+      setShowNewTaskModal(false)
+      setNewTaskForm({ title: '', phaseId: phases[0]?.id || '', priority: 'medium', assignedTo: '', status: 'todo' })
+      loadData()
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Erro ao criar tarefa')
+    } finally {
+      setCreatingTask(false)
     }
   }
 
@@ -260,6 +300,18 @@ const ProjectKanban = () => {
         </div>
         
         <div className="flex items-center gap-3">
+          {phases.length > 0 && (
+            <button
+              onClick={() => {
+                setNewTaskForm(prev => ({ ...prev, phaseId: prev.phaseId || phases[0]?.id || '' }))
+                setShowNewTaskModal(true)
+              }}
+              className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              Nova Tarefa
+            </button>
+          )}
           <button
             onClick={() => setShowFilters(!showFilters)}
             className={`flex items-center gap-2 px-4 py-2 border rounded-lg transition-colors ${
@@ -410,20 +462,31 @@ const ProjectKanban = () => {
                                   {/* Header */}
                                   <div className="flex items-start justify-between gap-2">
                                     <div className="flex-1">
-                                      <Link
-                                        to={`/projects/${projectId}`}
-                                        className="font-medium text-sm hover:text-primary-600 dark:hover:text-primary-400 line-clamp-2"
-                                        onClick={(e) => e.stopPropagation()}
+                                      <button
+                                        type="button"
+                                        className="text-left font-medium text-sm hover:text-primary-600 dark:hover:text-primary-400 line-clamp-2"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          setSelectedTaskId(task.id)
+                                        }}
                                       >
                                         {task.title}
-                                      </Link>
+                                      </button>
                                       {task.phaseId && (
                                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                                           {getPhaseName(task.phaseId)}
                                         </p>
                                       )}
                                     </div>
-                                    <button className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        setSelectedTaskId(task.id)
+                                      }}
+                                      title="Ver detalhes da tarefa"
+                                      className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                                    >
                                       <MoreVertical className="w-4 h-4" />
                                     </button>
                                   </div>
@@ -500,6 +563,122 @@ const ProjectKanban = () => {
           })}
         </div>
       </DragDropContext>
+
+      {/* Modal de Detalhe da Tarefa (comentários e anexos direto do Kanban) */}
+      <TaskDetail
+        isOpen={Boolean(selectedTaskId)}
+        onClose={() => setSelectedTaskId(null)}
+        projectId={projectId}
+        taskId={selectedTaskId}
+        onTaskUpdate={loadData}
+      />
+
+      {/* Modal de Criação Rápida de Tarefa */}
+      {showNewTaskModal && (
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setShowNewTaskModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-gray-800 rounded-xl p-6 max-w-md w-full shadow-xl border border-gray-200 dark:border-gray-700"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Nova Tarefa</h3>
+              <button
+                type="button"
+                onClick={() => setShowNewTaskModal(false)}
+                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateQuickTask} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Título *</label>
+                <input
+                  type="text"
+                  required
+                  value={newTaskForm.title}
+                  onChange={(e) => setNewTaskForm(prev => ({ ...prev, title: e.target.value }))}
+                  placeholder="Ex: Configurar servidor de homologação"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Fase *</label>
+                  <select
+                    value={newTaskForm.phaseId}
+                    onChange={(e) => setNewTaskForm(prev => ({ ...prev, phaseId: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
+                  >
+                    {phases.map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Prioridade</label>
+                  <select
+                    value={newTaskForm.priority}
+                    onChange={(e) => setNewTaskForm(prev => ({ ...prev, priority: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
+                  >
+                    {TASK_PRIORITIES.map(p => (
+                      <option key={p.value} value={p.value}>{p.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Coluna</label>
+                  <select
+                    value={newTaskForm.status}
+                    onChange={(e) => setNewTaskForm(prev => ({ ...prev, status: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
+                  >
+                    <option value="todo">A Fazer</option>
+                    <option value="in_progress">Em Progresso</option>
+                    <option value="in_review">Em Revisão</option>
+                    <option value="done">Concluída</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Responsável</label>
+                  <select
+                    value={newTaskForm.assignedTo}
+                    onChange={(e) => setNewTaskForm(prev => ({ ...prev, assignedTo: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
+                  >
+                    <option value="">Não atribuído</option>
+                    {users.map(u => (
+                      <option key={u.id} value={u.id}>{u.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewTaskModal(false)}
+                  className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingTask}
+                  className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                >
+                  {creatingTask ? 'A criar...' : 'Criar Tarefa'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

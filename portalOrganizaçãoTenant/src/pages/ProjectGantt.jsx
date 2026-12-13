@@ -16,7 +16,63 @@ import {
 import { format, addDays, subDays, isValid, parseISO } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
-import { getGanttData, getProjectById, exportGantt } from '../services/projectService'
+import { getGanttData, getProjectById, exportGantt, updateTask } from '../services/projectService'
+
+// Pure styling helpers outside component so useMemo stays memoized
+const getPhaseColor = (status, selected = false) => {
+  const colors = {
+    pending: selected ? '#9ca3af' : '#d1d5db',
+    in_progress: selected ? '#3b82f6' : '#60a5fa',
+    completed: selected ? '#10b981' : '#34d399'
+  }
+  return colors[status] || colors.pending
+}
+
+const getTaskStyles = (status, isOverdue, isDone, priority) => {
+  if (isOverdue) {
+    return {
+      backgroundColor: '#fecaca',
+      backgroundSelectedColor: '#fca5a5',
+      progressColor: '#ef4444',
+      progressSelectedColor: '#dc2626'
+    }
+  }
+  if (isDone) {
+    return {
+      backgroundColor: '#bbf7d0',
+      backgroundSelectedColor: '#86efac',
+      progressColor: '#22c55e',
+      progressSelectedColor: '#16a34a'
+    }
+  }
+  const priorityColors = {
+    critical: {
+      backgroundColor: '#fed7aa',
+      backgroundSelectedColor: '#fdba74',
+      progressColor: '#f97316',
+      progressSelectedColor: '#ea580c'
+    },
+    high: {
+      backgroundColor: '#fef08a',
+      backgroundSelectedColor: '#fde047',
+      progressColor: '#eab308',
+      progressSelectedColor: '#ca8a04'
+    },
+    medium: {
+      backgroundColor: '#bfdbfe',
+      backgroundSelectedColor: '#93c5fd',
+      progressColor: '#3b82f6',
+      progressSelectedColor: '#2563eb'
+    },
+    low: {
+      backgroundColor: '#e5e7eb',
+      backgroundSelectedColor: '#d1d5db',
+      progressColor: '#6b7280',
+      progressSelectedColor: '#4b5563'
+    }
+  }
+  return priorityColors[priority] || priorityColors.medium
+}
 
 /**
  * ProjectGantt - Gantt chart visualization for project timeline
@@ -74,69 +130,6 @@ const ProjectGantt = () => {
     } finally {
       setLoading(false)
     }
-  }
-
-  // Get phase color based on status - moved before useMemo
-  const getPhaseColor = (status, selected = false) => {
-    const colors = {
-      pending: selected ? '#9ca3af' : '#d1d5db',
-      in_progress: selected ? '#3b82f6' : '#60a5fa',
-      completed: selected ? '#10b981' : '#34d399'
-    }
-    return colors[status] || colors.pending
-  }
-
-  // Get task styles based on status and overdue - Requirement 7.4
-  const getTaskStyles = (status, isOverdue, isDone, priority) => {
-    // Overdue tasks are red - Requirement 7.4
-    if (isOverdue) {
-      return {
-        backgroundColor: '#fecaca',
-        backgroundSelectedColor: '#fca5a5',
-        progressColor: '#ef4444',
-        progressSelectedColor: '#dc2626'
-      }
-    }
-
-    // Done tasks are green
-    if (isDone) {
-      return {
-        backgroundColor: '#bbf7d0',
-        backgroundSelectedColor: '#86efac',
-        progressColor: '#22c55e',
-        progressSelectedColor: '#16a34a'
-      }
-    }
-
-    // Priority-based colors for in-progress tasks
-    const priorityColors = {
-      critical: {
-        backgroundColor: '#fed7aa',
-        backgroundSelectedColor: '#fdba74',
-        progressColor: '#f97316',
-        progressSelectedColor: '#ea580c'
-      },
-      high: {
-        backgroundColor: '#fef08a',
-        backgroundSelectedColor: '#fde047',
-        progressColor: '#eab308',
-        progressSelectedColor: '#ca8a04'
-      },
-      medium: {
-        backgroundColor: '#bfdbfe',
-        backgroundSelectedColor: '#93c5fd',
-        progressColor: '#3b82f6',
-        progressSelectedColor: '#2563eb'
-      },
-      low: {
-        backgroundColor: '#e5e7eb',
-        backgroundSelectedColor: '#d1d5db',
-        progressColor: '#6b7280',
-        progressSelectedColor: '#4b5563'
-      }
-    }
-
-    return priorityColors[priority] || priorityColors.medium
   }
 
   // Handle export - Requirement 7.8
@@ -304,7 +297,55 @@ const ProjectGantt = () => {
     tasks.sort((a, b) => a.displayOrder - b.displayOrder)
 
     return tasks
-  }, [ganttData, getPhaseColor, getTaskStyles])
+  }, [ganttData])
+
+  // Interactive date rescheduling via Gantt bar drag
+  const handleDateChange = async (task) => {
+    if (task.type !== 'task') return
+    const newStart = format(task.start, 'yyyy-MM-dd')
+    const newEnd = format(task.end, 'yyyy-MM-dd')
+    try {
+      await updateTask(projectId, task.id, { startDate: newStart, dueDate: newEnd })
+      setGanttData(prev => {
+        if (!prev) return prev
+        return {
+          ...prev,
+          tasks: prev.tasks.map(t =>
+            t.id === task.id ? { ...t, startDate: newStart, endDate: newEnd } : t
+          )
+        }
+      })
+      toast.success(`Datas da tarefa atualizadas (${newStart} → ${newEnd})`)
+    } catch (error) {
+      console.error('Erro ao atualizar datas no Gantt:', error)
+      toast.error(error.response?.data?.error || 'Erro ao reagendar tarefa')
+      loadData()
+    }
+  }
+
+  // Interactive progress change via Gantt progress handle
+  const handleProgressChange = async (task) => {
+    if (task.type !== 'task') return
+    const nextProgress = Math.round(Math.min(Math.max(Number(task.progress) || 0, 0), 100))
+    const nextStatus = nextProgress >= 100 ? 'done' : nextProgress > 0 ? 'in_progress' : 'todo'
+    try {
+      await updateTask(projectId, task.id, { progress: nextProgress, status: nextStatus })
+      setGanttData(prev => {
+        if (!prev) return prev
+        return {
+          ...prev,
+          tasks: prev.tasks.map(t =>
+            t.id === task.id ? { ...t, progress: nextProgress, status: nextStatus } : t
+          )
+        }
+      })
+      toast.success(`Progresso atualizado para ${nextProgress}%`)
+    } catch (error) {
+      console.error('Erro ao atualizar progresso no Gantt:', error)
+      toast.error('Erro ao atualizar progresso da tarefa')
+      loadData()
+    }
+  }
 
   // Handle task click - Requirement 7.6
   const handleTaskClick = (task) => {
@@ -576,6 +617,21 @@ const ProjectGantt = () => {
       </div>
 
       {/* Gantt Chart */}
+      <style>{`
+        .dark .gantt-container svg text { fill: #e5e7eb !important; }
+        .dark .gantt-container [class*="gridRow"] { fill: #1f2937 !important; }
+        .dark .gantt-container [class*="gridRow"]:nth-child(even) { fill: #111827 !important; }
+        .dark .gantt-container [class*="calendarHeader"],
+        .dark .gantt-container [class*="ganttTable_Header"],
+        .dark .gantt-container [class*="taskListTable"] {
+          background-color: #1f2937 !important;
+          color: #f3f4f6 !important;
+          border-color: #374151 !important;
+        }
+        .dark .gantt-container [class*="taskListTableRow"]:nth-child(even) {
+          background-color: #111827 !important;
+        }
+      `}</style>
       <div ref={ganttRef} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
         {ganttTasks.length > 0 ? (
           <div className="gantt-container">
@@ -584,6 +640,8 @@ const ProjectGantt = () => {
               viewMode={viewMode}
               onSelect={handleTaskClick}
               onDoubleClick={handleTaskDoubleClick}
+              onDateChange={handleDateChange}
+              onProgressChange={handleProgressChange}
               onExpanderClick={handleExpanderClick}
               listCellWidth="200px"
               columnWidth={viewMode === ViewMode.Day ? 60 : viewMode === ViewMode.Week ? 200 : 300}
