@@ -148,11 +148,11 @@ const Reports = () => {
 
   const loadHoursStats = async () => {
     try {
-      const { data } = await hoursService.getStatistics({
+      const response = await hoursService.getStatistics({
         startDate: dateRange.startDate,
         endDate: dateRange.endDate
       });
-      setHoursStats(data || {});
+      setHoursStats(response?.data || response || {});
     } catch (error) {
       console.error('Erro ao carregar estatísticas de horas:', error);
       setHoursStats({});
@@ -161,8 +161,9 @@ const Reports = () => {
 
   const loadInventoryStats = async () => {
     try {
-      const { data } = await inventoryService.getStatistics();
-      setInventoryStats(data?.statistics || data || {});
+      const response = await inventoryService.getStatistics();
+      const payload = response?.data || response || {};
+      setInventoryStats(payload?.statistics || payload || {});
     } catch (error) {
       console.error('Erro ao carregar estatísticas de inventário:', error);
       setInventoryStats({});
@@ -171,12 +172,13 @@ const Reports = () => {
 
   const loadDetailedTickets = async () => {
     try {
-      const { data } = await ticketService.getTickets({
+      const response = await ticketService.getTickets({
         startDate: dateRange.startDate,
         endDate: dateRange.endDate,
         limit: 1000
       });
-      setDetailedTickets(data?.tickets || data || []);
+      const payload = response?.data || response || {};
+      setDetailedTickets(payload?.tickets || (Array.isArray(payload) ? payload : []));
     } catch (error) {
       console.error('Erro ao carregar tickets detalhados:', error);
       setDetailedTickets([]);

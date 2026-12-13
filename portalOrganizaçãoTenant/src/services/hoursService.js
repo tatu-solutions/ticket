@@ -3,49 +3,49 @@ import api from './api';
 // ==================== HOURS BANK ====================
 
 export const getHoursBanks = async (params = {}) => {
-  const response = await api.get('/hours-bank', { params });
+  const response = await api.get('/hours-banks', { params });
   return response.data;
 };
 
 export const getHoursBankById = async (id) => {
-  const response = await api.get(`/hours-bank/${id}`);
+  const response = await api.get(`/hours-banks/${id}`);
   return response.data;
 };
 
 export const createHoursBank = async (data) => {
-  const response = await api.post('/hours-bank', data);
+  const response = await api.post('/hours-banks', data);
   return response.data;
 };
 
 export const updateHoursBank = async (id, data) => {
-  const response = await api.put(`/hours-bank/${id}`, data);
+  const response = await api.put(`/hours-banks/${id}`, data);
   return response.data;
 };
 
 export const deleteHoursBank = async (id) => {
-  const response = await api.delete(`/hours-bank/${id}`);
+  const response = await api.delete(`/hours-banks/${id}`);
   return response.data;
 };
 
 // ==================== HOURS TRANSACTIONS ====================
 
 export const getHoursTransactions = async (params = {}) => {
-  const response = await api.get('/hours-bank/transactions', { params });
+  const response = await api.get('/hours-banks/transactions', { params });
   return response.data;
 };
 
 export const createHoursTransaction = async (data) => {
-  const response = await api.post('/hours-bank/transactions', data);
+  const response = await api.post('/hours-banks/transactions', data);
   return response.data;
 };
 
 export const updateHoursTransaction = async (id, data) => {
-  const response = await api.put(`/hours-bank/transactions/${id}`, data);
+  const response = await api.put(`/hours-banks/transactions/${id}`, data);
   return response.data;
 };
 
 export const deleteHoursTransaction = async (id) => {
-  const response = await api.delete(`/hours-bank/transactions/${id}`);
+  const response = await api.delete(`/hours-banks/transactions/${id}`);
   return response.data;
 };
 
@@ -57,29 +57,29 @@ export const getStatistics = async (params = {}) => {
 };
 
 export const getClientStatistics = async (clientId, params = {}) => {
-  const response = await api.get(`/hours-bank/clients/${clientId}/statistics`, { params });
+  const response = await api.get(`/hours-banks/clients/${clientId}/statistics`, { params });
   return response.data;
 };
 
 export const getTransactionsByType = async (params = {}) => {
-  const response = await api.get('/hours-bank/transactions/by-type', { params });
+  const response = await api.get('/hours-banks/transactions/by-type', { params });
   return response.data;
 };
 
 export const getHoursUtilization = async (params = {}) => {
-  const response = await api.get('/hours-bank/utilization', { params });
+  const response = await api.get('/hours-banks/utilization', { params });
   return response.data;
 };
 
 // ==================== REPORTS ====================
 
 export const generateHoursReport = async (params = {}) => {
-  const response = await api.get('/hours-bank/reports', { params });
+  const response = await api.get('/hours-banks/reports', { params });
   return response.data;
 };
 
 export const exportHoursReport = async (params = {}) => {
-  const response = await api.get('/hours-bank/reports/export', { 
+  const response = await api.get('/hours-banks/reports/export', { 
     params,
     responseType: 'blob'
   });

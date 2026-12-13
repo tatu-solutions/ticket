@@ -294,8 +294,8 @@ const ServiceCatalog = () => {
     e.preventDefault()
 
     try {
-      // 🆕 Usar novo endpoint que cria ticket diretamente
-      const response = await api.post(`/catalog/items/${selectedItem.id}/ticket`, {
+      const response = await api.post('/catalog/requests', {
+        catalogItemId: selectedItem.id,
         formData
       })
 

@@ -141,8 +141,10 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
     { path: '/desktop-agent', icon: Monitor, label: 'Desktop Agent', permission: 'desktop_agent.view' },
   ]
 
-  // Menu inferior (removido Configurações)
-  const bottomMenuItems = []
+  // Menu inferior (Configurações da Organização: Email, CSAT, Triagem, DNS, etc.)
+  const bottomMenuItems = [
+    { path: '/settings', icon: SettingsIcon, label: 'Configurações', permission: 'settings.view' },
+  ]
 
   // Filtrar menus por permissão
   const filteredMainMenuItems = useMemo(() => filterByPermission(mainMenuItems), [filterByPermission])

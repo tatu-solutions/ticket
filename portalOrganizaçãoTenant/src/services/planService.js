@@ -9,7 +9,7 @@ class PlanService {
    */
   async getOrganizationPlan() {
     try {
-      const response = await api.get('/api/plan-features/organization/current');
+      const response = await api.get('/plan-features/organization/current');
       return response.data;
     } catch (error) {
       console.error('Erro ao buscar plano da organização:', error);
@@ -22,7 +22,7 @@ class PlanService {
    */
   async checkFeatureAccess(featureName) {
     try {
-      const response = await api.get(`/api/plan-features/features/check/${featureName}`);
+      const response = await api.get(`/plan-features/features/check/${featureName}`);
       return response.data.hasAccess;
     } catch (error) {
       console.error(`Erro ao verificar feature ${featureName}:`, error);
@@ -35,7 +35,7 @@ class PlanService {
    */
   async checkMultipleFeatures(featureNames) {
     try {
-      const response = await api.post('/api/plan-features/features/check-multiple', {
+      const response = await api.post('/plan-features/features/check-multiple', {
         features: featureNames
       });
       return response.data.features;
@@ -50,7 +50,7 @@ class PlanService {
    */
   async getOrganizationFeatures() {
     try {
-      const response = await api.get('/api/plan-features/features');
+      const response = await api.get('/plan-features/features');
       return response.data.features || {};
     } catch (error) {
       console.error('Erro ao buscar features:', error);
@@ -63,7 +63,7 @@ class PlanService {
    */
   async getUsageInfo() {
     try {
-      const response = await api.get('/api/plan-features/usage');
+      const response = await api.get('/plan-features/usage');
       return response.data;
     } catch (error) {
       console.error('Erro ao buscar informações de uso:', error);
@@ -76,7 +76,7 @@ class PlanService {
    */
   async getAvailablePlans() {
     try {
-      const response = await api.get('/api/plan-features/available');
+      const response = await api.get('/plan-features/available');
       return response.data.plans || [];
     } catch (error) {
       console.error('Erro ao buscar planos disponíveis:', error);

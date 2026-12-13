@@ -74,6 +74,27 @@ export const clientUserService = {
     } catch (error) {
       throw error.response?.data || error;
     }
+  },
+
+  // Aliases de compatibilidade usados em Users.jsx
+  create(userData) {
+    return this.createUser(userData);
+  },
+
+  update(id, userData) {
+    return this.updateUser(id, userData);
+  },
+
+  remove(id) {
+    return this.deactivateUser(id);
+  },
+
+  activate(id) {
+    return this.activateUser(id);
+  },
+
+  resetPassword(id, newPassword) {
+    return this.changePassword(id, { password: newPassword });
   }
 };
 

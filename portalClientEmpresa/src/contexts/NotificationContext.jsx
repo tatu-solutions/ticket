@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useCallback, useEffect } from 'rea
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../store/authStore';
+import { useSocket } from './SocketContext';
 
 const NotificationContext = createContext(null);
 
@@ -18,6 +19,7 @@ export const NotificationProvider = ({ children }) => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const { token, user } = useAuthStore();
+  const { socket } = useSocket();
 
   // Carregar notificações (com useCallback para evitar loops)
   const loadNotifications = useCallback(async (options = {}) => {
@@ -101,6 +103,33 @@ export const NotificationProvider = ({ children }) => {
       toast.error('Erro ao remover notificação');
     }
   }, [notifications]);
+
+  // Subscrever notificações em tempo real via Socket.IO
+  useEffect(() => {
+    if (!socket || !token || !user) return;
+
+    const handleRealtimeNotification = (notification) => {
+      if (!notification) return;
+      setNotifications((prev) => {
+        if (notification.id && prev.some((n) => n.id === notification.id)) {
+          return prev;
+        }
+        return [notification, ...prev].slice(0, 50);
+      });
+      setUnreadCount((prev) => prev + 1);
+      if (notification.title || notification.message) {
+        toast(notification.title || notification.message, { icon: '🔔' });
+      }
+    };
+
+    socket.on('notification', handleRealtimeNotification);
+    socket.on('new_notification', handleRealtimeNotification);
+
+    return () => {
+      socket.off('notification', handleRealtimeNotification);
+      socket.off('new_notification', handleRealtimeNotification);
+    };
+  }, [socket, token, user]);
 
   // Carregar ao montar E limpar quando usuário sair
   useEffect(() => {

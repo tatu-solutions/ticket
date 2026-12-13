@@ -1,94 +1,219 @@
-import * as LucideIcons from 'lucide-react';
+import {
+  AlertCircle,
+  AppWindow,
+  Award,
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  Bug,
+  Building,
+  Building2,
+  Calendar,
+  CheckCircle,
+  ClipboardList,
+  Clock,
+  Cloud,
+  Code,
+  Cog,
+  Cpu,
+  CreditCard,
+  Database,
+  Download,
+  File,
+  FileText,
+  Folder,
+  FolderOpen,
+  Globe,
+  HardDrive,
+  Headphones,
+  HelpCircle,
+  Home,
+  Inbox,
+  Info,
+  Key,
+  Laptop,
+  Layers,
+  LifeBuoy,
+  Link2,
+  Lock,
+  Mail,
+  MessageSquare,
+  Monitor,
+  Network,
+  Package,
+  Phone,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Server,
+  Settings,
+  Shield,
+  ShoppingCart,
+  Smartphone,
+  Star,
+  Tag,
+  Terminal,
+  Ticket,
+  Truck,
+  Upload,
+  User,
+  UserCheck,
+  UserPlus,
+  Users,
+  Video,
+  Wifi,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 
-/**
- * Componente para renderizar ícones dinamicamente
- * Suporta:
- * - Emojis (ex: 📁, 💻)
- * - Nomes de ícones Lucide (ex: "Lock", "HardDrive", "Mail")
- */
-const DynamicIcon = ({ icon, className = "w-6 h-6", style, fallback = "FolderOpen" }) => {
-  // Se não houver ícone, usa o fallback
+const ICON_REGISTRY = {
+  AlertCircle,
+  AppWindow,
+  Award,
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  Bug,
+  Building,
+  Building2,
+  Calendar,
+  CheckCircle,
+  ClipboardList,
+  Clock,
+  Cloud,
+  Code,
+  Cog,
+  Cpu,
+  CreditCard,
+  Database,
+  Download,
+  File,
+  FileText,
+  Folder,
+  FolderOpen,
+  Globe,
+  HardDrive,
+  Headphones,
+  HelpCircle,
+  Home,
+  Inbox,
+  Info,
+  Key,
+  Laptop,
+  Layers,
+  LifeBuoy,
+  Link2,
+  Lock,
+  Mail,
+  MessageSquare,
+  Monitor,
+  Network,
+  Package,
+  Phone,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Server,
+  Settings,
+  Shield,
+  ShoppingCart,
+  Smartphone,
+  Star,
+  Tag,
+  Terminal,
+  Ticket,
+  Truck,
+  Upload,
+  User,
+  UserCheck,
+  UserPlus,
+  Users,
+  Video,
+  Wifi,
+  Wrench,
+  Zap,
+};
+
+const ICON_MAPPINGS = {
+  backup: 'HardDrive',
+  email: 'Mail',
+  comunicacao: 'Mail',
+  'comunicação': 'Mail',
+  hardware: 'Monitor',
+  equipamentos: 'Monitor',
+  infraestrutura: 'Server',
+  servidores: 'Server',
+  outros: 'Package',
+  acesso: 'Lock',
+  autenticacao: 'Shield',
+  'autenticação': 'Shield',
+  recuperacao: 'RotateCcw',
+  'recuperação': 'RotateCcw',
+  rede: 'Wifi',
+  conectividade: 'Wifi',
+  seguranca: 'Shield',
+  'segurança': 'Shield',
+  software: 'Package',
+  aplicacoes: 'AppWindow',
+  'aplicações': 'AppWindow',
+  telefonia: 'Phone',
+  voip: 'Phone',
+  tecnologias: 'Monitor',
+  informacao: 'Monitor',
+  'informação': 'Monitor',
+  facilities: 'Building',
+  recursos: 'Users',
+  humanos: 'Users',
+  communication: 'MessageSquare',
+  equipment: 'Monitor',
+  infrastructure: 'Server',
+  servers: 'Server',
+  other: 'Package',
+  access: 'Key',
+  authentication: 'Shield',
+  network: 'Wifi',
+  security: 'Shield',
+  applications: 'AppWindow',
+  telephony: 'Phone',
+  technology: 'Monitor',
+  information: 'Monitor',
+  human: 'Users',
+  resources: 'Users',
+};
+
+const DynamicIcon = ({ icon, className = 'w-6 h-6', style, fallback = 'FolderOpen' }) => {
   if (!icon) {
-    const FallbackIcon = LucideIcons[fallback] || LucideIcons.FolderOpen;
+    const FallbackIcon = ICON_REGISTRY[fallback] || FolderOpen;
     return <FallbackIcon className={className} style={style} />;
   }
 
-  // Mapeamentos comuns para ícones
-  const iconMappings = {
-    // Português
-    'backup': 'HardDrive',
-    'email': 'Mail',
-    'comunicacao': 'Mail',
-    'comunicação': 'Mail',
-    'hardware': 'Monitor',
-    'equipamentos': 'Monitor',
-    'infraestrutura': 'Server',
-    'servidores': 'Server',
-    'outros': 'Package',
-    'acesso': 'Lock',
-    'autenticacao': 'Shield',
-    'autenticação': 'Shield',
-    'recuperacao': 'RotateCcw',
-    'recuperação': 'RotateCcw',
-    'rede': 'Wifi',
-    'conectividade': 'Wifi',
-    'seguranca': 'Shield',
-    'segurança': 'Shield',
-    'software': 'Package',
-    'aplicacoes': 'AppWindow',
-    'aplicações': 'AppWindow',
-    'telefonia': 'Phone',
-    'voip': 'Phone',
-    'tecnologias': 'Monitor',
-    'informacao': 'Monitor',
-    'informação': 'Monitor',
-    'facilities': 'Building',
-    'recursos': 'Users',
-    'humanos': 'Users',
-    // English
-    'communication': 'MessageSquare',
-    'equipment': 'Monitor',
-    'infrastructure': 'Server',
-    'servers': 'Server',
-    'other': 'Package',
-    'access': 'Key',
-    'authentication': 'Shield',
-    'network': 'Wifi',
-    'security': 'Shield',
-    'applications': 'AppWindow',
-    'telephony': 'Phone',
-    'technology': 'Monitor',
-    'information': 'Monitor',
-    'human': 'Users',
-    'resources': 'Users'
-  };
-
-  // Primeiro, tenta encontrar o ícone diretamente pelo nome
-  // Normaliza o nome: "hard-drive" -> "HardDrive", "lock" -> "Lock"
-  const normalizedName = icon
+  const normalizedName = String(icon)
     .split(/[-_\s]/)
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
     .join('');
 
-  // Tenta encontrar o ícone em várias formas
-  const IconComponent = LucideIcons[normalizedName] || 
-                       LucideIcons[icon] || 
-                       LucideIcons[iconMappings[icon.toLowerCase()]] ||
-                       LucideIcons[iconMappings[normalizedName.toLowerCase()]];
+  const IconComponent =
+    ICON_REGISTRY[normalizedName] ||
+    ICON_REGISTRY[icon] ||
+    ICON_REGISTRY[ICON_MAPPINGS[String(icon).toLowerCase()]] ||
+    ICON_REGISTRY[ICON_MAPPINGS[normalizedName.toLowerCase()]];
 
   if (IconComponent) {
     return <IconComponent className={className} style={style} />;
   }
 
-  // Se for emoji (unicode) e não encontrou ícone Lucide, renderiza o emoji
-  // Verifica se é realmente um emoji e não texto normal
-  const isEmoji = /^[\p{Emoji_Presentation}\p{Extended_Pictographic}]+$/u.test(icon);
+  const isEmoji = /^[\p{Emoji_Presentation}\p{Extended_Pictographic}]+$/u.test(String(icon));
   if (isEmoji) {
-    return <span className={className} style={style}>{icon}</span>;
+    return (
+      <span className={className} style={style}>
+        {icon}
+      </span>
+    );
   }
 
-  // Fallback para ícone padrão
-  const FallbackIcon = LucideIcons[fallback] || LucideIcons.FolderOpen;
+  const FallbackIcon = ICON_REGISTRY[fallback] || FolderOpen;
   return <FallbackIcon className={className} style={style} />;
 };
 

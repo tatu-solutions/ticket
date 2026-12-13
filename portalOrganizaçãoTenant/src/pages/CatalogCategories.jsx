@@ -63,7 +63,7 @@ const CatalogCategories = () => {
         api.get('/catalog/categories?includeInactive=true'),
         api.get('/directions'),
         api.get('/departments'),
-        api.get('/client/sections')
+        api.get('/sections')
       ]);
 
       setCategories(catRes.data.categories || []);

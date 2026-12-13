@@ -29,6 +29,7 @@ const getIconComponent = (iconName) => {
 const Dashboard = () => {
   const navigate = useNavigate()
   const [requests, setRequests] = useState([])
+  const [allRequests, setAllRequests] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -37,8 +38,10 @@ const Dashboard = () => {
 
   const loadRequests = async () => {
     try {
-      const response = await api.get('/catalog/requests', { params: { limit: 5 } })
-      setRequests(response.data.data || [])
+      const response = await api.get('/catalog/requests', { params: { limit: 100 } })
+      const list = response.data?.data || response.data?.requests || []
+      setAllRequests(list)
+      setRequests(list.slice(0, 5))
     } catch (error) {
       console.error('Erro ao carregar solicitações:', error)
     } finally {
@@ -47,10 +50,10 @@ const Dashboard = () => {
   }
 
   const stats = {
-    total: requests.length,
-    pendentes: requests.filter(r => r.status === 'pending_approval').length,
-    aprovadas: requests.filter(r => ['approved', 'in_progress', 'completed'].includes(r.status)).length,
-    rejeitadas: requests.filter(r => r.status === 'rejected').length,
+    total: allRequests.length,
+    pendentes: allRequests.filter(r => r.status === 'pending_approval').length,
+    aprovadas: allRequests.filter(r => ['approved', 'in_progress', 'completed'].includes(r.status)).length,
+    rejeitadas: allRequests.filter(r => r.status === 'rejected').length,
   }
 
   const statCards = [

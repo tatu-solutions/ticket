@@ -163,7 +163,7 @@ const catalogAccessService = {
       }
     }
 
-    const response = await api.get(`/client-users/${clientUserId}/catalog-access`)
+    const response = await api.get(`/catalog-access/client-users/${clientUserId}`)
     cacheUtils.set(cacheKey, response.data)
     return response.data
   },
@@ -176,7 +176,7 @@ const catalogAccessService = {
    * Requirements: 7.4
    */
   async updateUserAccess(clientUserId, rules) {
-    const response = await api.put(`/client-users/${clientUserId}/catalog-access`, rules)
+    const response = await api.put(`/catalog-access/client-users/${clientUserId}`, rules)
     
     // Invalidate related caches
     cacheUtils.remove(cacheUtils.getKey('user', clientUserId))
@@ -226,7 +226,7 @@ const catalogAccessService = {
    */
   async getUserAuditHistory(clientUserId, params = {}) {
     // Audit history is not cached as it should always be fresh
-    const response = await api.get(`/client-users/${clientUserId}/catalog-access/audit`, { params })
+    const response = await api.get(`/catalog-access/client-users/${clientUserId}/audit`, { params })
     return response.data
   },
 
