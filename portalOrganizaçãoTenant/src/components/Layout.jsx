@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import SubscriptionAlert from './SubscriptionAlert'
+import CommandPalette from './CommandPalette'
 
 const Layout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false) // Iniciar fechada no mobile
@@ -35,6 +36,7 @@ const Layout = ({ children }) => {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      <CommandPalette />
       {/* Overlay para mobile */}
       {isMobile && sidebarOpen && (
         <div

@@ -1,0 +1,24 @@
+{
+  "name": "T-Desk — Portal Organização",
+  "short_name": "T-Desk Org",
+  "description": "Gestão de atendimento, SLA, catálogo de serviços e equipa T-Desk.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/tdesk3.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/tdesk3.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

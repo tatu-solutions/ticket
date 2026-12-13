@@ -10,6 +10,7 @@ import FileUpload from '../components/FileUpload'
 import RichTextEditor from '../components/RichTextEditor'
 import TimeTrackerReadOnly from '../components/TimeTrackerReadOnly'
 import AttachmentViewer from '../components/AttachmentViewer'
+import TicketResolutionPanel from '../components/TicketResolutionPanel'
 
 const TicketDetail = () => {
   const { id } = useParams()
@@ -302,6 +303,9 @@ const TicketDetail = () => {
               </div>
             </div>
           )}
+
+          {/* Self-service Resolução, Reabertura e CSAT */}
+          <TicketResolutionPanel ticket={ticket} onUpdated={loadTicket} />
 
           {/* Comments */}
           <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700">

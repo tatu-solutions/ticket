@@ -191,8 +191,75 @@ export const getOrganizationCsatStats = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/tickets/:ticketId/csat (Autenticado - Portal Cliente)
+ * Permite ao cliente avaliar o atendimento diretamente no portal.
+ */
+export const submitAuthenticatedCsat = async (req, res, next) => {
+  try {
+    const { ticketId } = req.params;
+    const rating = parseInt(req.body?.rating, 10);
+    const comment = String(req.body?.comment || '').trim().slice(0, 1000);
+
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({
+        success: false,
+        error: 'A avaliação deve ser um número inteiro entre 1 e 5.'
+      });
+    }
+
+    const ticket = await Ticket.findOne({
+      where: {
+        id: ticketId,
+        organizationId: req.user.organizationId
+      }
+    });
+
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: 'Ticket não encontrado'
+      });
+    }
+
+    const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    if (isClientActor && (!req.user.clientId || ticket.clientId !== req.user.clientId)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Sem permissão para avaliar este ticket'
+      });
+    }
+
+    const csatData = {
+      ...(ticket.metadata?.csat || {}),
+      rating,
+      comment,
+      ratedAt: new Date().toISOString(),
+      ratedByUserId: req.user.id,
+      source: 'portal'
+    };
+
+    await ticket.update({
+      metadata: {
+        ...(ticket.metadata || {}),
+        csat: csatData
+      }
+    }, { silent: true });
+
+    res.json({
+      success: true,
+      message: 'Avaliação registada com sucesso! Obrigado pelo seu feedback.',
+      csat: csatData
+    });
+  } catch (error) {
+    logger.error('Erro ao registar avaliação CSAT autenticada:', error);
+    next(error);
+  }
+};
+
 export default {
   handlePublicCsatRating,
   handlePublicCsatComment,
   getOrganizationCsatStats,
+  submitAuthenticatedCsat,
 };

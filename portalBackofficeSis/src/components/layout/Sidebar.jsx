@@ -23,7 +23,7 @@ import {
 import { clsx } from 'clsx';
 import useAuthStore from '../../store/authStore';
 
-const Sidebar = () => {
+const Sidebar = ({ onNavigate }) => {
   const { user, logout } = useAuthStore();
   const location = useLocation();
   const [settingsOpen, setSettingsOpen] = useState(location.pathname.startsWith('/settings'));
@@ -64,6 +64,7 @@ const Sidebar = () => {
           <NavLink
             key={item.name}
             to={item.href}
+            onClick={onNavigate}
             className={({ isActive }) =>
               clsx(
                 'flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors',

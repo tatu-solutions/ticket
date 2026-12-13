@@ -1,12 +1,24 @@
-import { Bell, Search } from 'lucide-react';
+import { Bell, Search, Menu } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import ThemeToggle from './ThemeToggle';
 
-const Header = () => {
+const Header = ({ onToggleSidebar }) => {
   const { user } = useAuthStore();
 
   return (
-    <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 h-16 flex items-center justify-between px-6">
+    <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 h-16 flex items-center justify-between px-4 sm:px-6 gap-3">
+      {/* Mobile menu button */}
+      {onToggleSidebar && (
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          className="lg:hidden p-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+          aria-label="Abrir menu"
+        >
+          <Menu className="w-6 h-6" />
+        </button>
+      )}
+
       {/* Search */}
       <div className="flex-1 max-w-2xl">
         <div className="relative">

@@ -276,6 +276,7 @@ router.put('/settings/email/triage-rules', authenticate, validateContext, inject
 import * as csatController from '../modules/settings/csatController.js';
 router.get('/public/csat/:ticketId', csatController.handlePublicCsatRating);
 router.post('/public/csat/:ticketId', csatController.handlePublicCsatComment);
+router.post('/tickets/:ticketId/csat', authenticate, validateContext, injectContext, csatController.submitAuthenticatedCsat);
 router.get('/settings/email/csat-stats', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), csatController.getOrganizationCsatStats);
 
 // ==================== SAAS (Onboarding & Plan Management) ====================
