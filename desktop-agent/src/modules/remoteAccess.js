@@ -102,28 +102,19 @@ class RemoteAccess {
       }
     });
 
-    // Comandos remotos
+    // Comandos remotos: execução arbitrária de shell desativada por segurança (previne RCE)
     this.socket.on('remote:execute-command', async (data) => {
       if (!this.sessionId || data.sessionId !== this.sessionId) {
         return;
       }
 
-      try {
-        const result = await this.executeCommand(data.command);
-        this.socket.emit('remote:command-result', {
-          sessionId: this.sessionId,
-          commandId: data.commandId,
-          success: true,
-          output: result
-        });
-      } catch (error) {
-        this.socket.emit('remote:command-result', {
-          sessionId: this.sessionId,
-          commandId: data.commandId,
-          success: false,
-          error: error.message
-        });
-      }
+      console.warn('🛡️ Execução remota de shell bloqueada por política de segurança');
+      this.socket.emit('remote:command-result', {
+        sessionId: this.sessionId,
+        commandId: data.commandId,
+        success: false,
+        error: 'Execução remota de comandos shell desativada por política de segurança.'
+      });
     });
 
     // Screenshot

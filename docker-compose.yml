@@ -72,8 +72,13 @@ services:
       MONGODB_URI: mongodb://mongodb:27017/tdesk_logs
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: your-super-secret-jwt-key-change-in-production
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no ambiente antes de iniciar o Docker Compose}
       JWT_EXPIRES_IN: 24h
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4003/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy

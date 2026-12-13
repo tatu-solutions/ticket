@@ -52,6 +52,22 @@ if [ -f "package.json" ]; then
     echo "⚠️ PM2 não encontrado no PATH global. Tentando npx pm2..."
     npx pm2 reload ecosystem.config.cjs --update-env || npx pm2 start ecosystem.config.cjs
   fi
+
+  # Healthcheck pós-deploy do backend (aguarda até 15s)
+  echo "🩺 Verificando saúde da API em http://127.0.0.1:4003/api/health..."
+  HEALTH_OK=0
+  for i in 1 2 3 4 5; do
+    if curl -fsS --max-time 3 "http://127.0.0.1:4003/api/health" >/dev/null 2>&1; then
+      HEALTH_OK=1
+      echo "✅ Backend saudável na tentativa $i/5!"
+      break
+    fi
+    sleep 3
+  done
+  if [ "$HEALTH_OK" -ne 1 ]; then
+    echo "❌ Falha no healthcheck do backend após reload PM2!"
+    exit 1
+  fi
 fi
 
 # 3. FRONTENDS (Compilação dos 4 Portais com VITE_API_URL de produção/QAS)

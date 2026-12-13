@@ -1164,7 +1164,11 @@ ipcMain.handle('select-directory', async () => {
 
 ipcMain.handle('open-external', async (event, url) => {
   try {
-    await shell.openExternal(url);
+    const parsed = new URL(String(url || ''));
+    if (!['https:', 'http:'].includes(parsed.protocol)) {
+      return { success: false, error: `Protocolo bloqueado por segurança: ${parsed.protocol}` };
+    }
+    await shell.openExternal(parsed.toString());
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
