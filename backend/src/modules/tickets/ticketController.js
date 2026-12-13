@@ -901,6 +901,11 @@ export const updateTicket = async (req, res, next) => {
       if (updates.status === 'resolvido') {
         notificationService.notifyTicketResolved(ticket, req.user.id, req.user.name)
           .catch(err => logger.error('Erro ao notificar resolução:', err));
+
+        // ⭐ Enviar inquérito CSAT de 1 clique por email (async - não bloqueia)
+        import('../../services/csatService.js')
+          .then(({ sendCsatSurveyEmail }) => sendCsatSurveyEmail(ticket))
+          .catch(err => logger.error('Erro ao enviar inquérito CSAT:', err));
       } else if (updates.status === 'fechado') {
         notificationService.notifyTicketClosed(ticket, req.user.id, req.user.name)
           .catch(err => logger.error('Erro ao notificar fechamento:', err));

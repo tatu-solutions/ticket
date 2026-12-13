@@ -15,6 +15,7 @@ import emailRouterService from './emailRouterService.js';
 import { sendTenantEmail } from './tenantEmailService.js';
 import { recordEmailLog } from './emailLogService.js';
 import { resolveTenantEmailTemplate, renderEmailTemplate } from './emailTemplateService.js';
+import { evaluateTriageRules } from './emailTriageService.js';
 import {
   extractSingleEmail,
   extractEmailList,
@@ -721,6 +722,27 @@ class EmailProcessor {
         ticketData.assigneeId = routingInfo.managerId;
         logger.info(`👤 Ticket atribuído ao gestor da unidade: ${routingInfo.managerId}`);
       }
+    }
+
+    // Aplicar regras automáticas de triagem (palavras-chave / domínio do remetente)
+    const triageMatch = evaluateTriageRules(organization?.settings?.emailTriageRules || [], email);
+    if (triageMatch) {
+      const actions = triageMatch.actions || {};
+      if (actions.priority) ticketData.priority = actions.priority;
+      if (Array.isArray(actions.tags) && actions.tags.length > 0) {
+        ticketData.tags = [...new Set([...(ticketData.tags || []), ...actions.tags])];
+      }
+      if (!routingInfo) {
+        if (actions.directionId) ticketData.directionId = actions.directionId;
+        if (actions.departmentId) ticketData.departmentId = actions.departmentId;
+        if (actions.sectionId) ticketData.sectionId = actions.sectionId;
+      }
+      ticketData.metadata = {
+        ...(ticketData.metadata || {}),
+        triageRuleId: triageMatch.matchedRuleId,
+        triageRuleName: triageMatch.matchedRuleName,
+      };
+      logger.info(`🎯 Regra de triagem aplicada: "${triageMatch.matchedRuleName}"`);
     }
 
     const ticket = await Ticket.create(ticketData);

@@ -260,6 +260,14 @@ router.get('/settings/email/templates', authenticate, validateContext, injectCon
 router.put('/settings/email/templates', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_email_templates'), settingsController.updateOrganizationEmailTemplates);
 router.get('/settings/email/units', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailUnits);
 router.patch('/settings/email/units/:type/:unitId', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_unit_email'), settingsController.updateOrganizationUnitEmail);
+router.get('/settings/email/triage-rules', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationTriageRules);
+router.put('/settings/email/triage-rules', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'organization_triage_rules'), settingsController.updateOrganizationTriageRules);
+
+// ==================== CSAT (Avaliação 1-Clique por Email + Estatísticas) ====================
+import * as csatController from '../modules/settings/csatController.js';
+router.get('/public/csat/:ticketId', csatController.handlePublicCsatRating);
+router.post('/public/csat/:ticketId', csatController.handlePublicCsatComment);
+router.get('/settings/email/csat-stats', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), csatController.getOrganizationCsatStats);
 
 // ==================== SAAS (Onboarding & Plan Management) ====================
 router.use('/saas', saasRoutes);

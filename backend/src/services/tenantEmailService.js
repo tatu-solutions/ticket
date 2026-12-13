@@ -40,6 +40,11 @@ export const DEFAULT_EMAIL_CONFIG = {
   autoReopenOnReply: true,
   reopenWindowDays: 7,
   ccAsWatchers: true,
+  // Automação Helpdesk (CSAT & Fecho Automático)
+  csatEnabled: true,
+  autoCloseEnabled: true,
+  inactivityReminderDays: 3,
+  autoCloseDays: 7,
   lastVerifiedAt: null,
   lastError: null,
 };
@@ -167,6 +172,10 @@ export const sanitizeEmailConfigForClient = (storedConfig = {}, options = {}) =>
     autoReopenOnReply: merged.autoReopenOnReply !== false,
     reopenWindowDays: Number(merged.reopenWindowDays) || 7,
     ccAsWatchers: merged.ccAsWatchers !== false,
+    csatEnabled: merged.csatEnabled !== false,
+    autoCloseEnabled: merged.autoCloseEnabled !== false,
+    inactivityReminderDays: Number(merged.inactivityReminderDays) || 3,
+    autoCloseDays: Number(merged.autoCloseDays) || 7,
     lastVerifiedAt: merged.lastVerifiedAt || null,
     lastError: merged.lastError || null,
     isConfigured: hasValidOutboundCredentials(merged),
@@ -273,6 +282,18 @@ export const buildStoredEmailConfig = (currentConfig = {}, updates = {}, { isPro
       updates.ccAsWatchers !== undefined
         ? Boolean(updates.ccAsWatchers)
         : currentConfig.ccAsWatchers !== false,
+    csatEnabled:
+      updates.csatEnabled !== undefined
+        ? Boolean(updates.csatEnabled)
+        : currentConfig.csatEnabled !== false,
+    autoCloseEnabled:
+      updates.autoCloseEnabled !== undefined
+        ? Boolean(updates.autoCloseEnabled)
+        : currentConfig.autoCloseEnabled !== false,
+    inactivityReminderDays:
+      Number(updates.inactivityReminderDays ?? currentConfig.inactivityReminderDays ?? 3) || 3,
+    autoCloseDays:
+      Number(updates.autoCloseDays ?? currentConfig.autoCloseDays ?? 7) || 7,
   };
 };
 

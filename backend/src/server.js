@@ -21,6 +21,7 @@ import { startCleanupJob } from './jobs/cleanupExpiredReports.js';
 import { startSessionCleanupJob } from './jobs/cleanupExpiredSessions.js';
 import { startSubscriptionCheckJob } from './jobs/subscriptionCheckJob.js';
 import { startEmailRetryJob } from './jobs/emailRetryJob.js';
+import { startAutoCloseInactiveTicketsJob } from './jobs/autoCloseInactiveTicketsJob.js';
 import logger from './config/logger.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -126,6 +127,13 @@ const startServer = async () => {
         startEmailRetryJob();
       } catch (error) {
         logger.warn('⚠️ Job de retry de emails desabilitado:', error.message);
+      }
+
+      // Inicializar job de fecho automático de tickets inativos em aguardando_cliente
+      try {
+        startAutoCloseInactiveTicketsJob();
+      } catch (error) {
+        logger.warn('⚠️ Job de fecho automático de tickets desabilitado:', error.message);
       }
     });
   } catch (error) {

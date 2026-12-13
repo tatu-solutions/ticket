@@ -49,10 +49,17 @@ class SLAMonitor {
       const tickets = await Ticket.findAll({
         where: {
           status: {
-            [Op.notIn]: ['fechado', 'resolvido']
+            // Pausar contagem de SLA quando o ticket está fechado, resolvido ou aguardando resposta do cliente
+            [Op.notIn]: ['fechado', 'resolvido', 'aguardando_cliente']
           }
         },
         include: [
+          {
+            model: Organization,
+            as: 'organization',
+            attributes: ['id', 'settings'],
+            required: false
+          },
           {
             model: SLA,
             as: 'sla'
@@ -118,8 +125,9 @@ class SLAMonitor {
       const now = new Date();
       const createdAt = new Date(ticket.createdAt);
 
-      // Calcular tempo decorrido em horas úteis
-      const businessHoursElapsed = this.calculateBusinessHours(createdAt, now);
+      // Calcular tempo decorrido em horas úteis (respeitando horário comercial customizado da organização)
+      const orgBusinessHours = ticket.organization?.settings?.businessHours || null;
+      const businessHoursElapsed = this.calculateBusinessHours(createdAt, now, orgBusinessHours);
 
       // Atualizar tempo decorrido no ticket
       await ticket.update({
@@ -364,14 +372,14 @@ class SLAMonitor {
   }
 
   async findManager(ticket) {
-    // Buscar gerente da organização
-    const manager = await User.findOne({
+    // Buscar gerente da organização (tabela organization_users)
+    const manager = await OrganizationUser.findOne({
       where: {
         organizationId: ticket.organizationId,
         role: 'org-admin',
         isActive: true
       },
-      order: [['createdAt', 'ASC']] // Pegar o mais antigo (provavelmente o principal)
+      order: [['createdAt', 'ASC']]
     });
 
     return manager;
@@ -428,7 +436,7 @@ class SLAMonitor {
     // Adicionar gerentes se necessário
     const rule = this.findEscalationRule(ticket.priority, type);
     if (rule?.notifyManagement) {
-      const managers = await User.findAll({
+      const managers = await OrganizationUser.findAll({
         where: {
           organizationId: ticket.organizationId,
           role: 'org-admin',
@@ -452,25 +460,33 @@ class SLAMonitor {
     }
   }
 
-  calculateBusinessHours(startDate, endDate) {
+  calculateBusinessHours(startDate, endDate, customBusinessHours = null) {
+    const bh = {
+      start: Number(customBusinessHours?.start ?? this.businessHours.start) || 9,
+      end: Number(customBusinessHours?.end ?? this.businessHours.end) || 18,
+      workDays: Array.isArray(customBusinessHours?.workDays) && customBusinessHours.workDays.length > 0
+        ? customBusinessHours.workDays
+        : this.businessHours.workDays,
+      holidays: Array.isArray(customBusinessHours?.holidays)
+        ? customBusinessHours.holidays
+        : this.holidays,
+    };
+
     let totalHours = 0;
     let current = new Date(startDate);
     const end = new Date(endDate);
 
     while (current < end) {
-      // Verificar se é dia útil
       const dayOfWeek = current.getDay();
-      if (this.businessHours.workDays.includes(dayOfWeek)) {
-        // Verificar se não é feriado
-        if (!this.isHoliday(current)) {
-          // Calcular horas do dia
+      if (bh.workDays.includes(dayOfWeek)) {
+        const dateStr = current.toISOString().split('T')[0];
+        if (!bh.holidays.includes(dateStr)) {
           const dayStart = new Date(current);
-          dayStart.setHours(this.businessHours.start, 0, 0, 0);
+          dayStart.setHours(bh.start, 0, 0, 0);
 
           const dayEnd = new Date(current);
-          dayEnd.setHours(this.businessHours.end, 0, 0, 0);
+          dayEnd.setHours(bh.end, 0, 0, 0);
 
-          // Ajustar para início e fim reais
           const actualStart = dayStart > startDate ? dayStart : startDate;
           const actualEnd = dayEnd < end ? dayEnd : end;
 
@@ -481,7 +497,6 @@ class SLAMonitor {
         }
       }
 
-      // Avançar para próximo dia
       current.setDate(current.getDate() + 1);
       current.setHours(0, 0, 0, 0);
     }

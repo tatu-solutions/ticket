@@ -17,11 +17,13 @@ import {
   Loader2,
   FileText,
   Activity,
+  Sparkles,
 } from 'lucide-react';
 import api from '../services/api';
 import EmailUnitsTab from '../components/settings/EmailUnitsTab';
 import EmailTemplatesTab from '../components/settings/EmailTemplatesTab';
 import EmailLogsDnsTab from '../components/settings/EmailLogsDnsTab';
+import EmailAutomationTab from '../components/settings/EmailAutomationTab';
 
 const DEFAULT_FORM = {
   usePlatformDefault: true,
@@ -101,6 +103,10 @@ const Settings = () => {
         autoReopenOnReply: cfg.autoReopenOnReply !== false,
         reopenWindowDays: cfg.reopenWindowDays || 7,
         ccAsWatchers: cfg.ccAsWatchers !== false,
+        csatEnabled: cfg.csatEnabled !== false,
+        autoCloseEnabled: cfg.autoCloseEnabled !== false,
+        inactivityReminderDays: cfg.inactivityReminderDays || 3,
+        autoCloseDays: cfg.autoCloseDays || 7,
       });
       setMeta({
         hasSmtpPassword: Boolean(cfg.hasSmtpPassword),
@@ -255,6 +261,7 @@ const Settings = () => {
             { id: 'server', label: 'Servidor & Receção', icon: Server },
             { id: 'units', label: 'Caixas por Unidade', icon: Building2 },
             { id: 'templates', label: 'Templates de Email', icon: FileText },
+            { id: 'automation', label: 'Automação & CSAT', icon: Sparkles },
             { id: 'logs', label: 'Logs & Diagnóstico DNS', icon: Activity },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -281,6 +288,18 @@ const Settings = () => {
       {activeTab === 'units' && <EmailUnitsTab />}
 
       {activeTab === 'templates' && <EmailTemplatesTab />}
+
+      {activeTab === 'automation' && (
+        <EmailAutomationTab
+          emailConfig={formData}
+          onSaveEmailPolicies={async (policyUpdates) => {
+            const merged = { ...formData, ...policyUpdates };
+            await api.put('/settings/email', merged);
+            setFormData(merged);
+            toast.success('Políticas de automação guardadas com sucesso!');
+          }}
+        />
+      )}
 
       {activeTab === 'logs' && (
         <EmailLogsDnsTab

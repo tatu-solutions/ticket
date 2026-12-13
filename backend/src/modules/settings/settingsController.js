@@ -18,6 +18,7 @@ import tenantImapPollerService, {
   resolveImapConfigForOrg,
   testImapConnection,
 } from '../../services/tenantImapPollerService.js';
+import { sanitizeTriageRules } from '../../services/emailTriageService.js';
 
 // Configurações padrão do provider
 const defaultSettings = {
@@ -1163,6 +1164,52 @@ export const updateOrganizationUnitEmail = async (req, res, next) => {
     });
   } catch (error) {
     console.error('Erro ao atualizar email da unidade:', error);
+    next(error);
+  }
+};
+
+// GET /api/settings/email/triage-rules (Portal Organização)
+export const getOrganizationTriageRules = async (req, res, next) => {
+  try {
+    const organizationId = req.context?.organizationId || req.user?.organizationId;
+    const org = await Organization.findByPk(organizationId, { attributes: ['id', 'settings'] });
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+    res.json({
+      success: true,
+      rules: Array.isArray(org.settings?.emailTriageRules) ? org.settings.emailTriageRules : [],
+    });
+  } catch (error) {
+    console.error('Erro ao listar regras de triagem:', error);
+    next(error);
+  }
+};
+
+// PUT /api/settings/email/triage-rules (Portal Organização)
+export const updateOrganizationTriageRules = async (req, res, next) => {
+  try {
+    const organizationId = req.context?.organizationId || req.user?.organizationId;
+    const org = await Organization.findByPk(organizationId);
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organização não encontrada' });
+    }
+
+    const sanitized = sanitizeTriageRules(req.body?.rules || []);
+    await org.update({
+      settings: {
+        ...(org.settings || {}),
+        emailTriageRules: sanitized,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: 'Regras de triagem atualizadas com sucesso',
+      rules: sanitized,
+    });
+  } catch (error) {
+    console.error('Erro ao atualizar regras de triagem:', error);
     next(error);
   }
 };
