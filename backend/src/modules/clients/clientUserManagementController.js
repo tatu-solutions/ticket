@@ -132,19 +132,25 @@ export const getClientUserById = async (req, res, next) => {
     // Buscar estatísticas de tickets
     const ticketStats = {
       total: await Ticket.count({
-        where: { requesterId: id, requesterType: 'client_user' }
+        where: {
+          organizationId,
+          requesterType: 'client',
+          [Op.or]: [{ requesterClientUserId: id }, { requesterId: id }]
+        }
       }),
       open: await Ticket.count({
         where: { 
-          requesterId: id,
-          requesterType: 'client_user',
+          organizationId,
+          requesterType: 'client',
+          [Op.or]: [{ requesterClientUserId: id }, { requesterId: id }],
           status: { [Op.in]: ['novo', 'em_progresso', 'aguardando_cliente'] }
         }
       }),
       resolved: await Ticket.count({
         where: { 
-          requesterId: id,
-          requesterType: 'client_user',
+          organizationId,
+          requesterType: 'client',
+          [Op.or]: [{ requesterClientUserId: id }, { requesterId: id }],
           status: { [Op.in]: ['resolvido', 'fechado'] }
         }
       })
@@ -465,8 +471,9 @@ export const deleteClientUser = async (req, res, next) => {
     // Verificar se tem tickets abertos
     const openTickets = await Ticket.count({
       where: { 
-        requesterId: id,
-        requesterType: 'client_user',
+        organizationId,
+        requesterType: 'client',
+        [Op.or]: [{ requesterClientUserId: id }, { requesterId: id }],
         status: { [Op.in]: ['novo', 'em_progresso', 'aguardando_cliente'] }
       }
     });

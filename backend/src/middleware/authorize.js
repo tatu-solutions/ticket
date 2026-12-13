@@ -1,11 +1,43 @@
 import logger from '../config/logger.js';
 
+const ROLE_EQUIVALENTS = {
+  admin: ['admin', 'org-admin', 'tenant-admin', 'super-admin', 'provider-admin'],
+  'org-admin': ['org-admin', 'tenant-admin', 'admin', 'super-admin', 'provider-admin'],
+  'tenant-admin': ['tenant-admin', 'org-admin', 'admin', 'super-admin', 'provider-admin'],
+  'super-admin': ['super-admin', 'provider-admin'],
+  'provider-admin': ['provider-admin', 'super-admin'],
+  manager: ['manager', 'org-manager', 'gerente', 'supervisor'],
+  'org-manager': ['org-manager', 'manager', 'gerente', 'supervisor'],
+  gerente: ['gerente', 'org-manager', 'manager'],
+  agent: ['agent', 'agente', 'org-technician', 'technician'],
+  agente: ['agente', 'agent', 'org-technician', 'technician'],
+  technician: ['technician', 'org-technician', 'agent', 'agente'],
+  'org-technician': ['org-technician', 'technician', 'agent', 'agente']
+};
+
+/**
+ * Normaliza lista de roles aceites (suporta varargs e arrays aninhados) e expande aliases equivalentes.
+ */
+export const normalizeAllowedRoles = (...allowedRoles) => {
+  const flat = allowedRoles.flat(Infinity).filter(Boolean).map(r => String(r).trim());
+  const expanded = new Set(flat);
+  for (const role of flat) {
+    const eq = ROLE_EQUIVALENTS[role];
+    if (eq) {
+      eq.forEach(item => expanded.add(item));
+    }
+  }
+  return Array.from(expanded);
+};
+
 /**
  * Middleware de autorização baseado em roles
- * @param {...string} allowedRoles - Roles permitidas para acessar a rota
+ * @param {...(string|string[])} allowedRoles - Roles permitidas para acessar a rota
  * @returns {Function} Middleware function
  */
 export const authorize = (...allowedRoles) => {
+  const normalizedRoles = normalizeAllowedRoles(...allowedRoles);
+
   return (req, res, next) => {
     // Verificar se usuário está autenticado
     if (!req.user) {
@@ -16,14 +48,14 @@ export const authorize = (...allowedRoles) => {
     }
 
     // Verificar se o usuário tem permissão
-    if (allowedRoles.length && !allowedRoles.includes(req.user.role)) {
+    if (normalizedRoles.length && !normalizedRoles.includes(req.user.role)) {
       logger.warn(`Acesso negado: ${req.user.email} tentou acessar ${req.path} com role ${req.user.role}`);
 
       return res.status(403).json({
         error: 'Acesso negado',
-        message: `Esta ação requer uma das seguintes permissões: ${allowedRoles.join(', ')}`,
+        message: `Esta ação requer uma das seguintes permissões: ${normalizedRoles.join(', ')}`,
         userRole: req.user.role,
-        requiredRoles: allowedRoles
+        requiredRoles: normalizedRoles
       });
     }
 

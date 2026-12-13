@@ -1,50 +1,45 @@
-# Plano de Implementação — Onda 1: Blindagem de Segurança & Isolamento Multi-Tenant (P0)
+# Plano de Implementação — Onda 2: Consertar Motores & Contratos do Backend (P0/P1)
 
 ## 1. Objetivo
-Corrigir todas as vulnerabilidades críticas (P0) identificadas na auditoria 360° do T-Desk, garantindo isolamento multi-tenant rigoroso, integridade de JWT, validação de webhooks e renovação de subscrições, proteção RBAC, bloqueio de escalada de privilégios em clientes/projetos/tickets/WebSockets, proteção de uploads/downloads e sanitização não-bloqueante do Audit Log.
+Desbloquear as funcionalidades quebradas no backend identificadas na auditoria 360°:
+1. Desbloquear 65+ rotas em 9 módulos corrigindo `authorize.js` (`allowedRoles.flat()` + normalização de roles equivalentes).
+2. Eliminar colisões de modelos Sequelize duplicados (`AttachmentModel` legado sobrescrevendo `Attachment` polimórfico).
+3. Corrigir queries legadas contra a tabela `User` e `requesterType: 'client_user'` / `requesterId` nos controllers e serviços core.
+4. Reparar subsistemas inoperantes: `slaMonitor.js`, `reportsController.js`, `remoteAccessController.js`, `statusPageController.js`, `autoCloseInactiveTicketsJob.js` e `featureAccessService.js` (suporte a `trial`).
 
 ## 2. Ficheiros a Criar / Alterar
-- **Configuração & Infraestrutura**
-  - `backend/ecosystem.config.cjs` — Remover `JWT_SECRET` hardcoded e `env_file` não suportado pelo PM2.
-  - `backend/src/app.js` — Restringir `/uploads` estático apenas a `/uploads/logos`.
-  - `backend/src/config/multer.js` — Validar allowlist rigorosa de extensões + MIME types e gerar nomes UUID seguros.
-  - `backend/src/middleware/audit.js` — Tornar `AuditLog.create` não-bloqueante quando MongoDB está offline e redatar campos sensíveis (`password`, `smtpPassword`, `imapPassword`, `apiKey`, `token`, `secret`, etc.).
-- **Autenticação, Contextos & Senhas**
-  - `backend/src/utils/passwordSync.js` — Exigir `organizationId` (nunca sincronizar senhas cross-tenant sem escopo organizacional).
-  - `backend/src/modules/auth/authController.js` — Impedir que utilizadores não-provider listem/troquem para contextos `provider` ou de outra `organizationId`; restringir `getContextAudit` por organização/utilizador; passar `{ organizationId }` ao `syncPasswordAcrossContexts`.
-  - `backend/src/modules/users/userController.js` — Passar `{ organizationId }` ao `syncPasswordAcrossContexts`.
-  - `backend/src/modules/clients/clientUserManagementController.js` — Passar `{ organizationId }` ao `syncPasswordAcrossContexts`, bloquear auto-promoção de `role`/`permissions`/`isActive` por `client-user`/`client-viewer` e impor isolamento por `clientId`.
-- **Pagamentos & Subscrições**
-  - `backend/src/modules/payments/webhookController.js` — Tornar `x-webhook-signature` obrigatória com `crypto.timingSafeEqual` e garantir idempotência + validação de montante em `handlePaymentCompleted`.
-  - `backend/src/modules/subscriptions/subscriptionController.js` — Impedir renovação gratuita sem pagamento verificado em `renewSubscription` (apenas `super-admin`/`provider-admin` pode ativar manualmente; `org-admin` requer `paymentReference` de transação `completed`).
-- **RBAC, Clientes, Projetos, Tickets, Downloads & WebSockets**
-  - `backend/src/modules/rbac/rbacController.js` — Impedir `org-admin` de alterar papéis globais (`isSystem: true`); validar pertença à `organizationId` em `getUserPermissions`, `grantUserPermission` e `revokeUserPermission`.
-  - `backend/src/routes/clientUserRoutes.js` — Adicionar `validateContext, injectContext`.
-  - `backend/src/middleware/projectPermission.js` — Remover `client-admin` de `adminRoles` e bloquear utilizadores do tipo `client`.
-  - `backend/src/modules/projects/projectRoutes.js` — Bloquear acesso de utilizadores `client` a rotas de projetos internos.
-  - `backend/src/modules/tickets/ticketController.js` — Filtrar notas internas (`isInternal: false`) para clientes em `getTicketById`, corrigir `isOrgUser` em anexos (download/view/upload/delete), impedir spoofing de `clientId` em `createTicket`, validar `organizationId` em `removeRelationship` e cobrir `client-manager`/`client-viewer`.
-  - `backend/src/modules/comments/commentController.js` — Filtrar `isInternal: false` e validar visibilidade/tenant do ticket em `getTicketComments`.
-  - `backend/src/routes/index.js` — Proteger rotas internas (`/subscription/renew`, `/tickets/:ticketId/transfer`, `/internal-priority`, `/resolution-status`, `/relationships`, `/organization/todos/available-users`, `/auth/users`, `/templates`) contra acesso por `client-*`.
-  - `backend/src/socket/index.js` — Validar acesso ao ticket (tenant + client) antes de `socket.join('ticket_' + ticketId)` e guardar `clientId`/`userType` no socket.
-  - `backend/src/modules/downloads/downloadController.js` — Prevenir Path Traversal em `deleteFile` com `path.basename` + validação de diretório base.
+- **Autorização & Modelos**
+  - `backend/src/middleware/authorize.js` — Achatar `allowedRoles.flat()` e suportar aliases de roles (`admin` ↔ `org-admin`, `technician`/`agent` ↔ `org-technician`/`agente`, `manager` ↔ `org-manager`, `super-admin`/`provider-admin`).
+  - `backend/src/modules/models/index.js` — Remover `AttachmentModel` legado que sobrescrevia `Attachment` (UUID polimórfico).
+- **Queries Legadas `User` / `requesterId` / `requesterType`**
+  - `backend/src/modules/clients/clientUserManagementController.js` — Corrigir `requesterType: 'client_user'` → `'client'` e `requesterClientUserId: id`.
+  - `backend/src/modules/timeTracking/timeTrackingController.js` — Corrigir `autoConsumeOnTicketComplete` para usar `ticket.clientId` em vez de `ticket.requesterId`.
+  - `backend/src/modules/tickets/ticketHistoryHelper.js` — Procurar utilizadores em `OrganizationUser` e `ClientUser` além de `User` (eliminando `"Desconhecido"`).
+  - `backend/src/modules/tickets/ticketMergeController.js` — Trocar `include: { model: User, as: 'assignee' }` para `OrganizationUser`.
+  - `backend/src/modules/workflow/workflowEngine.js` — Trocar `include: { model: User, as: 'assignee' }` para `OrganizationUser`.
+  - `backend/src/modules/templates/advancedTemplateController.js` — Trocar `include: { model: User, as: 'assignee' }` para `OrganizationUser`.
+  - `backend/src/services/businessIntelligenceService.js` — Trocar `include: { model: User, as: 'assignee' }` para `OrganizationUser`.
+  - `backend/src/modules/organizations/providerController.js` — Contar `OrganizationUser` (e `User` para provider) em `getTenants` e `getGlobalStats`.
+- **Subsistemas Core**
+  - `backend/src/jobs/slaMonitor.js` — Ler `responseTimeMinutes`/`resolutionTimeMinutes` (convertidos para horas com fallback), usar sala `org_${organizationId}` em vez de `org-`, remover escrita de campos inexistentes no `Ticket` e corrigir destinatários de alerta.
+  - `backend/src/jobs/autoCloseInactiveTicketsJob.js` — Passar `{ silent: true }` ao atualizar `metadata.inactivityReminderSentAt` para não reiniciar `updatedAt`.
+  - `backend/src/services/featureAccessService.js` — Aceitar `status: { [Op.in]: ['active', 'trial'] }` em todas as verificações de plano/limites.
+  - `backend/src/modules/remoteAccess/remoteAccessController.js` — Usar `getIO()` de `socket/index.js` em vez de `req.app.get('io')` e suportar roles `client-*` em vez de `'cliente-org'`.
+  - `backend/src/modules/statusPage/statusPageController.js` — Guardar `previousStatus` antes de mutar `service.status` e evitar incidentes duplicados quando o serviço já está `down`.
+  - `backend/src/modules/reports/reportsController.js` — Corrigir consultas de `time_entries` vs `time_tracking`, evitar crash em `getHoursByClient` (`raw: true`) e corrigir mapeamento de parâmetros.
 - **Testes Automatizados**
-  - `backend/tests/unit/securityWave1.test.js` — Testes unitários cobrindo ausência de `JWT_SECRET` hardcoded no `ecosystem.config.cjs`, verificação obrigatória de assinatura HMAC de webhooks, redação de segredos no middleware de auditoria, bloqueio de extensões XSS no Multer e prevenção de path traversal em downloads.
-  - `backend/package.json` — Registar `tests/unit/securityWave1.test.js` em `test:unit:fast`.
+  - `backend/tests/unit/backendWave2.test.js` — Testes unitários para `authorize.js` (array + varargs + aliases), `slaMonitor` cálculo de minutos→horas, `statusPage` transição de estado, `featureAccessService` statuses ativos (`active`/`trial`) e verificação de ausência de `requesterType: 'client_user'` e `org-` room.
+  - `backend/package.json` — Registar `tests/unit/backendWave2.test.js` em `test:unit:fast`.
 
 ## 3. Estratégia de Testes
-- Executar `npm run check` (ESLint backend + Vitest Portal Organização + Mocha unitários rápidos + Build dos 4 portais).
-- Confirmar 0 erros de lint, 100% dos testes unitários aprovados (incluindo `securityWave1.test.js`) e 4/4 builds OK.
+- Executar `npm run check` (ESLint backend + Vitest + Mocha unitários rápidos + Build dos 4 portais).
 
 ## 4. Checklist Atômico de Implementação
-- [x] Remover `JWT_SECRET` hardcoded e `env_file` de `backend/ecosystem.config.cjs`
-- [x] Isolar `passwordSync.js` por `organizationId` e atualizar todos os callers
-- [x] Blindar `switchContext`, `listUserContexts` e `getContextAudit` em `authController.js`
-- [x] Blindar `webhookController.js` (HMAC obrigatório + `timingSafeEqual` + idempotência) e `subscriptionController.js` (`renewSubscription`)
-- [x] Blindar `rbacController.js` (papéis `isSystem` e escopo multi-tenant de utilizadores)
-- [x] Blindar `clientUserRoutes.js` e `clientUserManagementController.js` (anti auto-promoção + `clientId`)
-- [x] Blindar `projectPermission.js` e `projectRoutes.js` (remover `client-admin` e bloquear clientes)
-- [x] Blindar `ticketController.js`, `commentController.js`, `routes/index.js` e `socket/index.js`
-- [x] Blindar `app.js` (`/uploads/logos`), `multer.js` (extensão+MIME+UUID), `downloadController.js` (path traversal) e `audit.js` (non-blocking + redaction)
-- [x] Criar `backend/tests/unit/securityWave1.test.js` e registar em `backend/package.json`
+- [x] Corrigir `backend/src/middleware/authorize.js` (`flat()` + role aliases)
+- [x] Remover colisão de `AttachmentModel` em `backend/src/modules/models/index.js`
+- [x] Corrigir queries legadas (`clientUserManagementController`, `timeTrackingController`, `ticketHistoryHelper`, `ticketMergeController`, `workflowEngine`, `advancedTemplateController`, `businessIntelligenceService`, `providerController`)
+- [x] Consertar `slaMonitor.js`, `autoCloseInactiveTicketsJob.js`, `featureAccessService.js`
+- [x] Consertar `remoteAccessController.js`, `statusPageController.js`, `reportsController.js`
+- [x] Criar `backend/tests/unit/backendWave2.test.js` e registar em `backend/package.json`
 - [x] Executar `npm run check` com código de saída `0`
-- [x] Versionar em `feature/security-wave1-p0-hardening`, fazer merge em `QaS` e push
+- [x] Versionar em `feature/backend-wave2-core-fixes`, fazer merge em `QaS` e push

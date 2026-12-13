@@ -2,7 +2,7 @@ import { Op } from 'sequelize';
 import TicketTemplate from '../../models/TicketTemplate.js';
 import Macro from '../../models/Macro.js';
 import EmailTemplate from '../../models/EmailTemplate.js';
-import { Ticket, User, Comment, Tag } from '../models/index.js';
+import { Ticket, User, OrganizationUser, Comment, Tag } from '../models/index.js';
 import logger from '../../config/logger.js';
 import emailProcessor from '../../services/emailProcessor.js';
 import { getIO } from '../../socket/index.js';
@@ -290,7 +290,7 @@ class AdvancedTemplateController {
           where: { id: ticketId, organizationId },
           include: [
             { model: User, as: 'requester' },
-            { model: User, as: 'assignee' }
+            { model: OrganizationUser, as: 'assignee' }
           ]
         }),
         Macro.findOne({ where: { id: macroId, organizationId } })
@@ -501,7 +501,7 @@ class AdvancedTemplateController {
           where: { id: ticketId, organizationId },
           include: [
             { model: User, as: 'requester' },
-            { model: User, as: 'assignee' }
+            { model: OrganizationUser, as: 'assignee' }
           ]
         });
 

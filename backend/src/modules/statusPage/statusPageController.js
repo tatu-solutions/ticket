@@ -470,6 +470,7 @@ class StatusPageController {
       }
 
       const startTime = Date.now();
+      const previousStatus = service.status;
       
       try {
         const response = await fetch(service.healthCheckUrl, {
@@ -488,12 +489,12 @@ class StatusPageController {
         });
 
         // Se o serviço estava down e voltou, resolver incidentes automáticos
-        if (isHealthy && service.status !== 'operational') {
+        if (isHealthy && previousStatus !== 'operational') {
           await this.autoResolveIncidents(serviceId);
         }
 
-        // Se o serviço caiu, criar incidente automático
-        if (!isHealthy && service.status === 'operational') {
+        // Se o serviço caiu (estava operacional), criar incidente automático apenas na transição
+        if (!isHealthy && previousStatus === 'operational') {
           await this.createAutomaticIncident(service);
         }
       } catch (error) {
@@ -504,7 +505,10 @@ class StatusPageController {
           lastHealthCheck: new Date()
         });
 
-        await this.createAutomaticIncident(service);
+        // Criar incidente apenas se estava operacional (evita 1 incidente/minuto em outage prolongado)
+        if (previousStatus === 'operational') {
+          await this.createAutomaticIncident(service);
+        }
       }
 
       // Atualizar histórico de uptime

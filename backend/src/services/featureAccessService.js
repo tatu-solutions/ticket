@@ -1,7 +1,10 @@
+import { Op } from 'sequelize';
 import Subscription from '../models/Subscription.js';
 import Plan from '../models/Plan.js';
 import Organization from '../modules/organizations/organizationModel.js';
 import logger from '../config/logger.js';
+
+export const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'trial'];
 
 /**
  * Serviço para validação de acesso a funcionalidades baseado no plano
@@ -19,7 +22,7 @@ class FeatureAccessService {
       const subscription = await Subscription.findOne({
         where: { 
           organizationId,
-          status: 'active'
+          status: { [Op.in]: ACTIVE_SUBSCRIPTION_STATUSES }
         },
         include: [{
           model: Plan,
@@ -57,7 +60,7 @@ class FeatureAccessService {
       const subscription = await Subscription.findOne({
         where: { 
           organizationId,
-          status: 'active'
+          status: { [Op.in]: ACTIVE_SUBSCRIPTION_STATUSES }
         },
         include: [{
           model: Plan,
@@ -98,7 +101,7 @@ class FeatureAccessService {
       const subscription = await Subscription.findOne({
         where: { 
           organizationId,
-          status: 'active'
+          status: { [Op.in]: ACTIVE_SUBSCRIPTION_STATUSES }
         },
         include: [{
           model: Plan,
@@ -149,7 +152,7 @@ class FeatureAccessService {
       const subscription = await Subscription.findOne({
         where: { 
           organizationId,
-          status: 'active'
+          status: { [Op.in]: ACTIVE_SUBSCRIPTION_STATUSES }
         },
         include: [{
           model: Plan,
@@ -208,7 +211,7 @@ class FeatureAccessService {
       const subscription = await Subscription.findOne({
         where: { 
           organizationId,
-          status: 'active'
+          status: { [Op.in]: ACTIVE_SUBSCRIPTION_STATUSES }
         },
         include: [{
           model: Plan,

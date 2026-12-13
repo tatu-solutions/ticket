@@ -1,5 +1,6 @@
-import { RemoteAccess, Ticket, User, Asset } from '../models/index.js';
+import { RemoteAccess, Ticket, User, ClientUser, Asset } from '../models/index.js';
 import { sequelize } from '../../config/database.js';
+import { getIO } from '../../socket/index.js';
 import crypto from 'crypto';
 import logger from '../../config/logger.js';
 
@@ -16,7 +17,8 @@ export const requestRemoteAccess = async (req, res, next) => {
         organizationId: req.user.organizationId 
       },
       include: [
-        { model: User, as: 'requester', attributes: ['id', 'name', 'email', 'role'] }
+        { model: User, as: 'requester', attributes: ['id', 'name', 'email', 'role'], required: false },
+        { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'name', 'email', 'role'], required: false }
       ]
     });
 
@@ -25,21 +27,29 @@ export const requestRemoteAccess = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
+    const requesterObj = ticket.requesterClientUser || ticket.requester;
+    const requesterRole = requesterObj?.role;
+    const isClientRequester =
+      ticket.requesterType === 'client' ||
+      String(requesterRole || '').startsWith('client-') ||
+      requesterRole === 'cliente-org';
+
     logger.info('✅ Ticket encontrado', { 
       ticketId, 
       requesterId: ticket.requesterId, 
-      requesterRole: ticket.requester?.role 
+      requesterType: ticket.requesterType,
+      requesterRole
     });
 
     // Verificar se o requester é cliente
-    if (!ticket.requester || ticket.requester.role !== 'cliente-org') {
+    if (!requesterObj || !isClientRequester) {
       logger.warn('❌ Requester não é cliente', { 
         requesterId: ticket.requesterId, 
-        requesterRole: ticket.requester?.role 
+        requesterRole 
       });
       return res.status(400).json({ 
         error: 'O solicitante do ticket não é um cliente',
-        requesterRole: ticket.requester?.role
+        requesterRole
       });
     }
 
@@ -102,7 +112,7 @@ export const requestRemoteAccess = async (req, res, next) => {
     logger.info(`Acesso remoto solicitado para ticket ${ticket.ticketNumber} por ${req.user.email}`);
 
     // Emitir evento WebSocket para o cliente
-    const io = req.app.get('io');
+    const io = getIO();
     io.to(`user-${ticket.requesterId}`).emit('remote-access-requested', fullRemoteAccess);
 
     res.json({
@@ -165,7 +175,7 @@ export const acceptRemoteAccess = async (req, res, next) => {
     logger.info(`Acesso remoto aceito: ${id} pelo cliente ${req.user.email}`);
 
     // Notificar agente via WebSocket
-    const io = req.app.get('io');
+    const io = getIO();
     io.to(`user-${remoteAccess.requesterId}`).emit('remote-access-accepted', {
       id: remoteAccess.id,
       accessToken: remoteAccess.accessToken,
@@ -225,7 +235,7 @@ export const rejectRemoteAccess = async (req, res, next) => {
     logger.info(`Acesso remoto rejeitado: ${id} pelo cliente ${req.user.email}`);
 
     // Notificar agente
-    const io = req.app.get('io');
+    const io = getIO();
     io.to(`user-${remoteAccess.requesterId}`).emit('remote-access-rejected', {
       id: remoteAccess.id,
       reason: reason || 'Recusado pelo cliente'
@@ -294,7 +304,7 @@ export const endRemoteSession = async (req, res, next) => {
     logger.info(`Sessão de acesso remoto finalizada: ${id}`);
 
     // Notificar ambas as partes
-    const io = req.app.get('io');
+    const io = getIO();
     io.to(`user-${remoteAccess.clientId}`).emit('remote-access-ended', { id });
     io.to(`user-${remoteAccess.requesterId}`).emit('remote-access-ended', { id });
 
@@ -368,7 +378,7 @@ export const sendChatMessage = async (req, res, next) => {
     await remoteAccess.update({ chatMessages });
 
     // Emitir via WebSocket
-    const io = req.app.get('io');
+    const io = getIO();
     const targetUserId = req.user.id === remoteAccess.requesterId ? 
       remoteAccess.clientId : remoteAccess.requesterId;
     

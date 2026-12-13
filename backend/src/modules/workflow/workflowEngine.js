@@ -2,7 +2,7 @@ import { Op } from 'sequelize';
 import { sequelize } from '../../config/database.js';
 import Workflow from '../../models/Workflow.js';
 import WorkflowExecution from '../../models/WorkflowExecution.js';
-import { Ticket, User, Comment, Department } from '../models/index.js';
+import { Ticket, User, OrganizationUser, Comment, Department } from '../models/index.js';
 import emailProcessor from '../../services/emailProcessor.js';
 import logger from '../../config/logger.js';
 
@@ -526,7 +526,7 @@ class WorkflowEngine {
         return await Ticket.findByPk(id, {
           include: [
             { model: User, as: 'requester' },
-            { model: User, as: 'assignee' },
+            { model: OrganizationUser, as: 'assignee' },
             { model: Department, as: 'department' }
           ]
         });

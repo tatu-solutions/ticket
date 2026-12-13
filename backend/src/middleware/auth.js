@@ -63,8 +63,9 @@ passport.use(
 // Middleware de autenticação
 export const authenticate = passport.authenticate('jwt', { session: false });
 
-// Middleware de verificação de role
+// Middleware de verificação de role (suporta varargs e arrays aninhados)
 export const authorize = (...roles) => {
+  const flatRoles = roles.flat(Infinity).filter(Boolean);
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ 
@@ -73,14 +74,14 @@ export const authorize = (...roles) => {
       });
     }
 
-    if (roles.length && !roles.includes(req.user.role)) {
+    if (flatRoles.length && !flatRoles.includes(req.user.role)) {
       logger.warn(`Acesso negado: ${req.user.email} tentou acessar ${req.path} com role ${req.user.role}`);
       
       return res.status(403).json({ 
         error: 'Acesso negado',
-        message: `Esta ação requer uma das seguintes permissões: ${roles.join(', ')}`,
+        message: `Esta ação requer uma das seguintes permissões: ${flatRoles.join(', ')}`,
         userRole: req.user.role,
-        requiredRoles: roles
+        requiredRoles: flatRoles
       });
     }
 

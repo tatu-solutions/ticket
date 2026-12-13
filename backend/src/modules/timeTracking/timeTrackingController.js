@@ -513,16 +513,16 @@ export const autoConsumeOnTicketComplete = async (ticketId, userId, organization
       return { success: false, message: 'Nenhum timer para consumir' };
     }
 
-    // Buscar ticket para pegar clientId
+    // Buscar ticket para pegar clientId (empresa cliente)
     const ticket = await Ticket.findByPk(ticketId);
-    if (!ticket || !ticket.requesterId) {
+    if (!ticket || !ticket.clientId) {
       return { success: false, message: 'Ticket sem cliente associado' };
     }
 
     // Buscar bolsa de horas ativa do cliente
     const hoursBank = await HoursBank.findOne({
       where: {
-        clientId: ticket.requesterId,
+        clientId: ticket.clientId,
         organizationId,
         isActive: true
       },

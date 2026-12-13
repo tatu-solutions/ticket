@@ -1,5 +1,14 @@
 import TicketHistory from './ticketHistoryModel.js';
-import { User, Department, Direction, Section, CatalogCategory } from '../models/index.js';
+import { User, OrganizationUser, ClientUser, Department, Direction, Section, CatalogCategory } from '../models/index.js';
+
+const findAnyUserById = async (id) => {
+  if (!id) return null;
+  const orgUser = await OrganizationUser.findByPk(id, { attributes: ['id', 'name', 'email'] });
+  if (orgUser) return orgUser;
+  const clientUser = await ClientUser.findByPk(id, { attributes: ['id', 'name', 'email'] });
+  if (clientUser) return clientUser;
+  return User.findByPk(id, { attributes: ['id', 'name', 'email'] });
+};
 
 /**
  * Registra uma mudança no histórico do ticket
@@ -49,8 +58,8 @@ export const createChangeDescription = async (field, oldValue, newValue, models 
         return 'Ticket não atribuído';
       }
       
-      const oldUser = old ? await User.findByPk(old, { attributes: ['name'] }) : null;
-      const newUser = newVal ? await User.findByPk(newVal, { attributes: ['name'] }) : null;
+      const oldUser = old ? await findAnyUserById(old) : null;
+      const newUser = newVal ? await findAnyUserById(newVal) : null;
       
       // Se está removendo atribuição
       if (old && !newVal) {

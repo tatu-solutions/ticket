@@ -29,7 +29,8 @@ import License from '../inventory/licenseModel.js';
 import AssetLicense from '../inventory/assetLicenseModel.js';
 import RemoteAccess from '../../models/RemoteAccess.js';
 import EmailTemplate from '../../models/EmailTemplate.js';
-import AttachmentModel from '../../models/Attachment.js';
+// AttachmentModel legado removido para não sobrescrever Attachment polimórfico (UUID)
+const AttachmentModel = Attachment;
 import Service from '../../models/Service.js';
 import Incident from '../../models/Incident.js';
 import Maintenance from '../../models/Maintenance.js';

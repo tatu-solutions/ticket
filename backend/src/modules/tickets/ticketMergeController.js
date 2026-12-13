@@ -1,4 +1,4 @@
-import { Ticket, Comment, Attachment, User } from '../models/index.js';
+import { Ticket, Comment, Attachment, User, OrganizationUser } from '../models/index.js';
 import { TicketTag } from '../tags/tagModel.js';
 import { TimeTracking } from '../timeTracking/timeTrackingModel.js';
 import { HoursTransaction } from '../hours/hoursBankModel.js';
@@ -27,7 +27,7 @@ export const mergeTickets = async (req, res, next) => {
       },
       include: [
         { model: User, as: 'requester', attributes: ['id', 'name'] },
-        { model: User, as: 'assignee', attributes: ['id', 'name'] }
+        { model: OrganizationUser, as: 'assignee', attributes: ['id', 'name'] }
       ],
       transaction
     });
@@ -212,7 +212,7 @@ export const findDuplicates = async (req, res, next) => {
       },
       include: [
         { model: User, as: 'requester', attributes: ['id', 'name'] },
-        { model: User, as: 'assignee', attributes: ['id', 'name'] }
+        { model: OrganizationUser, as: 'assignee', attributes: ['id', 'name'] }
       ],
       limit: 10,
       order: [['createdAt', 'DESC']]

@@ -51,7 +51,7 @@ export const getTenants = async (req, res, next) => {
     const tenantsWithStats = await Promise.all(
       tenants.map(async (tenant) => {
         const [userCount, clientCount, ticketCount, subscription] = await Promise.all([
-          User.count({ where: { organizationId: tenant.id, isActive: true } }),
+          OrganizationUser.count({ where: { organizationId: tenant.id, isActive: true } }),
           Client.count({ where: { organizationId: tenant.id, isActive: true } }),
           Ticket.count({ where: { organizationId: tenant.id } }),
           Subscription.findOne({
@@ -492,12 +492,12 @@ export const getGlobalStats = async (req, res, next) => {
         suspended: await Organization.count({ where: { type: 'tenant', isActive: false } })
       },
       users: {
-        total: await User.count(),
-        active: await User.count({ where: { isActive: true } }),
+        total: await OrganizationUser.count(),
+        active: await OrganizationUser.count({ where: { isActive: true } }),
         byRole: {
-          'tenant-admin': await User.count({ where: { role: 'tenant-admin' } }),
-          'agent': await User.count({ where: { role: 'agent' } }),
-          'tenant-manager': await User.count({ where: { role: 'tenant-manager' } })
+          'org-admin': await OrganizationUser.count({ where: { role: 'org-admin' } }),
+          'agent': await OrganizationUser.count({ where: { role: { [Op.in]: ['agent', 'agente', 'org-technician', 'technician'] } } }),
+          'org-manager': await OrganizationUser.count({ where: { role: { [Op.in]: ['org-manager', 'gerente', 'supervisor'] } } })
         }
       },
       clients: {

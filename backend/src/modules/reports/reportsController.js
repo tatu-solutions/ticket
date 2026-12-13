@@ -292,21 +292,20 @@ export const getHoursByClient = async (req, res, next) => {
       ],
       group: ['ticket.client_id', 'ticket->client.id'],
       order: [[fn('SUM', col('TimeTracking.total_seconds')), 'DESC']],
-      raw: true,
       subQuery: false
     });
 
     // Formatar resultado
     const formattedReport = report.map(item => {
-      const totalSeconds = parseInt(item.dataValues.totalSeconds) || 0;
+      const totalSeconds = parseInt(item.dataValues?.totalSeconds ?? item.totalSeconds) || 0;
       const hours = Math.floor(totalSeconds / 3600);
       const minutes = Math.floor((totalSeconds % 3600) / 60);
 
       return {
-        client: item.ticket.client,
-        totalTickets: parseInt(item.dataValues.totalTickets),
-        totalUsers: parseInt(item.dataValues.totalUsers),
-        totalSessions: parseInt(item.dataValues.totalSessions),
+        client: item.ticket?.client || null,
+        totalTickets: parseInt(item.dataValues?.totalTickets ?? item.totalTickets) || 0,
+        totalUsers: parseInt(item.dataValues?.totalUsers ?? item.totalUsers) || 0,
+        totalSessions: parseInt(item.dataValues?.totalSessions ?? item.totalSessions) || 0,
         totalSeconds,
         totalHours: hours,
         totalMinutes: minutes,

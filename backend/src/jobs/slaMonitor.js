@@ -162,8 +162,23 @@ class SLAMonitor {
     }
   }
 
+  resolveSlaHours(sla, type) {
+    if (!sla) return 0;
+    if (type === 'response') {
+      if (sla.responseTimeMinutes != null && Number(sla.responseTimeMinutes) > 0) {
+        return Number(sla.responseTimeMinutes) / 60;
+      }
+      return Number(sla.responseTime) > 0 ? Number(sla.responseTime) : 0;
+    }
+    if (sla.resolutionTimeMinutes != null && Number(sla.resolutionTimeMinutes) > 0) {
+      return Number(sla.resolutionTimeMinutes) / 60;
+    }
+    return Number(sla.resolutionTime) > 0 ? Number(sla.resolutionTime) : 0;
+  }
+
   async checkResponseTimeSLA(ticket, hoursElapsed) {
-    const responseTime = ticket.sla.responseTime;
+    const responseTime = this.resolveSlaHours(ticket.sla, 'response');
+    if (!responseTime || responseTime <= 0) return;
     const percentageElapsed = (hoursElapsed / responseTime) * 100;
 
     // Verificar diferentes níveis de alerta
@@ -185,7 +200,8 @@ class SLAMonitor {
   }
 
   async checkResolutionTimeSLA(ticket, hoursElapsed) {
-    const resolutionTime = ticket.sla.resolutionTime;
+    const resolutionTime = this.resolveSlaHours(ticket.sla, 'resolution');
+    if (!resolutionTime || resolutionTime <= 0) return;
     const percentageElapsed = (hoursElapsed / resolutionTime) * 100;
 
     if (percentageElapsed >= 100 && ticket.slaResolutionStatus !== 'violated') {
@@ -225,7 +241,7 @@ class SLAMonitor {
     // Notificar via WebSocket
     const io = getIO();
     if (io) {
-      io.to(`org-${ticket.organizationId}`).emit('sla:violated', {
+      io.to(`org_${ticket.organizationId}`).emit('sla:violated', {
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
         type: type,
@@ -415,7 +431,7 @@ class SLAMonitor {
     // Notificar via WebSocket
     const io = getIO();
     if (io) {
-      io.to(`org-${ticket.organizationId}`).emit('sla:warning', {
+      io.to(`org_${ticket.organizationId}`).emit('sla:warning', {
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
         type: type,
@@ -511,11 +527,9 @@ class SLAMonitor {
   }
 
   calculateTimeRemaining(ticket, type) {
-    const slaTime = type === 'response'
-      ? ticket.sla.responseTime
-      : ticket.sla.resolutionTime;
+    const slaTime = this.resolveSlaHours(ticket?.sla, type);
 
-    const elapsed = ticket.slaTimeElapsed || 0;
+    const elapsed = ticket?.slaTimeElapsed || 0;
     const remaining = Math.max(0, slaTime - elapsed);
 
     return {

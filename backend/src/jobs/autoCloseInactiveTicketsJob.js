@@ -96,7 +96,7 @@ export const processInactiveTickets = async () => {
             ...(ticket.metadata || {}),
             inactivityReminderSentAt: new Date().toISOString(),
           },
-        });
+        }, { silent: true });
 
         if (requester?.email) {
           await sendTenantEmail({

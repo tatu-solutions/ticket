@@ -1,6 +1,6 @@
 import { Op, fn, col, literal } from 'sequelize';
 import { sequelize } from '../config/database.js';
-import { Ticket, User, Department, CatalogCategory, Comment, SLA } from '../modules/models/index.js';
+import { Ticket, User, OrganizationUser, Department, CatalogCategory, Comment, SLA } from '../modules/models/index.js';
 import KPI from '../models/KPI.js';
 import logger from '../config/logger.js';
 
@@ -557,7 +557,7 @@ class BusinessIntelligenceService {
       where,
       include: [
         { model: User, as: 'requester' },
-        { model: User, as: 'assignee' },
+        { model: OrganizationUser, as: 'assignee' },
         { model: CatalogCategory, as: 'catalogCategory' },
         { model: Department, as: 'department' }
       ]
