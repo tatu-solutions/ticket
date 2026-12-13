@@ -12,34 +12,53 @@ const CreateOrganization = () => {
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
+    slug: '',
     email: '',
     phone: '',
     address: '',
     city: '',
     state: '',
     zipCode: '',
-    country: 'Brasil',
+    country: 'Angola',
     taxId: '',
-    plan: 'basic',
+    plan: 'starter',
     maxUsers: 10,
     maxClients: 50,
     maxStorage: 5
   });
 
+  const generateSlug = (text) =>
+    String(text || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData(prev => {
+      const next = { ...prev, [name]: value };
+      if (name === 'name' && (!prev.slug || prev.slug === generateSlug(prev.name))) {
+        next.slug = generateSlug(value);
+      }
+      return next;
+    });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
       setLoading(true);
-      await organizationService.create(formData);
+      const payload = {
+        ...formData,
+        slug: formData.slug?.trim() || generateSlug(formData.name)
+      };
+      await organizationService.create(payload);
       showSuccess('Organização criada com sucesso');
       navigate('/organizations');
     } catch (error) {
-      showError(error.response?.data?.message || 'Erro ao criar organização');
+      showError(error.response?.data?.error || error.response?.data?.message || 'Erro ao criar organização');
     } finally {
       setLoading(false);
     }
@@ -73,6 +92,14 @@ const CreateOrganization = () => {
                 onChange={handleChange}
                 required
                 placeholder="Ex: Empresa XYZ Ltda"
+              />
+              <Input
+                label="Slug (Identificador Único)"
+                name="slug"
+                value={formData.slug}
+                onChange={handleChange}
+                required
+                placeholder="ex: empresa-xyz"
               />
               <div className="grid grid-cols-2 gap-4">
                 <Input

@@ -279,6 +279,11 @@ export default function Home() {
   );
 }
 
+const isSafeExternalAssetUrl = (url) => {
+  if (!url || typeof url !== 'string') return false;
+  return /^https?:\/\//i.test(url) || url.startsWith('data:') || url.startsWith('/uploads/');
+};
+
 function ClientsCarousel({ clients, title }) {
   // Duplicar os clientes para criar efeito infinito
   const duplicatedClients = [...clients, ...clients, ...clients];
@@ -306,7 +311,7 @@ function ClientsCarousel({ clients, title }) {
               key={index} 
               className="flex-shrink-0 mx-8 grayscale hover:grayscale-0 transition-all duration-300 opacity-60 hover:opacity-100"
             >
-              {client.logoUrl ? (
+              {isSafeExternalAssetUrl(client.logoUrl) ? (
                 <img 
                   src={client.logoUrl} 
                   alt={client.name} 
@@ -318,8 +323,8 @@ function ClientsCarousel({ clients, title }) {
                 />
               ) : null}
               <div 
-                className="h-12 px-8 bg-gray-200 rounded-lg items-center justify-center text-gray-500 font-medium whitespace-nowrap" 
-                style={{ display: client.logoUrl ? 'none' : 'flex' }}
+                className="h-12 px-8 bg-gray-200 dark:bg-gray-800 rounded-lg items-center justify-center text-gray-600 dark:text-gray-300 font-medium whitespace-nowrap" 
+                style={{ display: isSafeExternalAssetUrl(client.logoUrl) ? 'none' : 'flex' }}
               >
                 {client.name}
               </div>
@@ -365,14 +370,14 @@ function TestimonialCard({ testimonial }) {
       {/* Author */}
       <div className="flex items-center gap-4">
         <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-white font-bold">
-          {testimonial.avatar ? (
+          {isSafeExternalAssetUrl(testimonial.avatar) ? (
             <img 
               src={testimonial.avatar} 
               alt={testimonial.name} 
               className="w-12 h-12 rounded-full object-cover"
               onError={(e) => {
                 e.target.style.display = 'none';
-                e.target.parentElement.innerHTML = testimonial.name?.charAt(0) || 'U';
+                e.target.parentElement.textContent = testimonial.name?.charAt(0) || 'U';
               }}
             />
           ) : (

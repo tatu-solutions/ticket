@@ -30,13 +30,14 @@ const EditUser = () => {
   const loadUser = async () => {
     try {
       setLoading(true);
-      const data = await userService.getById(id);
+      const response = await userService.getById(id);
+      const user = response?.user || response?.data || response || {};
       setFormData({
-        name: data.name || '',
-        email: data.email || '',
-        role: data.role || 'support',
-        phone: data.phone || '',
-        department: data.department || '',
+        name: user.name || '',
+        email: user.email || '',
+        role: user.role || 'support',
+        phone: user.phone || '',
+        department: user.department || '',
         newPassword: '',
         confirmPassword: ''
       });

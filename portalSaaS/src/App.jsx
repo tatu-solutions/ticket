@@ -13,7 +13,6 @@ import Products from './pages/Products';
 import OnboardingNew from './pages/OnboardingNew';
 import About from './pages/About';
 import Contact from './pages/Contact';
-import SaasDashboard from './pages/SaasDashboard';
 
 // Store
 import useSaasStore from './store/saasStore';
@@ -49,8 +48,8 @@ function App() {
           {/* Onboarding without Layout */}
           <Route path="/onboarding" element={<OnboardingNew />} />
 
-          {/* SaaS Admin Dashboard */}
-          <Route path="/saas/*" element={<SaasDashboard />} />
+          {/* Legacy /saas/* redirects to home */}
+          <Route path="/saas/*" element={<Navigate to="/" replace />} />
 
           {/* Catch all - 404 */}
           <Route path="*" element={<div className="min-h-screen flex items-center justify-center">

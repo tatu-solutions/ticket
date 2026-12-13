@@ -263,10 +263,10 @@ export const rejectSubscription = async (req, res, next) => {
     }
 
     await subscription.update({
-      status: 'rejected',
-      rejectedAt: new Date(),
-      rejectedBy: req.user.id,
-      rejectionReason: reason
+      status: 'cancelled',
+      cancelledAt: new Date(),
+      cancelReason: reason || 'Rejeitada pelo administrador',
+      notes: reason ? `Rejeitada por ${req.user.email}: ${reason}` : subscription.notes
     });
 
     res.json({

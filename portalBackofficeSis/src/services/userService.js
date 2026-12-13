@@ -37,6 +37,16 @@ export const userService = {
     return response.data;
   },
 
+  async deactivate(id) {
+    const response = await api.put(`/provider/users/${id}`, { isActive: false });
+    return response.data;
+  },
+
+  async activate(id) {
+    const response = await api.put(`/provider/users/${id}`, { isActive: true });
+    return response.data;
+  },
+
   // Atualizar permissões
   async updatePermissions(id, permissions) {
     const response = await api.put(`/provider/users/${id}/permissions`, { permissions });

@@ -228,6 +228,15 @@ router.use('/provider', providerRoutes);
 // ==================== ORGANIZATIONS (Alias para Provider/Tenants - Compatibilidade Backoffice) ====================
 import * as providerController from '../modules/organizations/providerController.js';
 import * as settingsController from '../modules/settings/settingsController.js';
+import * as providerReportsMonitoringController from '../modules/organizations/providerReportsMonitoringController.js';
+
+// Provider Reports & Monitoring (Backoffice)
+router.get('/provider/reports/financial', authenticate, authorize('super-admin', 'provider-admin'), providerReportsMonitoringController.getFinancialReports);
+router.get('/provider/reports/usage', authenticate, authorize('super-admin', 'provider-admin'), providerReportsMonitoringController.getUsageReports);
+router.get('/provider/reports/support', authenticate, authorize('super-admin', 'provider-admin'), providerReportsMonitoringController.getSupportReports);
+router.get('/provider/monitoring/status', authenticate, authorize('super-admin', 'provider-admin'), providerReportsMonitoringController.getSystemStatus);
+router.get('/provider/monitoring/performance', authenticate, authorize('super-admin', 'provider-admin'), providerReportsMonitoringController.getPerformanceMetrics);
+router.get('/provider/monitoring/logs', authenticate, authorize('super-admin', 'provider-admin'), providerReportsMonitoringController.getSystemLogs);
 
 // Rotas de organizações (alias para tenants)
 router.get('/organizations', authenticate, authorize('super-admin', 'provider-admin'), providerController.getTenants);

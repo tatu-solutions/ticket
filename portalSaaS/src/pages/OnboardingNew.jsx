@@ -1060,11 +1060,18 @@ const OnboardingNew = () => {
         console.log('📤 Enviando payload para criação:', { ...payload, adminPassword: '***' });
         
         const result = await saasAPI.createOrganization(payload);
-        setOrganizationData(result.data);
+        const createdOrg = result?.data?.data || result?.data || null;
+        if (!createdOrg) {
+          throw new Error('Resposta inválida do servidor ao criar organização');
+        }
+        setOrganizationData(createdOrg);
+        toast.success('Organização criada com sucesso!');
         setCurrentStep(4);
         
       } catch (error) {
         console.error('Erro ao criar organização:', error);
+        const message = error?.response?.data?.error || error?.message || 'Erro ao criar organização. Verifique os dados e tente novamente.';
+        toast.error(message);
       } finally {
         setIsLoading(false);
       }

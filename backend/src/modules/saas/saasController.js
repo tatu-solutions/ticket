@@ -553,3 +553,61 @@ export const getPlans = async (req, res, next) => {
     next(error);
   }
 };
+
+// POST /api/saas/contact - Receber mensagem de contacto comercial do Portal SaaS
+export const submitContactForm = async (req, res, next) => {
+  try {
+    const { name, email, company, phone, subject, message } = req.body || {};
+
+    if (!name || !email || !message) {
+      return res.status(400).json({
+        success: false,
+        error: 'Nome, email e mensagem são obrigatórios'
+      });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(String(email).trim())) {
+      return res.status(400).json({
+        success: false,
+        error: 'Endereço de email inválido'
+      });
+    }
+
+    const safe = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const contactRecipient = process.env.CONTACT_EMAIL || process.env.SMTP_USER || 'suporte@tatusolutions.com';
+
+    // Enviar email assíncrono (não bloquear o cliente se o provedor demorar)
+    import('../../services/tenantEmailService.js')
+      .then(({ sendTenantEmail }) =>
+        sendTenantEmail({
+          to: contactRecipient,
+          replyTo: String(email).trim(),
+          subject: `[Contacto SaaS] ${subject || 'Nova mensagem comercial'} — ${name}`,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 600px;">
+              <h2>Nova mensagem de contacto (Portal SaaS)</h2>
+              <p><strong>Nome:</strong> ${safe(name)}</p>
+              <p><strong>Email:</strong> ${safe(email)}</p>
+              ${company ? `<p><strong>Empresa:</strong> ${safe(company)}</p>` : ''}
+              ${phone ? `<p><strong>Telefone:</strong> ${safe(phone)}</p>` : ''}
+              ${subject ? `<p><strong>Assunto:</strong> ${safe(subject)}</p>` : ''}
+              <hr/>
+              <p style="white-space: pre-wrap;">${safe(message)}</p>
+            </div>
+          `,
+          text: `Nome: ${name}\nEmail: ${email}\nEmpresa: ${company || '-'}\nTelefone: ${phone || '-'}\nAssunto: ${subject || '-'}\n\n${message}`
+        })
+      )
+      .catch(err => error('Erro ao enviar email de contacto SaaS:', err.message));
+
+    info(`📩 Mensagem de contacto SaaS recebida de ${email} (${company || 'sem empresa'})`);
+
+    res.json({
+      success: true,
+      message: 'Mensagem enviada com sucesso! A nossa equipa entrará em contacto brevemente.'
+    });
+  } catch (err) {
+    next(err);
+  }
+};

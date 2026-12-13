@@ -35,36 +35,25 @@ const Footer = () => {
       produto: [
         { label: 'Funcionalidades', url: '/features' },
         { label: 'Preços', url: '/pricing' },
-        { label: 'Desktop Agent', url: '/desktop-agent' },
-        { label: 'Integrações', url: '/integrations' },
-        { label: 'API', url: '/api' }
+        { label: 'Produtos', url: '/produtos' },
+        { label: 'Teste Grátis', url: '/onboarding' }
       ],
       empresa: [
         { label: 'Sobre Nós', url: '/about' },
-        { label: 'Blog', url: '/blog' },
-        { label: 'Carreiras', url: '/careers' },
-        { label: 'Parceiros', url: '/partners' },
-        { label: 'Imprensa', url: '/press' }
+        { label: 'Fale Conosco', url: '/contact' }
       ],
       recursos: [
-        { label: 'Documentação', url: '/docs' },
-        { label: 'Tutoriais', url: '/tutorials' },
-        { label: 'Status', url: '/status' },
-        { label: 'Webinars', url: '/webinars' },
-        { label: 'Templates', url: '/templates' }
+        { label: 'Planos & Limites', url: '/pricing' },
+        { label: 'Começar Agora', url: '/onboarding' }
       ],
       suporte: [
-        { label: 'Central de Ajuda', url: '/help' },
         { label: 'Fale Conosco', url: '/contact' },
-        { label: 'Comunidade', url: '/community' },
-        { label: 'Segurança', url: '/security' },
-        { label: 'Compliance', url: '/compliance' }
+        { label: 'Sobre a Plataforma', url: '/about' }
       ]
     },
     footerLegal: [
-      { label: 'Privacidade', url: '/privacy' },
-      { label: 'Termos', url: '/terms' },
-      { label: 'Cookies', url: '/cookies' }
+      { label: 'Contacto', url: '/contact' },
+      { label: 'Sobre', url: '/about' }
     ],
     footerSocial: {
       github: 'https://github.com/tatuticket',

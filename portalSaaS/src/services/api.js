@@ -80,6 +80,12 @@ export const saasAPI = {
     const timestamp = new Date().getTime();
     const response = await api.get(`/plans/public?_t=${timestamp}`);
     return response.data;
+  },
+
+  // Enviar formulário de contacto comercial
+  sendContact: async (data) => {
+    const response = await api.post('/saas/contact', data);
+    return response.data;
   }
 };
 
