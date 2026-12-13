@@ -8,6 +8,7 @@ import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import { useAuthStore } from '../store/authStore'
 import { usePermissions } from '../hooks/usePermissions'
+import { useSocket } from '../contexts/SocketContext'
 import FileUpload from '../components/FileUpload'
 import TimeTracker from '../components/TimeTracker'
 import TagManager from '../components/TagManager'
@@ -35,7 +36,9 @@ const TicketDetail = () => {
   const navigate = useNavigate()
   const { user } = useAuthStore()
   const { hasPermission } = usePermissions()
+  const { socket, isConnected, joinTicket, leaveTicket, emitTyping } = useSocket()
   const [ticket, setTicket] = useState(null)
+  const [activeViewers, setActiveViewers] = useState([])
   const [loading, setLoading] = useState(true)
   const [comment, setComment] = useState('')
   const [isInternal, setIsInternal] = useState(false)
@@ -63,6 +66,30 @@ const TicketDetail = () => {
     loadTicket()
     loadAttachments()
   }, [id])
+
+  // Deteção de Colisão de Agentes em tempo real via Socket.IO (Onda 10)
+  useEffect(() => {
+    if (!id || !socket || !isConnected) return undefined
+    joinTicket(id)
+    const onViewersUpdated = (payload) => {
+      if (payload?.ticketId !== id) return
+      const others = (payload.viewers || []).filter((v) => v.userId !== user?.id)
+      setActiveViewers(others)
+    }
+    socket.on('ticket_viewers_updated', onViewersUpdated)
+    return () => {
+      emitTyping(id, false)
+      leaveTicket(id)
+      socket.off('ticket_viewers_updated', onViewersUpdated)
+      setActiveViewers([])
+    }
+  }, [id, socket, isConnected, user?.id])
+
+  useEffect(() => {
+    if (!id || !isConnected) return
+    const hasText = Boolean(comment && comment.trim() && comment !== '<p><br></p>')
+    emitTyping(id, hasText)
+  }, [comment, id, isConnected])
   const loadTicket = async () => {
     try {
       const data = await ticketService.getById(id)
@@ -269,6 +296,21 @@ const TicketDetail = () => {
           );
         })()}
       </div>
+
+      {/* Banner de Deteção de Colisão de Agentes (Onda 10) */}
+      {activeViewers.length > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 rounded-xl px-4 py-3 flex items-center gap-3 text-sm">
+          <Eye className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+          <div>
+            <strong>Atenção — Colisão de Agentes:</strong>{' '}
+            {activeViewers.map((v) => (
+              <span key={v.userId} className="inline-flex items-center gap-1 mr-2 font-medium">
+                {v.userName} {v.isTyping ? '(está a escrever uma resposta agora...)' : '(a visualizar este ticket)'}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}

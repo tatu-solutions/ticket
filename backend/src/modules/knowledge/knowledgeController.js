@@ -3,6 +3,7 @@ import KnowledgeArticle from './knowledgeModel.js';
 import User from '../users/userModel.js';
 import OrganizationUser from '../../models/OrganizationUser.js';
 import { CatalogCategory } from '../catalog/catalogModel.js';
+import { scoreKnowledgeSuggestions } from '../itsm/itsmEnterpriseService.js';
 import { Op } from 'sequelize';
 
 // Função para gerar slug a partir do título
@@ -262,6 +263,39 @@ export const deleteArticle = async (req, res, next) => {
     res.json({
       success: true,
       message: 'Artigo eliminado com sucesso',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/knowledge/suggest?q=... - Deflexão inteligente de Base de Conhecimento
+export const suggestArticles = async (req, res, next) => {
+  try {
+    const organizationId = req.user.organizationId;
+    const query = String(req.query.q || '').trim();
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 4, 1), 8);
+
+    if (query.length < 3) {
+      return res.json({ success: true, suggestions: [] });
+    }
+
+    const articles = await KnowledgeArticle.findAll({
+      where: {
+        organizationId,
+        isPublished: true
+      },
+      include: [
+        { model: CatalogCategory, as: 'catalogCategory', attributes: ['id', 'name'], required: false }
+      ],
+      attributes: ['id', 'title', 'slug', 'content', 'viewCount', 'helpfulCount'],
+      limit: 100
+    });
+
+    const suggestions = scoreKnowledgeSuggestions(query, articles, limit);
+    res.json({
+      success: true,
+      suggestions
     });
   } catch (error) {
     next(error);

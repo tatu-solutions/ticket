@@ -112,6 +112,7 @@ const TimeTracker = ({ ticketId, ticket }) => {
       const { data } = await api.post(`/tickets/${ticketId}/timer/start`);
       setTimer(data.timer);
       setElapsed(0);
+      window.dispatchEvent(new Event('tdesk:timer-changed'));
       toast.success('Cronômetro iniciado');
     } catch (error) {
       toast.error(error.response?.data?.error || 'Erro ao iniciar cronômetro');
@@ -126,6 +127,7 @@ const TimeTracker = ({ ticketId, ticket }) => {
     try {
       const { data } = await api.put(`/timers/${timer.id}/pause`);
       setTimer(data.timer);
+      window.dispatchEvent(new Event('tdesk:timer-changed'));
       toast.success('Cronômetro pausado');
     } catch (error) {
       toast.error('Erro ao pausar cronômetro');
@@ -140,6 +142,7 @@ const TimeTracker = ({ ticketId, ticket }) => {
     try {
       const { data } = await api.put(`/timers/${timer.id}/resume`);
       setTimer(data.timer);
+      window.dispatchEvent(new Event('tdesk:timer-changed'));
       toast.success('Cronômetro retomado');
     } catch (error) {
       toast.error('Erro ao retomar cronômetro');
@@ -171,6 +174,7 @@ const TimeTracker = ({ ticketId, ticket }) => {
       toast.success(`Tempo registrado: ${data.totalHours}h`);
       setTimer(null);
       setElapsed(0);
+      window.dispatchEvent(new Event('tdesk:timer-changed'));
       // Recarregar histórico
       await loadTimeEntries();
     } catch (error) {

@@ -477,15 +477,18 @@ class SLAMonitor {
   }
 
   calculateBusinessHours(startDate, endDate, customBusinessHours = null) {
+    const normalizedHolidays = (Array.isArray(customBusinessHours?.holidays)
+      ? customBusinessHours.holidays
+      : this.holidays
+    ).map((h) => (typeof h === 'string' ? h.slice(0, 10) : String(h?.date || '').slice(0, 10))).filter(Boolean);
+
     const bh = {
       start: Number(customBusinessHours?.start ?? this.businessHours.start) || 9,
       end: Number(customBusinessHours?.end ?? this.businessHours.end) || 18,
       workDays: Array.isArray(customBusinessHours?.workDays) && customBusinessHours.workDays.length > 0
         ? customBusinessHours.workDays
         : this.businessHours.workDays,
-      holidays: Array.isArray(customBusinessHours?.holidays)
-        ? customBusinessHours.holidays
-        : this.holidays,
+      holidays: normalizedHolidays,
     };
 
     let totalHours = 0;

@@ -580,7 +580,19 @@ export const getTicketById = async (req, res, next) => {
 // Criar ticket
 export const createTicket = async (req, res, next) => {
   try {
-    const { subject, description, priority, type, categoryId, catalogCategoryId, departmentId, assigneeId, clientId } = req.body;
+    const {
+      subject,
+      description,
+      priority,
+      type,
+      categoryId,
+      catalogCategoryId,
+      departmentId,
+      assigneeId,
+      clientId,
+      onBehalfOfClientUserId,
+      source
+    } = req.body;
     // Suportar tanto categoryId (legado) quanto catalogCategoryId (novo)
     const finalCategoryId = catalogCategoryId || categoryId;
 
@@ -608,26 +620,55 @@ export const createTicket = async (req, res, next) => {
     }
 
     const isClientRequester = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    let resolvedClientId = isClientRequester ? req.user.clientId : (clientId || req.user.clientId || null);
+    let legacyRequesterId = req.user.id;
+
+    // Abertura Assistida ("Em nome de Cliente") — exclusiva para agentes/admins da organização
+    if (!isClientRequester && onBehalfOfClientUserId) {
+      const targetClientUser = await ClientUser.findOne({
+        where: {
+          id: onBehalfOfClientUserId,
+          organizationId: req.user.organizationId
+        },
+        attributes: ['id', 'clientId', 'name', 'email']
+      });
+      if (!targetClientUser) {
+        return res.status(400).json({
+          error: 'Utilizador cliente selecionado não pertence a esta organização'
+        });
+      }
+      requesterType = 'client';
+      requesterOrgUserId = null;
+      requesterUserId = null;
+      requesterClientUserId = targetClientUser.id;
+      resolvedClientId = targetClientUser.clientId;
+      legacyRequesterId = targetClientUser.id;
+    }
+
+    const allowedSources = ['portal', 'email', 'phone', 'in_person', 'whatsapp', 'chat'];
+    const resolvedSource = (!isClientRequester && source && allowedSources.includes(source))
+      ? source
+      : 'portal';
 
     const ticket = await Ticket.create({
       organizationId: req.user.organizationId,
-      clientId: isClientRequester ? req.user.clientId : (clientId || req.user.clientId || null),
+      clientId: resolvedClientId,
       // Campos polimórficos
       requesterType,
       requesterUserId,
       requesterOrgUserId,
       requesterClientUserId,
       // Campo legado (manter compatibilidade)
-      requesterId: req.user.id,
+      requesterId: legacyRequesterId,
       assigneeId: assigneeId || null,
       ticketNumber,
       subject,
       description,
       priority,
       type,
-      catalogCategoryId: finalCategoryId,
-      departmentId,
-      source: 'portal'
+      catalogCategoryId: finalCategoryId || null,
+      departmentId: departmentId || null,
+      source: resolvedSource
     });
 
     // Buscar ticket com relações

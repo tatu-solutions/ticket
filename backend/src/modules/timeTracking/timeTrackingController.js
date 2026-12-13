@@ -645,12 +645,57 @@ export const getTimeEntries = async (req, res, next) => {
 };
 
 
+// GET /api/timers/my-active - Cronómetro ativo do agente autenticado (para Header global)
+export const getMyActiveTimer = async (req, res, next) => {
+  try {
+    const timer = await TimeEntry.findOne({
+      where: {
+        userId: req.user.id,
+        organizationId: req.user.organizationId,
+        isActive: true
+      },
+      include: [
+        {
+          model: Ticket,
+          as: 'ticket',
+          attributes: ['id', 'ticketNumber', 'subject', 'status']
+        }
+      ],
+      order: [['startTime', 'DESC']]
+    });
+
+    if (!timer) {
+      return res.json({ success: true, timer: null });
+    }
+
+    const now = Date.now();
+    const startMs = new Date(timer.startTime).getTime();
+    let totalPausedSec = Number(timer.totalPausedTime) || 0;
+    if (timer.status === 'paused' && timer.lastPauseAt) {
+      totalPausedSec += Math.max(0, Math.floor((now - new Date(timer.lastPauseAt).getTime()) / 1000));
+    }
+    const elapsedSeconds = Math.max(0, Math.floor((now - startMs) / 1000) - totalPausedSec);
+
+    res.json({
+      success: true,
+      timer: {
+        ...timer.toJSON(),
+        elapsedSeconds
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
 export default {
   startTimer,
   pauseTimer,
   resumeTimer,
   stopTimer,
   getActiveTimer,
+  getMyActiveTimer,
   getTicketTimers,
   getTimeEntries,
   addManualTime,

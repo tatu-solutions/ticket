@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { ticketService } from '../services/api'
-import { Plus, Search, Filter, Eye, User, X, LayoutGrid, FileDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
+import api, { ticketService } from '../services/api'
+import { Plus, Search, Filter, Eye, User, X, LayoutGrid, FileDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, PhoneCall, CheckSquare } from 'lucide-react'
+import AssistedTicketModal from '../components/AssistedTicketModal'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import { useAuthStore } from '../store/authStore'
@@ -24,6 +25,9 @@ const Tickets = () => {
   const [activeFilters, setActiveFilters] = useState({})
   const [savedSearches, setSavedSearches] = useState([])
   const [ticketOriginFilter, setTicketOriginFilter] = useState('all') // 'all', 'catalog', 'manual'
+  const [selectedTicketIds, setSelectedTicketIds] = useState([])
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [showAssistedModal, setShowAssistedModal] = useState(false)
   
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1)
@@ -124,6 +128,7 @@ const Tickets = () => {
       console.log('📈 Paginação:', data.pagination)
       
       setTickets(data.tickets)
+      setSelectedTicketIds([])
       // Use pagination.total from backend response
       setTotalItems(data.pagination?.total || data.tickets.length)
     } catch (error) {
@@ -136,6 +141,39 @@ const Tickets = () => {
   const handleSearch = (filters) => {
     setActiveFilters(filters)
     setCurrentPage(1) // Reset to first page on new search
+  }
+
+  const toggleSelectTicket = (ticketId) => {
+    setSelectedTicketIds((prev) =>
+      prev.includes(ticketId) ? prev.filter((id) => id !== ticketId) : [...prev, ticketId]
+    )
+  }
+
+  const toggleSelectAllPage = () => {
+    if (selectedTicketIds.length === tickets.length && tickets.length > 0) {
+      setSelectedTicketIds([])
+    } else {
+      setSelectedTicketIds(tickets.map((t) => t.id))
+    }
+  }
+
+  const handleBulkAction = async (action, value) => {
+    if (selectedTicketIds.length === 0) return
+    setBulkBusy(true)
+    try {
+      const { data } = await api.post('/tickets/bulk', {
+        ticketIds: selectedTicketIds,
+        action,
+        value
+      })
+      toast.success(data.message || 'Ação em massa concluída')
+      setSelectedTicketIds([])
+      loadTickets()
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Erro ao executar ação em massa')
+    } finally {
+      setBulkBusy(false)
+    }
   }
 
   const handleOriginFilterChange = (origin) => {
@@ -406,6 +444,16 @@ const Tickets = () => {
           </button>
           <PermissionGate permission="tickets.create">
             <button
+              onClick={() => setShowAssistedModal(true)}
+              className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+              title="Abrir ticket em nome de um utilizador cliente (telefone/presencial)"
+            >
+              <PhoneCall className="w-5 h-5" />
+              Em Nome de Cliente
+            </button>
+          </PermissionGate>
+          <PermissionGate permission="tickets.create">
+            <button
               onClick={() => navigate('/tickets/new')}
               className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
             >
@@ -448,6 +496,78 @@ const Tickets = () => {
       )}
 
 
+      {/* Barra Flutuante de Ações em Massa (Onda 10) */}
+      {selectedTicketIds.length > 0 && (
+        <div className="bg-primary-50 dark:bg-primary-900/30 border border-primary-200 dark:border-primary-700 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-primary-800 dark:text-primary-200">
+            <CheckSquare className="w-4 h-4" />
+            <span>{selectedTicketIds.length} ticket(s) selecionado(s)</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => handleBulkAction('assign', user?.id)}
+              className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+            >
+              Atribuir a Mim
+            </button>
+            <select
+              disabled={bulkBusy}
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  handleBulkAction('status', e.target.value)
+                  e.target.value = ''
+                }
+              }}
+              className="px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800"
+            >
+              <option value="">Mudar Status...</option>
+              <option value="em_progresso">Em Progresso</option>
+              <option value="aguardando_cliente">Aguardando Cliente</option>
+              <option value="resolvido">Resolvido</option>
+              <option value="fechado">Fechado</option>
+            </select>
+            <select
+              disabled={bulkBusy}
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  handleBulkAction('priority', e.target.value)
+                  e.target.value = ''
+                }
+              }}
+              className="px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800"
+            >
+              <option value="">Mudar Prioridade...</option>
+              <option value="baixa">Baixa</option>
+              <option value="media">Média</option>
+              <option value="alta">Alta</option>
+              <option value="urgente">Urgente</option>
+            </select>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => {
+                const subset = tickets.filter((t) => selectedTicketIds.includes(t.id))
+                exportTicketsToCSV(subset, 'tickets-selecionados')
+              }}
+              className="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg"
+            >
+              Exportar CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedTicketIds([])}
+              className="px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-300 hover:underline"
+            >
+              Limpar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Tickets Table */}
       <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
         {loading ? (
@@ -463,6 +583,15 @@ const Tickets = () => {
             <table className="w-full">
               <thead className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
                 <tr>
+                  <th className="px-4 py-3 text-left" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={tickets.length > 0 && selectedTicketIds.length === tickets.length}
+                      onChange={toggleSelectAllPage}
+                      aria-label="Selecionar todos os tickets da página"
+                      className="rounded border-gray-300"
+                    />
+                  </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                     Número
                   </th>
@@ -499,6 +628,15 @@ const Tickets = () => {
                     className="hover:bg-gray-50 dark:hover:bg-gray-700/30 cursor-pointer"
                     onClick={() => navigate(`/tickets/${ticket.id}`)}
                   >
+                    <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={selectedTicketIds.includes(ticket.id)}
+                        onChange={() => toggleSelectTicket(ticket.id)}
+                        aria-label={`Selecionar ticket ${ticket.ticketNumber}`}
+                        className="rounded border-gray-300"
+                      />
+                    </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                       {ticket.ticketNumber}
                     </td>
@@ -647,6 +785,13 @@ const Tickets = () => {
           </div>
         </div>
       )}
+
+      {/* Modal Abertura Assistida (Em Nome de Cliente) */}
+      <AssistedTicketModal
+        isOpen={showAssistedModal}
+        onClose={() => setShowAssistedModal(false)}
+        onCreated={() => loadTickets()}
+      />
     </div>
   )
 }

@@ -18,12 +18,16 @@ import {
   FileText,
   Activity,
   Sparkles,
+  Clock,
+  Calendar,
 } from 'lucide-react';
 import api from '../services/api';
 import EmailUnitsTab from '../components/settings/EmailUnitsTab';
 import EmailTemplatesTab from '../components/settings/EmailTemplatesTab';
 import EmailLogsDnsTab from '../components/settings/EmailLogsDnsTab';
 import EmailAutomationTab from '../components/settings/EmailAutomationTab';
+import BusinessHoursTab from '../components/settings/BusinessHoursTab';
+import ScheduledReportsTab from '../components/settings/ScheduledReportsTab';
 
 const DEFAULT_FORM = {
   usePlatformDefault: true,
@@ -262,6 +266,8 @@ const Settings = () => {
             { id: 'units', label: 'Caixas por Unidade', icon: Building2 },
             { id: 'templates', label: 'Templates de Email', icon: FileText },
             { id: 'automation', label: 'Automação & CSAT', icon: Sparkles },
+            { id: 'business-hours', label: 'Expediente & Feriados', icon: Clock },
+            { id: 'scheduled-reports', label: 'Relatórios Agendados', icon: Calendar },
             { id: 'logs', label: 'Logs & Diagnóstico DNS', icon: Activity },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -300,6 +306,10 @@ const Settings = () => {
           }}
         />
       )}
+
+      {activeTab === 'business-hours' && <BusinessHoursTab />}
+
+      {activeTab === 'scheduled-reports' && <ScheduledReportsTab />}
 
       {activeTab === 'logs' && (
         <EmailLogsDnsTab

@@ -5,6 +5,54 @@ import { socketCorsOptions } from '../config/cors.js';
 
 let io;
 
+// Mapa em memória para Deteção de Colisão de Agentes por ticket:
+// ticketId -> Map<socketId, { userId, userName, userRole, isTyping, joinedAt }>
+const ticketViewers = new Map();
+
+/**
+ * Helper puro para construir snapshot de agentes visualizando/respondendo num ticket
+ * (desduplicado por userId, agregando flag isTyping).
+ */
+export const buildCollisionSnapshot = (viewersMap, excludeUserId = null) => {
+  if (!viewersMap) return [];
+  const byUser = new Map();
+  for (const viewer of viewersMap.values()) {
+    if (!viewer?.userId) continue;
+    if (excludeUserId && viewer.userId === excludeUserId) continue;
+    const existing = byUser.get(viewer.userId);
+    if (!existing) {
+      byUser.set(viewer.userId, { ...viewer });
+    } else {
+      existing.isTyping = Boolean(existing.isTyping || viewer.isTyping);
+    }
+  }
+  return Array.from(byUser.values());
+};
+
+const broadcastTicketViewers = (ticketId) => {
+  if (!io || !ticketId) return;
+  const viewersMap = ticketViewers.get(ticketId);
+  const viewers = buildCollisionSnapshot(viewersMap);
+  io.to(`ticket_${ticketId}`).emit('ticket_viewers_updated', {
+    ticketId,
+    viewers
+  });
+};
+
+const removeSocketFromAllTickets = (socket) => {
+  const rooms = socket.joinedTickets;
+  if (!rooms || rooms.size === 0) return;
+  for (const ticketId of rooms) {
+    const map = ticketViewers.get(ticketId);
+    if (map) {
+      map.delete(socket.id);
+      if (map.size === 0) ticketViewers.delete(ticketId);
+      broadcastTicketViewers(ticketId);
+    }
+  }
+  rooms.clear();
+};
+
 /**
  * Inicializar Socket.IO
  */
@@ -25,10 +73,12 @@ export const initializeSocket = (server) => {
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       socket.userId = decoded.id;
+      socket.userName = decoded.name || decoded.email || 'Agente';
       socket.organizationId = decoded.organizationId;
       socket.userRole = decoded.role;
       socket.userType = decoded.userType || null;
       socket.clientId = decoded.clientId || null;
+      socket.joinedTickets = new Set();
       
       logger.info(`Socket autenticado: User ${decoded.id} (${decoded.role})`);
       next();
@@ -81,6 +131,22 @@ export const initializeSocket = (server) => {
 
         socket.join(`ticket_${ticketId}`);
         logger.info(`User ${userId} entrou na sala do ticket ${ticketId}`);
+
+        // Registar presença apenas para agentes internos (Deteção de Colisão)
+        if (!isClientSocket) {
+          if (!ticketViewers.has(ticketId)) {
+            ticketViewers.set(ticketId, new Map());
+          }
+          ticketViewers.get(ticketId).set(socket.id, {
+            userId,
+            userName: socket.userName || 'Agente',
+            userRole: socket.userRole,
+            isTyping: false,
+            joinedAt: new Date().toISOString()
+          });
+          socket.joinedTickets.add(ticketId);
+          broadcastTicketViewers(ticketId);
+        }
       } catch (err) {
         logger.error(`Erro ao validar join_ticket (${ticketId}):`, err);
       }
@@ -89,15 +155,30 @@ export const initializeSocket = (server) => {
     // Sair da sala de ticket
     socket.on('leave_ticket', (ticketId) => {
       socket.leave(`ticket_${ticketId}`);
+      if (socket.joinedTickets?.has(ticketId)) {
+        socket.joinedTickets.delete(ticketId);
+        const map = ticketViewers.get(ticketId);
+        if (map) {
+          map.delete(socket.id);
+          if (map.size === 0) ticketViewers.delete(ticketId);
+          broadcastTicketViewers(ticketId);
+        }
+      }
       logger.info(`User ${userId} saiu da sala do ticket ${ticketId}`);
     });
 
     // Marcar como digitando
     socket.on('typing', ({ ticketId, isTyping }) => {
+      const map = ticketViewers.get(ticketId);
+      if (map && map.has(socket.id)) {
+        map.get(socket.id).isTyping = Boolean(isTyping);
+        broadcastTicketViewers(ticketId);
+      }
       socket.to(`ticket_${ticketId}`).emit('user_typing', {
         userId,
+        userName: socket.userName || 'Agente',
         ticketId,
-        isTyping
+        isTyping: Boolean(isTyping)
       });
     });
 
@@ -113,6 +194,7 @@ export const initializeSocket = (server) => {
     // Desconexão
     socket.on('disconnect', () => {
       logger.info(`Socket desconectado: ${socket.id} - User: ${userId}`);
+      removeSocketFromAllTickets(socket);
       
       // Notificar outros sobre offline
       socket.to(`org_${organizationId}`).emit('user_presence', {

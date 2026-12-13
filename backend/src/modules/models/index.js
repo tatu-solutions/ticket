@@ -85,6 +85,8 @@ import ContextSession from '../../models/ContextSession.js';
 import ContextAuditLog from '../../models/ContextAuditLog.js';
 import PaymentTransaction from '../../models/PaymentTransaction.js';
 import PaymentReceipt from '../../models/PaymentReceipt.js';
+import { ItilProblem, ItilProblemTicket } from '../itsm/problemModel.js';
+import ScheduledReport from '../itsm/scheduledReportModel.js';
 
 // Definir associações entre modelos
 const setupAssociations = () => {
@@ -627,6 +629,15 @@ const setupAssociations = () => {
   CatalogAccessAuditLog.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
   Organization.hasMany(CatalogAccessAuditLog, { foreignKey: 'organizationId', as: 'catalogAccessAuditLogs' });
 
+  // ITSM Enterprise (Wave 10): Problems & Scheduled Reports
+  ItilProblem.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
+  ItilProblem.belongsTo(OrganizationUser, { foreignKey: 'assigneeId', as: 'assignee' });
+  ItilProblem.hasMany(ItilProblemTicket, { foreignKey: 'problemId', as: 'linkedTickets' });
+  ItilProblemTicket.belongsTo(ItilProblem, { foreignKey: 'problemId', as: 'problem' });
+  ItilProblemTicket.belongsTo(Ticket, { foreignKey: 'ticketId', as: 'ticket' });
+  Ticket.hasMany(ItilProblemTicket, { foreignKey: 'ticketId', as: 'problemLinks' });
+  ScheduledReport.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
+
   // ============================================================================
   // CONTEXT SESSION ASSOCIATIONS
   // ============================================================================
@@ -794,5 +805,8 @@ export {
   ContextAuditLog,
   PaymentTransaction,
   PaymentReceipt,
+  ItilProblem,
+  ItilProblemTicket,
+  ScheduledReport,
   setupAssociations
 };

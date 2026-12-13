@@ -77,8 +77,13 @@ export const schemas = {
     description: Joi.string().min(10).required(),
     priority: Joi.string().default('media'),
     type: Joi.string().default('suporte'),
-    categoryId: Joi.string().uuid().optional(),
-    departmentId: Joi.string().uuid().optional()
+    categoryId: Joi.string().uuid().allow(null, '').optional(),
+    catalogCategoryId: Joi.string().uuid().allow(null, '').optional(),
+    departmentId: Joi.string().uuid().allow(null, '').optional(),
+    assigneeId: Joi.string().uuid().allow(null, '').optional(),
+    clientId: Joi.string().uuid().allow(null, '').optional(),
+    onBehalfOfClientUserId: Joi.string().uuid().allow(null, '').optional(),
+    source: Joi.string().valid('portal', 'email', 'phone', 'in_person', 'whatsapp', 'chat').optional()
   }),
 
   updateTicket: Joi.object({

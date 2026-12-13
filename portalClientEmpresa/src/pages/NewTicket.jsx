@@ -7,6 +7,7 @@ import { ArrowLeft, Send } from 'lucide-react'
 import toast from 'react-hot-toast'
 import FileUpload from '../components/FileUpload'
 import RichTextEditor from '../components/RichTextEditor'
+import KbDeflectionBanner from '../components/KbDeflectionBanner'
 
 const NewTicket = () => {
   const navigate = useNavigate()
@@ -16,7 +17,8 @@ const NewTicket = () => {
   const [categories, setCategories] = useState([])
   const [attachments, setAttachments] = useState([])
   const [description, setDescription] = useState('')
-  const { register, handleSubmit, formState: { errors }, setValue } = useForm()
+  const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm()
+  const watchedSubject = watch('subject', '')
 
   useEffect(() => {
     loadFormData()
@@ -141,6 +143,9 @@ const NewTicket = () => {
               <p className="text-red-500 text-sm mt-1">{errors.subject.message}</p>
             )}
           </div>
+
+          {/* Deflexão Inteligente de Base de Conhecimento (Onda 10) */}
+          <KbDeflectionBanner query={watchedSubject} onResolved={() => navigate('/')} />
 
           {/* Description */}
           <div>

@@ -22,6 +22,7 @@ import { startSessionCleanupJob } from './jobs/cleanupExpiredSessions.js';
 import { startSubscriptionCheckJob } from './jobs/subscriptionCheckJob.js';
 import { startEmailRetryJob } from './jobs/emailRetryJob.js';
 import { startAutoCloseInactiveTicketsJob } from './jobs/autoCloseInactiveTicketsJob.js';
+import { startScheduledReportsJob } from './jobs/scheduledReportsJob.js';
 import logger from './config/logger.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -56,6 +57,8 @@ const startServer = async () => {
       await ensureProjectMethodologySchema();
       const { ensureProjectGovernanceSchema } = await import('./modules/projects/projectGovernanceService.js');
       await ensureProjectGovernanceSchema();
+      const { ensureItsmEnterpriseSchema } = await import('./modules/itsm/itsmEnterpriseService.js');
+      await ensureItsmEnterpriseSchema();
     } catch (error) {
       logger.warn('⚠️  Migração schema PMO:', error.message);
     }
@@ -144,6 +147,13 @@ const startServer = async () => {
         startAutoCloseInactiveTicketsJob();
       } catch (error) {
         logger.warn('⚠️ Job de fecho automático de tickets desabilitado:', error.message);
+      }
+
+      // Inicializar job de relatórios agendados por email (Onda 10)
+      try {
+        startScheduledReportsJob();
+      } catch (error) {
+        logger.warn('⚠️ Job de relatórios agendados desabilitado:', error.message);
       }
     });
   } catch (error) {

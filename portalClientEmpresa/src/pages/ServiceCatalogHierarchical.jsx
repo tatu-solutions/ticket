@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import KbDeflectionBanner from '../components/KbDeflectionBanner';
 import {
   Search,
   ShoppingCart,
@@ -1075,6 +1076,11 @@ const ServiceCatalogHierarchical = () => {
                 )}
 
                 <div className="space-y-4">
+                  {/* Deflexão Inteligente de Base de Conhecimento (Onda 10) */}
+                  <KbDeflectionBanner
+                    query={`${selectedItem.name || ''} ${additionalDetails || ''}`}
+                    onResolved={() => setShowRequestModal(false)}
+                  />
                   <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 mb-3">
                     <Settings className="w-5 h-5" />
                     <h3 className="font-semibold">

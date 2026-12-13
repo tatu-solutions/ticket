@@ -31,6 +31,7 @@ import * as timeTrackingController from '../modules/timeTracking/timeTrackingCon
 import * as tagController from '../modules/tags/tagController.js';
 import * as templateController from '../modules/templates/templateController.js';
 import * as ticketMergeController from '../modules/tickets/ticketMergeController.js';
+import * as itsmEnterpriseController from '../modules/itsm/itsmEnterpriseController.js';
 import * as catalogController from '../modules/catalog/catalogController.js';
 import * as notificationController from '../modules/notifications/notificationController.js';
 import * as inventoryController from '../modules/inventory/inventoryController.js';
@@ -107,6 +108,8 @@ router.get('/tickets', authenticate, validateContext, injectContext, requireSmar
 router.get('/tickets/statistics', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'read'), ticketController.getStatistics);
 // 🆕 Endpoint unificado para listar meus tickets (substitui /catalog/requests)
 router.get('/tickets/my-tickets', authenticate, validateContext, injectContext, ticketController.getMyTickets);
+// Ações em massa em tickets (Onda 10 ITSM Enterprise)
+router.post('/tickets/bulk', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), requirePermission('tickets', 'update'), auditLog('update', 'ticket_bulk'), itsmEnterpriseController.bulkUpdateTickets);
 router.get('/tickets/:id', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'read'), ticketController.getTicketById);
 router.post('/tickets', authenticate, validateContext, injectContext, requirePermission('tickets', 'create'), validate(schemas.createTicket), auditLog('create', 'ticket'), ticketController.createTicket);
 router.put('/tickets/:id', authenticate, validateContext, injectContext, requirePermission('tickets', 'update'), validate(schemas.updateTicket), validateAssignment, auditLog('update', 'ticket'), ticketController.updateTicket);
@@ -193,6 +196,7 @@ router.put('/categories/:id', authenticate, authorize('org-admin', 'agent'), aud
 router.delete('/categories/:id', authenticate, authorize('org-admin'), auditLog('delete', 'catalog_category'), catalogController.deleteCatalogCategory);
 
 // ==================== KNOWLEDGE BASE ====================
+router.get('/knowledge/suggest', authenticate, knowledgeController.suggestArticles);
 router.get('/knowledge', authenticate, requirePermission('knowledge', 'read'), knowledgeController.getArticles);
 router.get('/knowledge/:id', authenticate, requirePermission('knowledge', 'read'), knowledgeController.getArticleById);
 router.post('/knowledge', authenticate, requirePermission('knowledge', 'create'), auditLog('create', 'knowledge'), knowledgeController.createArticle);
@@ -424,6 +428,7 @@ router.get('/hours-banks/:bankId/available-projects', authenticate, validateCont
 router.get('/tickets/:ticketId/total-time', authenticate, validateContext, injectContext, requirePermission('hours_bank', 'view'), hoursController.getTicketTotalTime);
 
 // ==================== TIME TRACKING (Cronômetro) ====================
+router.get('/timers/my-active', authenticate, validateContext, injectContext, timeTrackingController.getMyActiveTimer);
 router.post('/tickets/:ticketId/timer/start', authenticate, validateContext, injectContext, timeTrackingController.startTimer);
 router.put('/timers/:id/pause', authenticate, validateContext, injectContext, timeTrackingController.pauseTimer);
 router.put('/timers/:id/resume', authenticate, validateContext, injectContext, timeTrackingController.resumeTimer);
@@ -596,6 +601,26 @@ router.use('/projects', projectRoutes);
 // ==================== REPORTS ====================
 import reportsRoutes from '../modules/reports/reportsRoutes.js';
 router.use('/reports', reportsRoutes);
+
+// ==================== ITSM ENTERPRISE (Onda 10: Expediente/Feriados, Problemas ITIL v4 & Relatórios Agendados) ====================
+const itsmAgentRoles = ['org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'];
+const itsmAdminRoles = ['org-admin', 'org-manager', 'admin', 'gerente', 'super-admin', 'provider-admin'];
+
+router.get('/settings/business-hours', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), itsmEnterpriseController.getBusinessHoursSettings);
+router.put('/settings/business-hours', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('update', 'business_hours'), itsmEnterpriseController.updateBusinessHoursSettings);
+
+router.get('/itsm/problems', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), itsmEnterpriseController.getProblems);
+router.post('/itsm/problems', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('create', 'itil_problem'), itsmEnterpriseController.createProblem);
+router.put('/itsm/problems/:id', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('update', 'itil_problem'), itsmEnterpriseController.updateProblem);
+router.delete('/itsm/problems/:id', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('delete', 'itil_problem'), itsmEnterpriseController.deleteProblem);
+router.post('/itsm/problems/:id/tickets', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('create', 'itil_problem_ticket'), itsmEnterpriseController.linkTicketToProblem);
+router.delete('/itsm/problems/:id/tickets/:ticketId', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('delete', 'itil_problem_ticket'), itsmEnterpriseController.unlinkTicketFromProblem);
+
+router.get('/itsm/scheduled-reports', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), itsmEnterpriseController.getScheduledReports);
+router.post('/itsm/scheduled-reports', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('create', 'scheduled_report'), itsmEnterpriseController.createScheduledReport);
+router.put('/itsm/scheduled-reports/:id', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('update', 'scheduled_report'), itsmEnterpriseController.updateScheduledReport);
+router.delete('/itsm/scheduled-reports/:id', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('delete', 'scheduled_report'), itsmEnterpriseController.deleteScheduledReport);
+router.post('/itsm/scheduled-reports/:id/run-now', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), itsmEnterpriseController.runScheduledReportNow);
 
 // ==================== PLANS (Gestão de Planos e Features) ====================
 import * as planControllerCRUD from '../modules/plans/planController.js';

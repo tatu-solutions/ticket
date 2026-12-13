@@ -55,6 +55,7 @@ import ProjectGantt from './pages/ProjectGantt'
 import ProjectReports from './pages/ProjectReports'
 import TodoList from './pages/TodoList'
 import Subscription from './pages/Subscription'
+import Problems from './pages/Problems'
 
 // Componente de rota protegida básica (apenas autenticação)
 const PrivateRoute = ({ children }) => {
@@ -167,6 +168,7 @@ function App() {
                       <Route path="/projects/:id/kanban" element={<ProtectedRoute permission="projects.view"><ProjectKanban /></ProtectedRoute>} />
                       <Route path="/projects/:id/gantt" element={<ProtectedRoute permission="projects.view"><ProjectGantt /></ProtectedRoute>} />
                       <Route path="/todos" element={<TodoList />} />
+                      <Route path="/problems" element={<ProtectedRoute permission="tickets.view"><Problems /></ProtectedRoute>} />
                       <Route path="/subscription" element={<Subscription />} />
                       <Route path="*" element={<Navigate to="/" />} />
                     </Routes>

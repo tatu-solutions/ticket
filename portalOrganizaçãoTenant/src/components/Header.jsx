@@ -5,6 +5,7 @@ import { useState, useRef, useEffect } from 'react'
 import NotificationBell from './NotificationBell'
 import ContextSwitcher from './ContextSwitcher'
 import ThemeToggle from './ThemeToggle'
+import GlobalTimerWidget from './GlobalTimerWidget'
 
 const Header = ({ toggleSidebar }) => {
   const { user, logout } = useAuthStore()
@@ -41,6 +42,9 @@ const Header = ({ toggleSidebar }) => {
 
       {/* Right */}
       <div className="ml-auto flex items-center gap-1 sm:gap-2 md:gap-3">
+        {/* Global Active Timer */}
+        <GlobalTimerWidget />
+
         {/* Theme Toggle */}
         <ThemeToggle />
 
