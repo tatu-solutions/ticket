@@ -9,7 +9,8 @@ import {
   Link2,
   X,
   Wrench,
-  CheckCircle2
+  CheckCircle2,
+  GitPullRequest
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -257,6 +258,13 @@ const Problems = () => {
                       {p.description && <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{p.description}</p>}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => navigate('/changes', { state: { fromProblem: p } })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+                        title="Abrir Requisição de Mudança (RFC) ligada a este Problema"
+                      >
+                        <GitPullRequest className="w-3.5 h-3.5" /> Criar RFC
+                      </button>
                       <button
                         onClick={() => openLinkModal(p)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"

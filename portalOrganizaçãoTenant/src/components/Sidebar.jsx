@@ -43,6 +43,7 @@ import {
   FilePlus,
   CreditCard,
   Bug,
+  GitPullRequest,
 } from 'lucide-react'
 import { usePermissions } from '../hooks/usePermissions'
 import { useAuthStore } from '../store/authStore'
@@ -81,6 +82,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
     { path: '/tickets/new', icon: FilePlus, label: 'Novo Ticket', permission: 'tickets.create' },
     { path: '/tickets', icon: Ticket, label: t('nav.tickets'), permission: 'tickets.view' },
     { path: '/problems', icon: Bug, label: 'Problemas (ITIL)', permission: 'tickets.view' },
+    { path: '/changes', icon: GitPullRequest, label: 'Mudanças / RFC', permission: 'tickets.view' },
   ]
 
   // Submenu: Projetos - com permissões

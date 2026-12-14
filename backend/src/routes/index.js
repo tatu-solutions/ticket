@@ -32,6 +32,7 @@ import * as tagController from '../modules/tags/tagController.js';
 import * as templateController from '../modules/templates/templateController.js';
 import * as ticketMergeController from '../modules/tickets/ticketMergeController.js';
 import * as itsmEnterpriseController from '../modules/itsm/itsmEnterpriseController.js';
+import * as changeController from '../modules/itsm/changeController.js';
 import * as catalogController from '../modules/catalog/catalogController.js';
 import * as notificationController from '../modules/notifications/notificationController.js';
 import * as inventoryController from '../modules/inventory/inventoryController.js';
@@ -621,6 +622,19 @@ router.post('/itsm/scheduled-reports', authenticate, validateContext, injectCont
 router.put('/itsm/scheduled-reports/:id', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('update', 'scheduled_report'), itsmEnterpriseController.updateScheduledReport);
 router.delete('/itsm/scheduled-reports/:id', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('delete', 'scheduled_report'), itsmEnterpriseController.deleteScheduledReport);
 router.post('/itsm/scheduled-reports/:id/run-now', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), itsmEnterpriseController.runScheduledReportNow);
+
+// ==================== ITIL v4 CHANGE MANAGEMENT / RFC & CAB (Onda 12) ====================
+router.get('/itsm/changes', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), changeController.getChanges);
+router.get('/itsm/changes/fsc.ics', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), changeController.exportChangesFscIcs);
+router.get('/itsm/changes/:id', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), changeController.getChangeById);
+router.post('/itsm/changes', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('create', 'itil_change'), changeController.createChange);
+router.put('/itsm/changes/:id', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('update', 'itil_change'), changeController.updateChange);
+router.delete('/itsm/changes/:id', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('delete', 'itil_change'), changeController.deleteChange);
+router.post('/itsm/changes/:id/transition', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('update', 'itil_change_status'), changeController.transitionChangeStatus);
+router.post('/itsm/changes/:id/cab/members', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('create', 'itil_change_cab_member'), changeController.addCabMember);
+router.post('/itsm/changes/:id/cab/vote', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('update', 'itil_change_cab_vote'), changeController.submitCabVote);
+router.post('/itsm/changes/:id/links', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('create', 'itil_change_link'), changeController.linkItemToChange);
+router.delete('/itsm/changes/:id/links/:linkId', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('delete', 'itil_change_link'), changeController.unlinkItemFromChange);
 
 // ==================== PLANS (Gestão de Planos e Features) ====================
 import * as planControllerCRUD from '../modules/plans/planController.js';

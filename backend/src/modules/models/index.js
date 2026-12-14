@@ -87,6 +87,7 @@ import PaymentTransaction from '../../models/PaymentTransaction.js';
 import PaymentReceipt from '../../models/PaymentReceipt.js';
 import { ItilProblem, ItilProblemTicket } from '../itsm/problemModel.js';
 import ScheduledReport from '../itsm/scheduledReportModel.js';
+import { ItilChange, ItilChangeApproval, ItilChangeLink } from '../itsm/changeModel.js';
 
 // Definir associações entre modelos
 const setupAssociations = () => {
@@ -638,6 +639,18 @@ const setupAssociations = () => {
   Ticket.hasMany(ItilProblemTicket, { foreignKey: 'ticketId', as: 'problemLinks' });
   ScheduledReport.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
 
+  // ITSM ITIL v4 Change Management / RFC / CAB (Wave 12)
+  ItilChange.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
+  ItilChange.belongsTo(OrganizationUser, { foreignKey: 'requesterId', as: 'requester' });
+  ItilChange.belongsTo(OrganizationUser, { foreignKey: 'implementerId', as: 'implementer' });
+  ItilChange.hasMany(ItilChangeApproval, { foreignKey: 'changeId', as: 'approvals' });
+  ItilChange.hasMany(ItilChangeLink, { foreignKey: 'changeId', as: 'links' });
+  ItilChangeApproval.belongsTo(ItilChange, { foreignKey: 'changeId', as: 'change' });
+  ItilChangeApproval.belongsTo(OrganizationUser, { foreignKey: 'approverId', as: 'approver' });
+  ItilChangeLink.belongsTo(ItilChange, { foreignKey: 'changeId', as: 'change' });
+  ItilChangeLink.belongsTo(Ticket, { foreignKey: 'ticketId', as: 'ticket' });
+  ItilChangeLink.belongsTo(ItilProblem, { foreignKey: 'problemId', as: 'problem' });
+
   // ============================================================================
   // CONTEXT SESSION ASSOCIATIONS
   // ============================================================================
@@ -808,5 +821,8 @@ export {
   ItilProblem,
   ItilProblemTicket,
   ScheduledReport,
+  ItilChange,
+  ItilChangeApproval,
+  ItilChangeLink,
   setupAssociations
 };

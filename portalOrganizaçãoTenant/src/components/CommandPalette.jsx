@@ -15,12 +15,16 @@ import {
   ShoppingCart,
   CreditCard,
   CheckSquare,
+  Bug,
+  GitPullRequest,
   X,
 } from 'lucide-react';
 
 const COMMANDS = [
   { id: 'dashboard', label: 'Ir para Dashboard', keywords: 'inicio home painel', path: '/', icon: Home },
   { id: 'tickets', label: 'Listar Tickets', keywords: 'chamados suporte fila', path: '/tickets', icon: Ticket },
+  { id: 'problems', label: 'Gestão de Problemas (ITIL v4)', keywords: 'problemas causa raiz rca kedb workaround', path: '/problems', icon: Bug },
+  { id: 'changes', label: 'Gestão de Mudanças / RFC (CAB)', keywords: 'mudancas rfc cab rollback manutencao fsc itil', path: '/changes', icon: GitPullRequest },
   { id: 'new-ticket', label: 'Criar Novo Ticket', keywords: 'abrir chamado novo', path: '/tickets/new', icon: PlusCircle },
   { id: 'clients', label: 'Empresas Clientes', keywords: 'clientes empresas contas', path: '/clients', icon: Building2 },
   { id: 'users', label: 'Equipa & Utilizadores', keywords: 'agentes usuarios equipa', path: '/users', icon: Users },

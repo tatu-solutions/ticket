@@ -59,6 +59,8 @@ const startServer = async () => {
       await ensureProjectGovernanceSchema();
       const { ensureItsmEnterpriseSchema } = await import('./modules/itsm/itsmEnterpriseService.js');
       await ensureItsmEnterpriseSchema();
+      const { ensureChangeManagementSchema } = await import('./modules/itsm/changeService.js');
+      await ensureChangeManagementSchema();
     } catch (error) {
       logger.warn('⚠️  Migração schema PMO:', error.message);
     }
