@@ -1,10 +1,16 @@
 import { Op } from 'sequelize';
 import Notification from './notificationModel.js';
-import { OrganizationUser, ClientUser, Ticket } from '../models/index.js';
+import { OrganizationUser, ClientUser, Ticket, Organization } from '../models/index.js';
 import logger from '../../config/logger.js';
 import { sendEmail } from '../../config/email.js';
 import emailRouterService from '../../services/emailRouterService.js';
 import { escapeHtml, formatSafeHtmlText } from '../../utils/emailInboundUtils.js';
+import {
+  buildTicketMetadataCardHtml,
+  buildMessageBlockHtml,
+  renderEnterpriseEmail,
+  loadTicketEmailContext,
+} from '../../services/emailLayoutBuilder.js';
 import { emitNotification } from '../../socket/index.js';
 
 /**
@@ -242,58 +248,114 @@ const sendNotificationEmail = async (notification) => {
     const portalBaseUrl = resolvePortalBaseUrl(notification.recipientType);
     const fullLink = notification.link ? `${portalBaseUrl}${notification.link}` : '';
 
-    // Resolver Reply-To da unidade organizacional se a notificação estiver associada a um ticket
+    // Resolver contexto do ticket e branding da organização
     let replyTo;
+    let ticket = null;
     let ticketNumber = notification.data?.ticketNumber || null;
+    let org = null;
+
+    if (notification.organizationId) {
+      org = await Organization.findByPk(notification.organizationId, {
+        attributes: ['id', 'name', 'slug', 'logo', 'primaryColor', 'settings'],
+      }).catch(() => null);
+    }
+
     if (notification.ticketId) {
-      const ticket = await Ticket.findByPk(notification.ticketId, {
-        attributes: ['id', 'ticketNumber', 'organizationId', 'directionId', 'departmentId', 'sectionId'],
-      });
+      ticket = await Ticket.findByPk(notification.ticketId, {
+        attributes: [
+          'id',
+          'ticketNumber',
+          'subject',
+          'status',
+          'priority',
+          'organizationId',
+          'clientId',
+          'assigneeId',
+          'requesterType',
+          'requesterId',
+          'requesterUserId',
+          'requesterOrgUserId',
+          'requesterClientUserId',
+          'categoryId',
+          'directionId',
+          'departmentId',
+          'sectionId',
+          'createdAt',
+        ],
+      }).catch(() => null);
       if (ticket) {
         ticketNumber = ticketNumber || ticket.ticketNumber;
         replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
       }
     }
 
-    // Criar HTML do email (com escape seguro contra XSS / quebra de layout)
-    const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="UTF-8">
-        <style>
-          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-          .header { background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); color: white; padding: 20px; border-radius: 8px 8px 0 0; }
-          .content { background: #f9f9f9; padding: 20px; border-radius: 0 0 8px 8px; }
-          .button { display: inline-block; padding: 12px 24px; background: #2563eb; color: white; text-decoration: none; border-radius: 6px; margin-top: 15px; }
-          .footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }
-          .priority-high { border-left: 4px solid #ef4444; padding-left: 12px; }
-          .priority-normal { border-left: 4px solid #3b82f6; padding-left: 12px; }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <div class="header">
-            <h2 style="margin: 0;">T-Desk</h2>
-          </div>
-          <div class="content">
-            <p>Olá <strong>${escapeHtml(recipient.name)}</strong>,</p>
-            <div class="priority-${notification.priority === 'high' ? 'high' : 'normal'}">
-              <h3>${escapeHtml(notification.title)}</h3>
-              <p>${formatSafeHtmlText(notification.message)}</p>
-            </div>
-            ${fullLink ? `<a href="${fullLink}" class="button">Ver Detalhes</a>` : ''}
-          </div>
-          <div class="footer">
-            <p>Esta é uma notificação automática do T-Desk.</p>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
+    const ticketCtx = ticket
+      ? await loadTicketEmailContext(ticket, { organization: org })
+      : {
+          organizationName: org?.name || process.env.SYSTEM_NAME || 'T-Desk',
+          primaryColor: org?.primaryColor || '#2563eb',
+          logoUrl: org?.logo || null,
+          timezone: org?.settings?.timezone || 'Africa/Luanda',
+        };
 
-    const text = `${notification.title}\n\n${notification.message}\n\n${fullLink ? `Ver detalhes: ${fullLink}` : ''}`;
+    const badgeByType = {
+      ticket_created: { text: 'Novo Ticket', tone: 'info' },
+      ticket_assigned: { text: 'Atribuição', tone: 'primary' },
+      ticket_status_changed: { text: 'Estado Alterado', tone: 'warning' },
+      ticket_resolved: { text: 'Resolvido', tone: 'success' },
+      comment_added: { text: 'Novo Comentário', tone: 'primary' },
+      sla_warning: { text: 'Aviso SLA', tone: 'warning' },
+      sla_violated: { text: 'SLA Violado', tone: 'danger' },
+      ticket_updated: { text: 'Atualização', tone: 'info' },
+    };
+    const eventBadge = badgeByType[notification.type] || {
+      text: notification.priority === 'high' ? 'Prioritário' : 'Notificação',
+      tone: notification.priority === 'high' ? 'danger' : 'info',
+    };
+
+    const messageBlockHtml = buildMessageBlockHtml({
+      contentHtml: `<p style="margin:0 0 6px 0;font-weight:700;color:#111827;">${escapeHtml(notification.title)}</p><div>${formatSafeHtmlText(notification.message || '')}</div>`,
+      accentColor: notification.priority === 'high' ? '#dc2626' : ticketCtx.primaryColor,
+      timezone: ticketCtx.timezone,
+    });
+
+    const ticketMetadataHtml = ticket
+      ? buildTicketMetadataCardHtml(ticket, {
+          ...ticketCtx,
+          showUnassigned: notification.recipientType === 'organization',
+        })
+      : '';
+
+    const canReply = Boolean(replyTo && ticket);
+    const html = renderEnterpriseEmail({
+      preheader: `${notification.title} — ${String(notification.message || '').slice(0, 100)}`,
+      organizationName: ticketCtx.organizationName,
+      logoUrl: ticketCtx.logoUrl,
+      primaryColor: ticketCtx.primaryColor,
+      badgeText: eventBadge.text,
+      badgeTone: eventBadge.tone,
+      title: notification.title,
+      subtitle: ticket ? `Ticket #${ticket.ticketNumber} — ${ticket.subject || 'Sem assunto'}` : '',
+      greeting: `Olá <strong>${escapeHtml(recipient.name)}</strong>,`,
+      bodyHtml: messageBlockHtml,
+      ticketMetadataHtml,
+      ctaLabel: ticket ? `Abrir Ticket #${ticket.ticketNumber}` : 'Ver Detalhes no Portal',
+      ctaUrl: fullLink,
+      canReplyByEmail: canReply,
+      replyToAddress: replyTo || '',
+      showReplyAboveLine: canReply,
+      footerReason: `Notificação enviada para ${recipient.email} através de ${ticketCtx.organizationName}.`,
+    });
+
+    const text = [
+      notification.title,
+      '',
+      notification.message,
+      ticket ? `\nTicket: #${ticket.ticketNumber} — ${ticket.subject || ''}` : '',
+      fullLink ? `\nVer detalhes: ${fullLink}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     // Enviar email usando o servidor configurado da organização (multi-tenant)
     const result = await sendEmail({

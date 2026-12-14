@@ -475,13 +475,18 @@ class SLAMonitor {
 
     // Notificar agente responsável
     if (ticket.assignee?.email) {
-      await emailProcessor.sendTicketUpdate(ticket, {
-        slaWarning: {
-          type,
-          percentage,
-          timeRemaining: this.calculateTimeRemaining(ticket, type)
-        }
-      }, ticket.assignee.email);
+      await emailProcessor.sendTicketUpdate(
+        ticket,
+        {
+          slaWarning: {
+            type,
+            percentage,
+            timeRemaining: this.calculateTimeRemaining(ticket, type)
+          }
+        },
+        ticket.assignee.email,
+        { recipientType: 'organization', recipientName: ticket.assignee.name || '' }
+      );
     }
 
     // Notificar via WebSocket
@@ -514,11 +519,14 @@ class SLAMonitor {
   }
 
   async sendViolationNotifications(ticket, type) {
-    const recipients = [];
+    const recipientsMap = new Map();
 
     // Adicionar agente responsável
     if (ticket.assignee?.email) {
-      recipients.push(ticket.assignee.email);
+      recipientsMap.set(ticket.assignee.email.toLowerCase(), {
+        email: ticket.assignee.email,
+        name: ticket.assignee.name || ''
+      });
     }
 
     // Adicionar gerentes se necessário
@@ -533,18 +541,28 @@ class SLAMonitor {
       });
 
       managers.forEach(manager => {
-        if (manager.email) recipients.push(manager.email);
+        if (manager.email) {
+          const key = manager.email.toLowerCase();
+          if (!recipientsMap.has(key)) {
+            recipientsMap.set(key, { email: manager.email, name: manager.name || '' });
+          }
+        }
       });
     }
 
-    // Enviar notificações
-    for (const email of recipients) {
-      await emailProcessor.sendTicketUpdate(ticket, {
-        slaViolation: {
-          type,
-          violatedAt: new Date()
-        }
-      }, email);
+    // Enviar notificações (sem duplicar caso o agente seja também org-admin)
+    for (const recipient of recipientsMap.values()) {
+      await emailProcessor.sendTicketUpdate(
+        ticket,
+        {
+          slaViolation: {
+            type,
+            violatedAt: new Date()
+          }
+        },
+        recipient.email,
+        { recipientType: 'organization', recipientName: recipient.name }
+      );
     }
 
     import('../modules/itsm/omnichannelService.js')

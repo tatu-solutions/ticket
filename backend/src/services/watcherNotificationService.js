@@ -8,6 +8,14 @@ import { OrganizationUser } from '../modules/models/index.js';
 import logger from '../config/logger.js';
 import { sendEmail } from '../config/email.js';
 import emailRouterService from './emailRouterService.js';
+import { escapeHtml } from '../utils/emailInboundUtils.js';
+import {
+  formatTicketStatus,
+  buildTicketMetadataCardHtml,
+  buildMessageBlockHtml,
+  renderEnterpriseEmail,
+  loadTicketEmailContext,
+} from './emailLayoutBuilder.js';
 
 /**
  * Notificar todos os watchers sobre criação/atualização de ticket
@@ -26,10 +34,11 @@ export const notifyTicketWatchers = async (ticket, eventType = 'created', additi
     });
 
     const isInternalNote = Boolean(additionalData?.isInternal);
+    const isInternalTimerEvent = ['timer_started', 'timer_paused', 'timer_stopped'].includes(eventType);
     const promises = [];
 
-    // 1. NOTIFICAR CLIENT WATCHERS (emails externos) - NUNCA enviar em notas internas
-    if (!isInternalNote && ticket.clientWatchers && ticket.clientWatchers.length > 0) {
+    // 1. NOTIFICAR CLIENT WATCHERS (emails externos) - NUNCA enviar em notas internas ou eventos de cronómetro interno
+    if (!isInternalNote && !isInternalTimerEvent && ticket.clientWatchers && ticket.clientWatchers.length > 0) {
       logger.info(`📧 Notificando ${ticket.clientWatchers.length} client watchers por email`);
       
       for (const email of ticket.clientWatchers) {
@@ -63,7 +72,7 @@ export const notifyTicketWatchers = async (ticket, eventType = 'created', additi
       if (!isAlreadyWatcher) {
         promises.push(createOrgWatcherNotification(ticket.requesterOrgUserId, ticket, eventType, additionalData));
       }
-    } else if (!isInternalNote && !additionalData?.skipClientRequesterEmail && ticket.requesterType === 'client' && ticket.requester?.email) {
+    } else if (!isInternalNote && !isInternalTimerEvent && !additionalData?.skipClientRequesterEmail && ticket.requesterType === 'client' && ticket.requester?.email) {
       // Se for cliente, enviar email direto (exceto quando já enviado via email de resposta com threading)
       const isAlreadyWatcher = ticket.clientWatchers?.includes(ticket.requester.email);
       if (!isAlreadyWatcher) {
@@ -119,21 +128,40 @@ const createOrgWatcherNotification = async (userId, ticket, eventType, additiona
  */
 const sendWatcherEmail = async (email, ticket, eventType, watcherType, additionalData = {}) => {
   try {
-    const subject = `[#${ticket.ticketNumber}] ${getEmailSubject(eventType)}`;
-    const html = generateWatcherEmailBody(ticket, eventType, watcherType, additionalData);
-    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
+    const ticketSubject = ticket.subject || 'Sem assunto';
+    const eventLabel = getEmailSubject(eventType);
+    const subject = `[#${ticket.ticketNumber}] ${eventLabel} — ${ticketSubject}`;
+    const [replyTo, ctx] = await Promise.all([
+      emailRouterService.getTicketReplyToAddress(ticket),
+      loadTicketEmailContext(ticket),
+    ]);
+
+    const html = generateWatcherEmailBody(ticket, eventType, watcherType, additionalData, {
+      ...ctx,
+      replyTo: replyTo || '',
+    });
+
+    const isClientPortal = watcherType === 'client' || watcherType === 'client_requester';
+    const portalBase = (
+      isClientPortal
+        ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
+        : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+    ).replace(/\/+$/, '');
+    const ticketUrl = `${portalBase}/tickets/${ticket.id}`;
 
     const result = await sendEmail({
       organizationId: ticket.organizationId,
+      ticketId: ticket.id,
+      ticketNumber: ticket.ticketNumber,
       to: email,
-      replyTo,
-      subject: subject,
+      replyTo: replyTo || undefined,
+      subject,
       headers: {
         'X-TDesk-Auto-Generated': 'true',
         'X-TDesk-Ticket-Number': ticket.ticketNumber,
       },
-      html: html,
-      text: `${subject}\n\n${getNotificationMessage(ticket, eventType, additionalData)}`
+      html,
+      text: `${subject}\n\n${getNotificationMessage(ticket, eventType, additionalData)}\n\nVer ticket: ${ticketUrl}`
     });
 
     if (result.success) {
@@ -193,7 +221,7 @@ const getNotificationMessage = (ticket, eventType, additionalData = {}) => {
     created: `O ticket "${subject}" foi criado e você está sendo notificado como observador.`,
     updated: `O ticket "${subject}" foi atualizado.`,
     commented: `Um novo comentário foi adicionado ao ticket "${subject}".`,
-    status_changed: `O status do ticket "${subject}" foi alterado para ${ticket.status}.`,
+    status_changed: `O estado do ticket "${subject}" foi alterado para ${formatTicketStatus(ticket.status).label}.`,
     assigned: `O ticket "${subject}" foi atribuído.`,
     resolved: `O ticket "${subject}" foi resolvido.`,
     timer_started: `${additionalData.startedBy || 'Um técnico'} iniciou o cronômetro no ticket "${subject}".`,
@@ -223,50 +251,65 @@ const getEmailSubject = (eventType) => {
 };
 
 /**
- * Gerar corpo do email para watchers
+ * Gerar corpo do email para watchers (Layout Enterprise + proteção XSS + portal correto)
  */
-const generateWatcherEmailBody = (ticket, eventType, watcherType, additionalData = {}) => {
-  const baseUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+export const generateWatcherEmailBody = (ticket, eventType, watcherType, additionalData = {}, context = {}) => {
+  const isClientPortal = watcherType === 'client' || watcherType === 'client_requester';
+  const baseUrl = (
+    isClientPortal
+      ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
+      : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+  ).replace(/\/+$/, '');
   const ticketUrl = `${baseUrl}/tickets/${ticket.id}`;
 
-  return `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: white;">
-      <div style="background: #2563eb; color: white; padding: 20px; text-align: center;">
-        <h1 style="margin: 0; font-size: 24px;">${getEmailSubject(eventType)}</h1>
-        <p style="margin: 8px 0 0 0; opacity: 0.9;">T-Desk Sistema</p>
-      </div>
-      
-      <div style="padding: 30px 20px;">
-        <h2 style="color: #1f2937; margin-bottom: 20px;">
-          ${getNotificationTitle(ticket, eventType)}
-        </h2>
-        
-        <div style="background: #f3f4f6; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
-          <p><strong>Número:</strong> ${ticket.ticketNumber}</p>
-          <p><strong>Assunto:</strong> ${ticket.subject || 'Sem assunto'}</p>
-          <p><strong>Status:</strong> ${ticket.status}</p>
-          <p><strong>Prioridade:</strong> ${ticket.priority}</p>
-        </div>
-        
-        <p style="color: #4b5563; line-height: 1.6;">
-          ${getNotificationMessage(ticket, eventType, additionalData)}
-        </p>
-        
-        <div style="text-align: center; margin: 30px 0;">
-          <a href="${ticketUrl}" style="background: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">
-            Ver Ticket Completo
-          </a>
-        </div>
-        
-        <div style="border-top: 1px solid #e5e7eb; padding-top: 20px; margin-top: 30px; color: #6b7280; font-size: 14px;">
-          <p>Você está recebendo este email porque foi adicionado como observador deste ticket.</p>
-          <p>© 2025 T-Desk - Sistema de Gestão de Tickets</p>
-        </div>
-      </div>
-    </div>
-  `;
+  const eventToneMap = {
+    created: 'info',
+    commented: 'primary',
+    status_changed: 'warning',
+    assigned: 'info',
+    resolved: 'success',
+    updated: 'info',
+  };
+
+  const message = getNotificationMessage(ticket, eventType, additionalData);
+  const commentText = additionalData?.comment || additionalData?.content || '';
+  const bodyHtml = commentText
+    ? buildMessageBlockHtml({
+        authorName: additionalData?.authorName || '',
+        content: commentText,
+        accentColor: context.primaryColor,
+        timezone: context.timezone,
+      })
+    : '';
+
+  const metadataHtml = buildTicketMetadataCardHtml(ticket, context);
+  const canReply = Boolean(context.replyTo);
+
+  return renderEnterpriseEmail({
+    preheader: `${getEmailSubject(eventType)} — Ticket #${ticket.ticketNumber}: ${ticket.subject || 'Sem assunto'}`,
+    organizationName: context.organizationName || process.env.SYSTEM_NAME || 'T-Desk',
+    logoUrl: context.logoUrl || null,
+    primaryColor: context.primaryColor || '#2563eb',
+    badgeText: getEmailSubject(eventType),
+    badgeTone: eventToneMap[eventType] || 'info',
+    title: getNotificationTitle(ticket, eventType),
+    subtitle: ticket.subject || 'Sem assunto',
+    introHtml: escapeHtml(message),
+    bodyHtml,
+    ticketMetadataHtml: metadataHtml,
+    ctaLabel: `Ver Ticket #${ticket.ticketNumber}`,
+    ctaUrl: ticketUrl,
+    canReplyByEmail: canReply,
+    replyToAddress: context.replyTo || '',
+    showReplyAboveLine: canReply,
+    footerReason:
+      watcherType === 'client_requester'
+        ? 'Recebeu este email porque é o solicitante deste ticket.'
+        : 'Recebeu este email porque foi adicionado como observador deste ticket.',
+  });
 };
 
 export default {
-  notifyTicketWatchers
+  notifyTicketWatchers,
+  generateWatcherEmailBody,
 };

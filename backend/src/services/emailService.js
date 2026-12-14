@@ -1,6 +1,16 @@
 import { sendEmail } from '../config/email.js';
 import emailRouterService from './emailRouterService.js';
-import { escapeHtml, formatSafeHtmlText } from '../utils/emailInboundUtils.js';
+import { escapeHtml } from '../utils/emailInboundUtils.js';
+import {
+  formatTicketStatus,
+  formatTicketPriority,
+  renderBadgePill,
+  buildTicketMetadataCardHtml,
+  buildChangesListHtml,
+  buildMessageBlockHtml,
+  renderEnterpriseEmail,
+  loadTicketEmailContext,
+} from './emailLayoutBuilder.js';
 import logger from '../config/logger.js';
 
 const getOrgPortalUrl = () =>
@@ -9,96 +19,34 @@ const getOrgPortalUrl = () =>
 const getClientPortalUrl = () =>
   (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com').replace(/\/+$/, '');
 
-/**
- * Template base HTML para emails
- */
-const baseTemplate = (title, content) => `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      line-height: 1.6;
-      color: #333;
-      background-color: #f4f4f4;
-      margin: 0;
-      padding: 0;
-    }
-    .container {
-      max-width: 600px;
-      margin: 20px auto;
-      background: white;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    }
-    .header {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-      padding: 30px;
-      text-align: center;
-    }
-    .header h1 {
-      margin: 0;
-      font-size: 24px;
-    }
-    .content {
-      padding: 30px;
-    }
-    .button {
-      display: inline-block;
-      padding: 12px 24px;
-      background: #667eea;
-      color: white;
-      text-decoration: none;
-      border-radius: 6px;
-      margin: 20px 0;
-    }
-    .footer {
-      background: #f9f9f9;
-      padding: 20px;
-      text-align: center;
-      font-size: 12px;
-      color: #666;
-      border-top: 1px solid #eee;
-    }
-    .ticket-info {
-      background: #f9f9f9;
-      border-left: 4px solid #667eea;
-      padding: 15px;
-      margin: 20px 0;
-    }
-    .badge {
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 12px;
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .badge-high { background: #fee; color: #c33; }
-    .badge-medium { background: #fef3cd; color: #856404; }
-    .badge-low { background: #d1ecf1; color: #0c5460; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>${title}</h1>
-    </div>
-    <div class="content">
-      ${content}
-    </div>
-    <div class="footer">
-      <p>Este é um email automático do T-Desk. Por favor não responda.</p>
-      <p>&copy; ${new Date().getFullYear()} T-Desk. Todos os direitos reservados.</p>
-    </div>
-  </div>
-</body>
-</html>
-`;
+const getBackofficePortalUrl = () =>
+  (process.env.BACKOFFICE_PORTAL_URL || 'https://tdesk-backoffice.tatusolutions.com').replace(/\/+$/, '');
+
+const getSaasPortalUrl = () =>
+  (process.env.SAAS_PORTAL_URL || 'https://tdesk.tatusolutions.com').replace(/\/+$/, '');
+
+const loadOrgBranding = async (organizationId) => {
+  const fallback = {
+    organizationName: process.env.SYSTEM_NAME || 'T-Desk',
+    primaryColor: '#2563eb',
+    logoUrl: null,
+  };
+  if (!organizationId) return fallback;
+  try {
+    const { Organization } = await import('../modules/models/index.js');
+    const org = await Organization.findByPk(organizationId, {
+      attributes: ['id', 'name', 'logo', 'primaryColor'],
+    });
+    if (!org) return fallback;
+    return {
+      organizationName: org.name || fallback.organizationName,
+      primaryColor: org.primaryColor || fallback.primaryColor,
+      logoUrl: org.logo || null,
+    };
+  } catch {
+    return fallback;
+  }
+};
 
 /**
  * Notificar criação de novo ticket
@@ -106,43 +54,67 @@ const baseTemplate = (title, content) => `
 export const notifyNewTicket = async (ticket, requester, assignee) => {
   try {
     const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
-    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
-    
-    const content = `
-      <p>Olá${assignee ? ` <strong>${escapeHtml(assignee.name)}</strong>` : ''},</p>
-      <p>Um novo ticket foi criado${assignee ? ' e atribuído a você' : ''}:</p>
-      
-      <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)}</p>
-        <p><strong>Assunto:</strong> ${escapeHtml(ticket.subject)}</p>
-        <p><strong>Prioridade:</strong> <span class="badge badge-${escapeHtml(ticket.priority?.toLowerCase() || 'medium')}">${escapeHtml(ticket.priority || 'Média')}</span></p>
-        <p><strong>Solicitante:</strong> ${escapeHtml(requester?.name)} (${escapeHtml(requester?.email)})</p>
-      </div>
-      
-      <p><strong>Descrição:</strong></p>
-      <p>${formatSafeHtmlText(ticket.description)}</p>
-      
-      <a href="${ticketUrl}" class="button">Ver Ticket</a>
-    `;
+    const [replyTo, ctx] = await Promise.all([
+      emailRouterService.getTicketReplyToAddress(ticket),
+      loadTicketEmailContext(ticket),
+    ]);
+
+    const priorityMeta = formatTicketPriority(ticket.priority);
+    const metadataHtml = buildTicketMetadataCardHtml(ticket, {
+      ...ctx,
+      requesterName: requester?.name || ctx.requesterName,
+      assigneeName: assignee?.name || ctx.assigneeName,
+      showUnassigned: true,
+    });
+
+    const descriptionHtml = ticket.description
+      ? buildMessageBlockHtml({
+          authorName: requester?.name || ctx.requesterName || 'Solicitante',
+          authorRole: requester?.email || '',
+          timestamp: ticket.createdAt || new Date(),
+          content: ticket.description,
+          accentColor: ctx.primaryColor,
+          timezone: ctx.timezone,
+        })
+      : '';
+
+    const html = renderEnterpriseEmail({
+      preheader: `Novo ticket #${ticket.ticketNumber} (${priorityMeta.label}): ${ticket.subject || 'Sem assunto'}`,
+      organizationName: ctx.organizationName,
+      logoUrl: ctx.logoUrl,
+      primaryColor: ctx.primaryColor,
+      badgeText: 'Novo Ticket',
+      badgeTone: 'info',
+      title: `Novo Ticket #${ticket.ticketNumber}`,
+      subtitle: ticket.subject || 'Sem assunto',
+      greeting: `Olá${assignee?.name ? ` <strong>${escapeHtml(assignee.name)}</strong>` : ''},`,
+      introHtml: `Um novo pedido de suporte foi aberto${assignee ? ' e atribuído a si' : ''}:`,
+      bodyHtml: descriptionHtml,
+      ticketMetadataHtml: metadataHtml,
+      ctaLabel: `Abrir Ticket #${ticket.ticketNumber}`,
+      ctaUrl: ticketUrl,
+      canReplyByEmail: Boolean(replyTo),
+      replyToAddress: replyTo || '',
+      showReplyAboveLine: Boolean(replyTo),
+      footerReason: 'Recebeu este email porque é o responsável ou membro da equipa deste ticket.',
+    });
 
     const recipients = [];
-    
-    // Enviar para agente atribuído
     if (assignee?.email) {
       recipients.push(assignee.email);
     }
-    
+
     for (const email of recipients) {
       await sendEmail({
         organizationId: ticket.organizationId || null,
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
-        replyTo,
+        replyTo: replyTo || undefined,
         to: email,
-        subject: `[#${ticket.ticketNumber}] Novo Ticket - ${ticket.subject}`,
+        subject: `[#${ticket.ticketNumber}] Novo Ticket — ${ticket.subject}`,
         headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
-        html: baseTemplate('Novo Ticket Criado', content),
-        text: `Novo ticket #${ticket.ticketNumber}: ${ticket.subject}\n\nDescrição: ${ticket.description}`
+        html,
+        text: `Novo ticket #${ticket.ticketNumber}: ${ticket.subject}\nPrioridade: ${priorityMeta.label}\nSolicitante: ${requester?.name || ''} (${requester?.email || ''})\n\nDescrição:\n${ticket.description || ''}\n\nAbrir ticket: ${ticketUrl}`,
       });
     }
 
@@ -158,34 +130,58 @@ export const notifyNewTicket = async (ticket, requester, assignee) => {
 export const notifyNewComment = async (ticket, comment, author, recipients) => {
   try {
     const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
-    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
-    
-    const content = `
-      <p>Olá,</p>
-      <p><strong>${escapeHtml(author?.name)}</strong> adicionou um ${comment.isInternal ? 'comentário interno' : 'comentário'} ao ticket:</p>
-      
-      <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)} - ${escapeHtml(ticket.subject)}</p>
-        ${comment.isInternal ? '<p><strong>🔒 Comentário Interno</strong> (visível apenas para agentes)</p>' : ''}
-      </div>
-      
-      <p><strong>Comentário:</strong></p>
-      <p>${formatSafeHtmlText(comment.content)}</p>
-      
-      <a href="${ticketUrl}" class="button">Ver Ticket</a>
-    `;
+    const [replyTo, ctx] = await Promise.all([
+      emailRouterService.getTicketReplyToAddress(ticket),
+      loadTicketEmailContext(ticket),
+    ]);
+
+    const commentBlock = buildMessageBlockHtml({
+      authorName: author?.name || 'Utilizador',
+      timestamp: comment.createdAt || new Date(),
+      content: comment.content || '',
+      isInternal: Boolean(comment.isInternal),
+      accentColor: ctx.primaryColor,
+      timezone: ctx.timezone,
+    });
+    const metadataHtml = buildTicketMetadataCardHtml(ticket, ctx);
+    const canReply = !comment.isInternal && Boolean(replyTo);
+
+    const html = renderEnterpriseEmail({
+      preheader: `${author?.name || 'Utilizador'} comentou no ticket #${ticket.ticketNumber}: ${String(comment.content || '').slice(0, 90)}`,
+      organizationName: ctx.organizationName,
+      logoUrl: ctx.logoUrl,
+      primaryColor: ctx.primaryColor,
+      badgeText: comment.isInternal ? 'Nota Interna' : 'Novo Comentário',
+      badgeTone: comment.isInternal ? 'warning' : 'primary',
+      title: comment.isInternal
+        ? `Nova Nota Interna — #${ticket.ticketNumber}`
+        : `Novo Comentário — #${ticket.ticketNumber}`,
+      subtitle: ticket.subject || 'Sem assunto',
+      greeting: 'Olá,',
+      introHtml: `<strong>${escapeHtml(author?.name || 'Um utilizador')}</strong> adicionou ${comment.isInternal ? 'uma nota interna' : 'um comentário'} ao ticket:`,
+      bodyHtml: commentBlock,
+      ticketMetadataHtml: metadataHtml,
+      ctaLabel: `Ver Ticket #${ticket.ticketNumber}`,
+      ctaUrl: ticketUrl,
+      canReplyByEmail: canReply,
+      replyToAddress: replyTo || '',
+      showReplyAboveLine: canReply,
+      footerReason: comment.isInternal
+        ? 'Nota interna visível apenas para membros da equipa.'
+        : 'Recebeu este email por estar associado a este ticket.',
+    });
 
     for (const email of recipients) {
       await sendEmail({
         organizationId: ticket.organizationId || null,
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
-        replyTo,
+        replyTo: canReply ? replyTo : undefined,
         to: email,
-        subject: `[#${ticket.ticketNumber}] Novo comentário`,
+        subject: `[#${ticket.ticketNumber}] ${comment.isInternal ? '🔒 Nota interna' : 'Novo comentário'} — ${ticket.subject || 'Ticket'}`,
         headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
-        html: baseTemplate('Novo Comentário', content),
-        text: `${author?.name || 'Utilizador'} comentou no ticket #${ticket.ticketNumber}:\n\n${comment.content}`
+        html,
+        text: `${author?.name || 'Utilizador'} comentou no ticket #${ticket.ticketNumber} (${ticket.subject}):\n\n${comment.content}\n\nVer ticket: ${ticketUrl}`,
       });
     }
 
@@ -201,40 +197,55 @@ export const notifyNewComment = async (ticket, comment, author, recipients) => {
 export const notifyStatusChange = async (ticket, oldStatus, newStatus, changedBy, recipients) => {
   try {
     const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
-    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
-    
-    const statusLabels = {
-      novo: 'Novo',
-      em_progresso: 'Em Progresso',
-      aguardando_cliente: 'Aguardando Cliente',
-      resolvido: 'Resolvido',
-      fechado: 'Fechado'
-    };
+    const [replyTo, ctx] = await Promise.all([
+      emailRouterService.getTicketReplyToAddress(ticket),
+      loadTicketEmailContext(ticket),
+    ]);
 
-    const content = `
-      <p>Olá,</p>
-      <p>O status do ticket foi alterado por <strong>${escapeHtml(changedBy?.name)}</strong>:</p>
-      
-      <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)} - ${escapeHtml(ticket.subject)}</p>
-        <p><strong>Status Anterior:</strong> ${escapeHtml(statusLabels[oldStatus] || oldStatus)}</p>
-        <p><strong>Novo Status:</strong> ${escapeHtml(statusLabels[newStatus] || newStatus)}</p>
-      </div>
-      
-      <a href="${ticketUrl}" class="button">Ver Ticket</a>
-    `;
+    const oldMeta = formatTicketStatus(oldStatus);
+    const newMeta = formatTicketStatus(newStatus);
+
+    const changesHtml = buildChangesListHtml([
+      {
+        label: 'Estado',
+        fromHtml: renderBadgePill(oldMeta.label, oldMeta),
+        toHtml: renderBadgePill(newMeta.label, newMeta),
+      },
+      ...(changedBy?.name ? [{ label: 'Alterado por', to: changedBy.name }] : []),
+    ]);
+    const metadataHtml = buildTicketMetadataCardHtml({ ...ticket, status: newStatus }, ctx);
+
+    const html = renderEnterpriseEmail({
+      preheader: `Estado alterado de ${oldMeta.label} para ${newMeta.label} no ticket #${ticket.ticketNumber}`,
+      organizationName: ctx.organizationName,
+      logoUrl: ctx.logoUrl,
+      primaryColor: ctx.primaryColor,
+      badgeText: newMeta.label,
+      badgeTone: newStatus === 'resolvido' ? 'success' : 'info',
+      title: `Estado Atualizado — #${ticket.ticketNumber}`,
+      subtitle: ticket.subject || 'Sem assunto',
+      greeting: 'Olá,',
+      introHtml: `O estado do ticket foi atualizado${changedBy?.name ? ` por <strong>${escapeHtml(changedBy.name)}</strong>` : ''}:`,
+      highlightHtml: changesHtml,
+      ticketMetadataHtml: metadataHtml,
+      ctaLabel: `Ver Ticket #${ticket.ticketNumber}`,
+      ctaUrl: ticketUrl,
+      canReplyByEmail: Boolean(replyTo),
+      replyToAddress: replyTo || '',
+      footerReason: 'Recebeu este email por acompanhar este ticket.',
+    });
 
     for (const email of recipients) {
       await sendEmail({
         organizationId: ticket.organizationId || null,
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
-        replyTo,
+        replyTo: replyTo || undefined,
         to: email,
-        subject: `[#${ticket.ticketNumber}] Status alterado para ${statusLabels[newStatus] || newStatus}`,
+        subject: `[#${ticket.ticketNumber}] Estado: ${newMeta.label} — ${ticket.subject || 'Ticket'}`,
         headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
-        html: baseTemplate('Status Alterado', content),
-        text: `O ticket #${ticket.ticketNumber} teve seu status alterado para ${statusLabels[newStatus] || newStatus}`
+        html,
+        text: `O ticket #${ticket.ticketNumber} (${ticket.subject}) teve o seu estado alterado de ${oldMeta.label} para ${newMeta.label}.\n\nVer ticket: ${ticketUrl}`,
       });
     }
 
@@ -252,34 +263,60 @@ export const notifyTicketAssignment = async (ticket, assignee, assignedBy) => {
     if (!assignee?.email) return;
 
     const ticketUrl = `${getOrgPortalUrl()}/tickets/${ticket.id}`;
-    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
-    
-    const content = `
-      <p>Olá <strong>${escapeHtml(assignee.name)}</strong>,</p>
-      <p>Um ticket foi atribuído a você por <strong>${escapeHtml(assignedBy?.name)}</strong>:</p>
-      
-      <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)}</p>
-        <p><strong>Assunto:</strong> ${escapeHtml(ticket.subject)}</p>
-        <p><strong>Prioridade:</strong> <span class="badge badge-${escapeHtml(ticket.priority?.toLowerCase() || 'medium')}">${escapeHtml(ticket.priority || 'Média')}</span></p>
-      </div>
-      
-      <p><strong>Descrição:</strong></p>
-      <p>${formatSafeHtmlText(ticket.description)}</p>
-      
-      <a href="${ticketUrl}" class="button">Ver Ticket</a>
-    `;
+    const [replyTo, ctx] = await Promise.all([
+      emailRouterService.getTicketReplyToAddress(ticket),
+      loadTicketEmailContext(ticket),
+    ]);
+
+    const priorityMeta = formatTicketPriority(ticket.priority);
+    const changesHtml = buildChangesListHtml([
+      { label: 'Responsável', to: assignee.name },
+      ...(assignedBy?.name ? [{ label: 'Atribuído por', to: assignedBy.name }] : []),
+    ]);
+    const descriptionHtml = ticket.description
+      ? buildMessageBlockHtml({
+          authorName: ctx.requesterName || 'Descrição inicial',
+          content: ticket.description,
+          accentColor: ctx.primaryColor,
+          timezone: ctx.timezone,
+        })
+      : '';
+    const metadataHtml = buildTicketMetadataCardHtml(ticket, {
+      ...ctx,
+      assigneeName: assignee.name,
+    });
+
+    const html = renderEnterpriseEmail({
+      preheader: `Ticket #${ticket.ticketNumber} (${priorityMeta.label}) atribuído a si — ${ticket.subject}`,
+      organizationName: ctx.organizationName,
+      logoUrl: ctx.logoUrl,
+      primaryColor: ctx.primaryColor,
+      badgeText: 'Atribuído a Si',
+      badgeTone: 'primary',
+      title: `Ticket Atribuído — #${ticket.ticketNumber}`,
+      subtitle: ticket.subject || 'Sem assunto',
+      greeting: `Olá <strong>${escapeHtml(assignee.name)}</strong>,`,
+      introHtml: `Um ticket foi atribuído a si${assignedBy?.name ? ` por <strong>${escapeHtml(assignedBy.name)}</strong>` : ''}:`,
+      highlightHtml: changesHtml,
+      bodyHtml: descriptionHtml,
+      ticketMetadataHtml: metadataHtml,
+      ctaLabel: `Atender Ticket #${ticket.ticketNumber}`,
+      ctaUrl: ticketUrl,
+      canReplyByEmail: Boolean(replyTo),
+      replyToAddress: replyTo || '',
+      footerReason: 'Recebeu este email porque este ticket foi atribuído à sua fila.',
+    });
 
     await sendEmail({
       organizationId: ticket.organizationId || null,
       ticketId: ticket.id,
       ticketNumber: ticket.ticketNumber,
-      replyTo,
+      replyTo: replyTo || undefined,
       to: assignee.email,
-      subject: `[#${ticket.ticketNumber}] Ticket atribuído a você`,
+      subject: `[#${ticket.ticketNumber}] Ticket atribuído a si — ${ticket.subject || 'Ticket'}`,
       headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
-      html: baseTemplate('Ticket Atribuído', content),
-      text: `O ticket #${ticket.ticketNumber} foi atribuído a você`
+      html,
+      text: `O ticket #${ticket.ticketNumber} (${ticket.subject}) foi atribuído a si.\nPrioridade: ${priorityMeta.label}\n\nAbrir ticket: ${ticketUrl}`,
     });
 
     logger.info(`Notificação de atribuição enviada para ${assignee.email}`);
@@ -296,33 +333,55 @@ export const notifyRequesterResponse = async (ticket, comment, agent) => {
     if (!ticket.requester?.email || comment.isInternal) return;
 
     const ticketUrl = `${getClientPortalUrl()}/tickets/${ticket.id}`;
-    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
-    
-    const content = `
-      <p>Olá <strong>${escapeHtml(ticket.requester.name)}</strong>,</p>
-      <p>Há uma nova resposta no seu ticket:</p>
-      
-      <div class="ticket-info">
-        <p><strong>Ticket:</strong> #${escapeHtml(ticket.ticketNumber)} - ${escapeHtml(ticket.subject)}</p>
-        <p><strong>Respondido por:</strong> ${escapeHtml(agent?.name)}</p>
-      </div>
-      
-      <p><strong>Resposta:</strong></p>
-      <p>${formatSafeHtmlText(comment.content)}</p>
-      
-      <a href="${ticketUrl}" class="button">Ver Ticket</a>
-    `;
+    const [replyTo, ctx] = await Promise.all([
+      emailRouterService.getTicketReplyToAddress(ticket),
+      loadTicketEmailContext(ticket),
+    ]);
+
+    const responseBlock = buildMessageBlockHtml({
+      authorName: agent?.name || 'Equipa de Suporte',
+      authorRole: 'Suporte',
+      timestamp: comment.createdAt || new Date(),
+      content: comment.content || '',
+      accentColor: ctx.primaryColor,
+      timezone: ctx.timezone,
+    });
+    const metadataHtml = buildTicketMetadataCardHtml(ticket, {
+      ...ctx,
+      requesterName: ticket.requester.name || ctx.requesterName,
+    });
+
+    const html = renderEnterpriseEmail({
+      preheader: `${agent?.name || 'Suporte'} respondeu ao seu ticket #${ticket.ticketNumber}: ${String(comment.content || '').slice(0, 90)}`,
+      organizationName: ctx.organizationName,
+      logoUrl: ctx.logoUrl,
+      primaryColor: ctx.primaryColor,
+      badgeText: 'Nova Resposta',
+      badgeTone: 'primary',
+      title: `Nova resposta no Ticket #${ticket.ticketNumber}`,
+      subtitle: ticket.subject || 'Sem assunto',
+      greeting: `Olá <strong>${escapeHtml(ticket.requester.name || 'Cliente')}</strong>,`,
+      introHtml: `<strong>${escapeHtml(agent?.name || 'A nossa equipa')}</strong> respondeu ao seu pedido de suporte:`,
+      bodyHtml: responseBlock,
+      ticketMetadataHtml: metadataHtml,
+      ctaLabel: `Ver Ticket #${ticket.ticketNumber}`,
+      ctaUrl: ticketUrl,
+      canReplyByEmail: Boolean(replyTo),
+      replyToAddress: replyTo || '',
+      showReplyAboveLine: Boolean(replyTo),
+      footerReason: 'Recebeu este email porque é o solicitante deste ticket.',
+    });
 
     await sendEmail({
       organizationId: ticket.organizationId || null,
       ticketId: ticket.id,
       ticketNumber: ticket.ticketNumber,
-      replyTo,
+      replyTo: replyTo || undefined,
       to: ticket.requester.email,
-      subject: `[#${ticket.ticketNumber}] Nova resposta no seu ticket`,
+      subject: `Re: [#${ticket.ticketNumber}] ${ticket.subject || 'Nova resposta no seu ticket'}`,
       headers: { 'X-TDesk-Auto-Generated': 'true', 'X-TDesk-Ticket-Number': ticket.ticketNumber },
-      html: baseTemplate('Nova Resposta', content),
-      text: `Há uma nova resposta no seu ticket #${ticket.ticketNumber}`
+      html,
+      text: `Olá ${ticket.requester.name || 'Cliente'},\n\n${agent?.name || 'A equipa de suporte'} respondeu ao ticket #${ticket.ticketNumber} (${ticket.subject}):\n\n${comment.content}\n\nVer ticket: ${ticketUrl}`,
     });
 
     logger.info(`Notificação de resposta enviada para solicitante: ${ticket.requester.email}`);
@@ -336,32 +395,41 @@ export const notifyRequesterResponse = async (ticket, comment, agent) => {
  */
 export const sendEmailVerification = async (email, name, token, organizationName) => {
   try {
-    const verificationUrl = `${process.env.FRONTEND_URL || 'http://localhost:5176'}/onboarding?verify=${token}&email=${encodeURIComponent(email)}`;
-    
-    const content = `
-      <p>Olá <strong>${name}</strong>,</p>
-      <p>Bem-vindo ao <strong>T-Desk</strong>! Para completar o registo da sua organização <strong>${organizationName}</strong>, precisa de verificar o seu email.</p>
-      
-      <div class="verification-code" style="background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; padding: 20px; text-align: center; margin: 20px 0;">
-        <h2 style="margin: 0; color: #495057; font-size: 32px; letter-spacing: 8px; font-family: 'Courier New', monospace;">${token}</h2>
-        <p style="margin: 10px 0 0 0; color: #6c757d; font-size: 14px;">Código de verificação</p>
+    const verificationUrl = `${getSaasPortalUrl()}/onboarding?verify=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
+
+    const codeBoxHtml = `
+      <div style="background-color:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:22px;text-align:center;margin:20px 0;">
+        <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">Código de Verificação</p>
+        <p style="margin:0;color:#0f172a;font-size:30px;font-weight:800;letter-spacing:8px;font-family:'Courier New',monospace;">${escapeHtml(token)}</p>
+        <p style="margin:10px 0 0 0;color:#64748b;font-size:12px;">Válido por 24 horas</p>
       </div>
-      
-      <p>Copie este código e cole no formulário de onboarding, ou clique no botão abaixo:</p>
-      
-      <a href="${verificationUrl}" class="button">Verificar Email</a>
-      
-      <p style="margin-top: 30px; font-size: 14px; color: #6c757d;">
-        Se não solicitou este registo, pode ignorar este email.<br>
-        Este código expira em 24 horas por motivos de segurança.
+      <p style="margin:0;font-size:13px;color:#6b7280;line-height:1.55;">
+        Se não solicitou este registo, pode ignorar este email em segurança.
       </p>
     `;
 
+    const html = renderEnterpriseEmail({
+      preheader: `Código de verificação ${token} para concluir o registo de ${organizationName}`,
+      organizationName: process.env.SYSTEM_NAME || 'T-Desk',
+      primaryColor: '#2563eb',
+      badgeText: 'Verificação',
+      badgeTone: 'info',
+      title: 'Verifique o seu email',
+      subtitle: `Ativação da organização ${organizationName}`,
+      greeting: `Olá <strong>${escapeHtml(name)}</strong>,`,
+      introHtml: `Bem-vindo ao <strong>T-Desk</strong>! Para concluir o registo da organização <strong>${escapeHtml(organizationName)}</strong>, introduza o código abaixo ou clique no botão:`,
+      bodyHtml: codeBoxHtml,
+      ctaLabel: 'Verificar Email Agora',
+      ctaUrl: verificationUrl,
+      canReplyByEmail: false,
+      footerReason: 'Email de segurança gerado durante o onboarding da sua conta.',
+    });
+
     await sendEmail({
       to: email,
-      subject: `Verifique seu email - ${organizationName} | T-Desk`,
-      html: baseTemplate('Verificação de Email', content),
-      text: `Código de verificação: ${token}. Use este código para completar o registo da sua organização ${organizationName} no T-Desk.`
+      subject: `Verifique o seu email — ${organizationName} | T-Desk`,
+      html,
+      text: `Código de verificação: ${token}. Use este código ou aceda a ${verificationUrl} para concluir o registo da organização ${organizationName} no T-Desk.`,
     });
 
     logger.info(`Email de verificação enviado para: ${email} (${organizationName})`);
@@ -375,40 +443,54 @@ export const sendEmailVerification = async (email, name, token, organizationName
 /**
  * Enviar email de boas-vindas após verificação
  */
-export const sendWelcomeEmail = async (email, name, organizationName, portalUrl, adminPassword) => {
+export const sendWelcomeEmail = async (email, name, organizationName, portalUrl, _adminPassword, options = {}) => {
   try {
-    const content = `
-      <p>Olá <strong>${name}</strong>,</p>
-      <p>🎉 <strong>Parabéns!</strong> A sua organização <strong>${organizationName}</strong> está pronta para usar o T-Desk!</p>
-      
-      <div class="info-box" style="background: #e8f5e8; border: 1px solid #c3e6c3; border-radius: 8px; padding: 20px; margin: 20px 0;">
-        <h3 style="margin: 0 0 15px 0; color: #155724;">🚀 Detalhes de Acesso</h3>
-        <p style="margin: 5px 0;"><strong>URL do Portal:</strong> <a href="${portalUrl}">${portalUrl}</a></p>
-        <p style="margin: 5px 0;"><strong>Email:</strong> ${email}</p>
-        <p style="margin: 5px 0;"><strong>Plano:</strong> Profissional (Trial de 14 dias)</p>
+    const safePortalUrl = portalUrl || getOrgPortalUrl();
+    const supportEmail = process.env.SUPPORT_EMAIL || process.env.SMTP_FROM || 'suporte@tatusolutions.com';
+    const planText = options.planName
+      ? `${options.planName}${options.trialDays ? ` (Trial de ${options.trialDays} dias)` : ''}`
+      : 'Ativo conforme plano selecionado';
+
+    const bodyHtml = `
+      <div style="background-color:#ecfdf5;border:1px solid #a7f3d0;border-left:4px solid #10b981;border-radius:8px;padding:18px;margin:18px 0;">
+        <p style="margin:0 0 10px 0;font-size:14px;font-weight:700;color:#065f46;">🚀 Detalhes de Acesso</p>
+        <p style="margin:4px 0;font-size:14px;color:#1f2937;"><strong>Portal:</strong> <a href="${escapeHtml(safePortalUrl)}" style="color:#047857;">${escapeHtml(safePortalUrl)}</a></p>
+        <p style="margin:4px 0;font-size:14px;color:#1f2937;"><strong>Email:</strong> ${escapeHtml(email)}</p>
+        <p style="margin:4px 0;font-size:14px;color:#1f2937;"><strong>Plano:</strong> ${escapeHtml(planText)}</p>
       </div>
-      
-      <p><strong>Próximos passos:</strong></p>
-      <ul style="line-height: 1.8;">
-        <li>Acesse o seu portal usando o link acima</li>
-        <li>Configure a estrutura da sua organização (departamentos, utilizadores)</li>
-        <li>Personalize as configurações do sistema</li>
-        <li>Comece a usar o sistema de tickets</li>
+      <p style="margin:16px 0 8px 0;font-size:14px;font-weight:700;color:#111827;">Próximos passos recomendados:</p>
+      <ul style="margin:0 0 16px 0;padding-left:20px;font-size:14px;color:#374151;line-height:1.8;">
+        <li>Aceda ao seu portal organizacional e personalize a marca (logo e cores)</li>
+        <li>Configure departamentos, equipas e canais de email de atendimento</li>
+        <li>Convide os técnicos e registe os seus clientes</li>
       </ul>
-      
-      <a href="${portalUrl}" class="button">Acessar Portal</a>
-      
-      <div class="support-info" style="background: #f8f9fa; border-left: 4px solid #667eea; padding: 15px; margin: 30px 0;">
-        <p style="margin: 0;"><strong>Precisa de ajuda?</strong></p>
-        <p style="margin: 5px 0 0 0;">Nossa equipa de suporte está pronta para ajudar: <a href="mailto:suporte@t-desk.com">suporte@t-desk.com</a></p>
+      <div style="background-color:#f8fafc;border-left:4px solid #2563eb;padding:14px 16px;border-radius:6px;font-size:13px;color:#475569;">
+        <strong>Precisa de apoio?</strong> Contacte a nossa equipa através de <a href="mailto:${escapeHtml(supportEmail)}" style="color:#2563eb;">${escapeHtml(supportEmail)}</a>.
       </div>
     `;
 
+    const html = renderEnterpriseEmail({
+      preheader: `A sua organização ${organizationName} está pronta no T-Desk!`,
+      organizationName: process.env.SYSTEM_NAME || 'T-Desk',
+      primaryColor: '#2563eb',
+      badgeText: 'Conta Ativa',
+      badgeTone: 'success',
+      title: 'Bem-vindo ao T-Desk!',
+      subtitle: `${organizationName} pronta para operar`,
+      greeting: `Olá <strong>${escapeHtml(name)}</strong>,`,
+      introHtml: `🎉 <strong>Parabéns!</strong> O ambiente da organização <strong>${escapeHtml(organizationName)}</strong> já foi provisionado e está pronto a utilizar.`,
+      bodyHtml,
+      ctaLabel: 'Aceder ao Portal',
+      ctaUrl: safePortalUrl,
+      canReplyByEmail: false,
+      footerReason: 'Email de boas-vindas da plataforma T-Desk.',
+    });
+
     await sendEmail({
       to: email,
-      subject: `🎉 Bem-vindo ao T-Desk - ${organizationName}`,
-      html: baseTemplate('Bem-vindo ao T-Desk!', content),
-      text: `Bem-vindo ao T-Desk! Sua organização ${organizationName} está pronta. Acesse: ${portalUrl}`
+      subject: `Bem-vindo ao T-Desk — ${organizationName}`,
+      html,
+      text: `Bem-vindo ao T-Desk! A sua organização ${organizationName} está pronta.\nAceda ao portal: ${safePortalUrl}\nEmail: ${email}`,
     });
 
     logger.info(`Email de boas-vindas enviado para: ${email} (${organizationName})`);
@@ -422,39 +504,48 @@ export const sendWelcomeEmail = async (email, name, organizationName, portalUrl,
 export const sendClientAdminWelcomeEmail = async ({ email, name, clientName, tenantName, portalUrl, organizationId = null }) => {
   try {
     const accessUrl = portalUrl || getClientPortalUrl();
+    const branding = await loadOrgBranding(organizationId);
+    const providerOrgName = tenantName || branding.organizationName;
 
-    const content = `
-      <p>Olá <strong>${escapeHtml(name)}</strong>,</p>
-      <p>A empresa <strong>${escapeHtml(clientName)}</strong> foi configurada no T-Desk por <strong>${escapeHtml(tenantName || 'a sua equipa de suporte')}</strong>.</p>
-
-      <div class="info-box" style="background: #e8f0ff; border: 1px solid #c3d4ff; border-radius: 8px; padding: 20px; margin: 20px 0;">
-        <h3 style="margin: 0 0 15px 0; color: #1d4ed8;">🔐 Acesso ao Portal do Cliente</h3>
-        <p style="margin: 5px 0;"><strong>Portal:</strong> <a href="${accessUrl}">${accessUrl}</a></p>
-        <p style="margin: 5px 0;"><strong>Email:</strong> ${escapeHtml(email)}</p>
+    const bodyHtml = `
+      <div style="background-color:#eff6ff;border:1px solid #bfdbfe;border-left:4px solid ${branding.primaryColor};border-radius:8px;padding:18px;margin:18px 0;">
+        <p style="margin:0 0 10px 0;font-size:14px;font-weight:700;color:#1e40af;">🔐 Acesso ao Portal do Cliente</p>
+        <p style="margin:4px 0;font-size:14px;color:#1f2937;"><strong>Portal:</strong> <a href="${escapeHtml(accessUrl)}" style="color:#1d4ed8;">${escapeHtml(accessUrl)}</a></p>
+        <p style="margin:4px 0;font-size:14px;color:#1f2937;"><strong>Email de acesso:</strong> ${escapeHtml(email)}</p>
+        <p style="margin:4px 0;font-size:14px;color:#1f2937;"><strong>Empresa:</strong> ${escapeHtml(clientName)}</p>
       </div>
-
-      <p><strong>Próximos passos sugeridos:</strong></p>
-      <ul style="line-height: 1.8;">
-        <li>Acesse o portal com o email acima (a password definida no registo inicial)</li>
-        <li>Configure a estrutura da sua empresa (departamentos, equipas, contactos)</li>
-        <li>Crie outros utilizadores e atribua roles personalizados</li>
-        <li>Disponibilize a base de conhecimento e canais de suporte aos seus colaboradores</li>
+      <p style="margin:16px 0 8px 0;font-size:14px;font-weight:700;color:#111827;">O que pode fazer no portal:</p>
+      <ul style="margin:0 0 16px 0;padding-left:20px;font-size:14px;color:#374151;line-height:1.8;">
+        <li>Abrir e acompanhar tickets e projetos em tempo real</li>
+        <li>Configurar departamentos e gerir utilizadores da sua empresa</li>
+        <li>Consultar a base de conhecimento e aprovar solicitações de serviço</li>
       </ul>
-
-      <a href="${accessUrl}" class="button">Entrar no Portal do Cliente</a>
-
-      <div class="support-info" style="background: #f8f9fa; border-left: 4px solid #1d4ed8; padding: 15px; margin: 30px 0;">
-        <p style="margin: 0;"><strong>Precisa de ajuda?</strong></p>
-        <p style="margin: 5px 0 0 0;">Contacte a equipa de suporte do T-Desk ou o administrador da organização ${escapeHtml(tenantName || '')}.</p>
-      </div>
     `;
+
+    const html = renderEnterpriseEmail({
+      preheader: `O Portal do Cliente para ${clientName} já está disponível`,
+      organizationName: providerOrgName,
+      logoUrl: branding.logoUrl,
+      primaryColor: branding.primaryColor,
+      badgeText: 'Portal do Cliente',
+      badgeTone: 'success',
+      title: 'Acesso ao Portal do Cliente',
+      subtitle: clientName,
+      greeting: `Olá <strong>${escapeHtml(name)}</strong>,`,
+      introHtml: `A empresa <strong>${escapeHtml(clientName)}</strong> foi configurada no portal de suporte por <strong>${escapeHtml(providerOrgName)}</strong>.`,
+      bodyHtml,
+      ctaLabel: 'Entrar no Portal do Cliente',
+      ctaUrl: accessUrl,
+      canReplyByEmail: false,
+      footerReason: `Convite de acesso enviado em nome de ${providerOrgName}.`,
+    });
 
     await sendEmail({
       organizationId,
       to: email,
-      subject: `Bem-vindo ao Portal do Cliente - ${clientName}`,
-      html: baseTemplate('Portal do Cliente disponível', content),
-      text: `Portal do Cliente disponível para ${clientName}. Acesse ${accessUrl} com o email ${email}.`
+      subject: `Bem-vindo ao Portal do Cliente — ${clientName}`,
+      html,
+      text: `Portal do Cliente disponível para ${clientName}. Aceda a ${accessUrl} com o email ${email}.`,
     });
 
     logger.info(`Email de boas-vindas do portal do cliente enviado para: ${email} (${clientName})`);
@@ -471,44 +562,61 @@ export const sendPasswordResetEmail = async ({ email, name, token, portalType = 
       ? portalType
       : 'organization';
 
-    const fallbackPortalUrl = normalizedPortalType === 'client'
-      ? (process.env.CLIENT_PORTAL_URL || 'http://localhost:5174')
-      : normalizedPortalType === 'provider'
-        ? (process.env.BACKOFFICE_PORTAL_URL || 'http://localhost:5175')
-        : (process.env.ORGANIZATION_PORTAL_URL || 'http://localhost:5173');
+    const fallbackPortalUrl =
+      normalizedPortalType === 'client'
+        ? getClientPortalUrl()
+        : normalizedPortalType === 'provider'
+          ? getBackofficePortalUrl()
+          : getOrgPortalUrl();
 
-    const portalLabel = normalizedPortalType === 'client'
-      ? 'do cliente'
-      : normalizedPortalType === 'provider'
-        ? 'do backoffice'
-        : 'da organização';
+    const portalLabel =
+      normalizedPortalType === 'client'
+        ? 'Portal do Cliente'
+        : normalizedPortalType === 'provider'
+          ? 'Portal Backoffice'
+          : 'Portal da Organização';
 
     const baseUrl = (portalUrl || fallbackPortalUrl).replace(/\/$/, '');
-    const resetUrl = `${baseUrl}/reset-password?token=${token}&email=${encodeURIComponent(email)}&type=${normalizedPortalType}`;
+    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}&type=${normalizedPortalType}`;
 
-    const content = `
-      <p>Olá <strong>${name || 'utilizador'}</strong>,</p>
-      <p>Recebemos um pedido para redefinir a sua senha no portal ${portalLabel}.</p>
-      <p>Utilize o código abaixo ou clique no botão para continuar:</p>
+    const effectiveOrgId = normalizedPortalType === 'provider' ? null : organizationId;
+    const branding = await loadOrgBranding(effectiveOrgId);
 
-      <div class="verification-code" style="background: #f5f5f5; border: 1px solid #e5e7eb; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
-        <h2 style="margin: 0; color: #111827; font-size: 24px; letter-spacing: 3px; font-family: 'Courier New', monospace;">${token}</h2>
-        <p style="margin: 8px 0 0 0; color: #6b7280; font-size: 14px;">Token de recuperação (válido por 60 minutos)</p>
+    const bodyHtml = `
+      <div style="background-color:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:22px;text-align:center;margin:20px 0;">
+        <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">Token de Recuperação</p>
+        <p style="margin:0;color:#0f172a;font-size:24px;font-weight:800;letter-spacing:3px;font-family:'Courier New',monospace;word-break:break-all;">${escapeHtml(token)}</p>
+        <p style="margin:10px 0 0 0;color:#64748b;font-size:12px;">Válido por 60 minutos • Uso único</p>
       </div>
-
-      <a href="${resetUrl}" class="button" style="background: #2563eb;">Redefinir senha</a>
-
-      <p style="font-size: 14px; color: #6b7280; margin-top: 24px;">
-        Se não solicitou esta alteração, pode ignorar este email. O seu acesso continuará seguro.
-      </p>
+      <div style="background-color:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:6px;padding:12px 14px;font-size:13px;color:#92400e;line-height:1.5;">
+        🔒 <strong>Dica de segurança:</strong> se não solicitou esta redefinição de senha, ignore este email — a sua senha atual permanece protegida.
+      </div>
     `;
+
+    const html = renderEnterpriseEmail({
+      preheader: `Pedido de recuperação de senha para ${portalLabel} (válido por 60 minutos)`,
+      organizationName: branding.organizationName,
+      logoUrl: branding.logoUrl,
+      primaryColor: branding.primaryColor,
+      badgeText: 'Segurança',
+      badgeTone: 'warning',
+      title: 'Recuperação de Senha',
+      subtitle: portalLabel,
+      greeting: `Olá <strong>${escapeHtml(name || 'utilizador')}</strong>,`,
+      introHtml: `Recebemos um pedido para redefinir a senha da sua conta no <strong>${escapeHtml(portalLabel)}</strong>. Utilize o código abaixo ou clique no botão para definir uma nova senha:`,
+      bodyHtml,
+      ctaLabel: 'Redefinir Minha Senha',
+      ctaUrl: resetUrl,
+      canReplyByEmail: false,
+      footerReason: 'Mensagem de segurança solicitada no ecrã de recuperação de acesso.',
+    });
 
     const result = await sendEmail({
       to: email,
-      subject: 'Recuperação de senha | T-Desk',
-      html: baseTemplate('Recuperar senha', content),
-      text: `Utilize este token para redefinir a sua senha: ${token}. Link rápido: ${resetUrl}`,
-      organizationId: normalizedPortalType === 'provider' ? null : organizationId
+      subject: `Recuperação de senha — ${branding.organizationName}`,
+      html,
+      text: `Olá ${name || 'utilizador'},\n\nUtilize este token para redefinir a sua senha no ${portalLabel}: ${token}\nOu aceda diretamente a: ${resetUrl}\n\nEste token expira em 60 minutos.`,
+      organizationId: effectiveOrgId,
     });
 
     if (!result?.success) {
@@ -533,5 +641,5 @@ export default {
   sendEmailVerification,
   sendWelcomeEmail,
   sendClientAdminWelcomeEmail,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
 };

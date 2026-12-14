@@ -17,6 +17,21 @@ import { recordEmailLog } from './emailLogService.js';
 import { resolveTenantEmailTemplate, renderEmailTemplate } from './emailTemplateService.js';
 import { evaluateTriageRules } from './emailTriageService.js';
 import {
+  formatTicketStatus,
+  formatTicketPriority,
+  renderBadgePill,
+  formatEmailDate,
+  formatDurationMinutes,
+  resolveOrganizationLogoUrl,
+  sanitizeBrandColor,
+  buildTicketMetadataCardHtml,
+  buildSlaHighlightHtml,
+  buildChangesListHtml,
+  buildMessageBlockHtml,
+  renderEnterpriseEmail,
+  loadTicketEmailContext,
+} from './emailLayoutBuilder.js';
+import {
   extractSingleEmail,
   extractEmailList,
   extractAllRecipientEmails,
@@ -627,21 +642,32 @@ class EmailProcessor {
   async sendUserNotRegisteredEmail(recipientEmail, originalSubject, { organizationId, organization } = {}) {
     try {
       const orgName = organization?.name || process.env.SYSTEM_NAME || 'T-Desk';
-      const primaryColor = organization?.primaryColor || '#2563eb';
-      const portalUrl = process.env.CLIENT_PORTAL_URL || process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com';
+      const primaryColor = sanitizeBrandColor(organization?.primaryColor);
+      const portalUrl = (process.env.CLIENT_PORTAL_URL || process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com').replace(/\/+$/, '');
       const tpl = await resolveTenantEmailTemplate('user_not_registered', { organizationId, organization });
-      const vars = { recipientEmail, originalSubject, organizationName: orgName, primaryColor, portalUrl };
+      const subjectVars = {
+        recipientEmail,
+        originalSubject: originalSubject || 'Sem assunto',
+        organizationName: orgName,
+      };
+      const htmlVars = {
+        recipientEmail: escapeHtml(recipientEmail),
+        originalSubject: escapeHtml(originalSubject || 'Sem assunto'),
+        organizationName: escapeHtml(orgName),
+        primaryColor,
+        portalUrl,
+      };
 
       await sendTenantEmail({
         organizationId,
         to: recipientEmail,
-        subject: renderEmailTemplate(tpl.subject, vars),
+        subject: renderEmailTemplate(tpl.subject, subjectVars),
         headers: {
           'Auto-Submitted': 'auto-replied',
           'X-TDesk-Auto-Generated': 'true',
         },
-        html: renderEmailTemplate(tpl.html, vars),
-        text: `Olá, recebemos o seu email "${originalSubject}", mas o endereço ${recipientEmail} não está registado em ${orgName}. Contacte o administrador para solicitar acesso.`,
+        html: renderEmailTemplate(tpl.html, htmlVars),
+        text: `Olá, recebemos o seu email "${originalSubject || 'Sem assunto'}", mas o endereço ${recipientEmail} não está registado em ${orgName}. Contacte o administrador para solicitar acesso.`,
       });
 
       logger.info(`📧 Email de registo necessário enviado para: ${recipientEmail}`);
@@ -920,18 +946,29 @@ class EmailProcessor {
   async sendAutoResponse(ticket, recipientEmail, { organizationId, organization, replyTo, inReplyTo } = {}) {
     try {
       const effectiveOrgId = organizationId || ticket.organizationId;
-      const tpl = await resolveTenantEmailTemplate('auto_response', {
-        organizationId: effectiveOrgId,
-        organization,
-      });
-      const orgName = organization?.name || process.env.SYSTEM_NAME || 'T-Desk';
-      const primaryColor = organization?.primaryColor || '#2563eb';
-      const portalUrl =
+      const [tpl, ctx, resolvedReplyTo] = await Promise.all([
+        resolveTenantEmailTemplate('auto_response', {
+          organizationId: effectiveOrgId,
+          organization,
+        }),
+        loadTicketEmailContext(ticket, { organization }),
+        replyTo ? Promise.resolve(replyTo) : emailRouterService.getTicketReplyToAddress(ticket),
+      ]);
+
+      const orgName = ctx.organizationName;
+      const primaryColor = ctx.primaryColor;
+      const logoUrl = resolveOrganizationLogoUrl(ctx.logoUrl);
+      const organizationHeader = logoUrl
+        ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(orgName)}" style="max-height:34px;max-width:170px;display:block;border:0;" />`
+        : escapeHtml(orgName);
+
+      const portalUrl = (
         ticket.requesterType === 'client'
           ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
-          : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com');
+          : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+      ).replace(/\/+$/, '');
 
-      const domain = organization?.slug ? `${organization.slug}.tdesk.local` : (process.env.SYSTEM_DOMAIN || 't-desk.com');
+      const domain = ctx.organization?.slug ? `${ctx.organization.slug}.tdesk.local` : (process.env.SYSTEM_DOMAIN || 't-desk.com');
       const generatedMessageId = `<auto-${ticket.ticketNumber}-${uuidv4()}@${domain}>`;
 
       const headers = {
@@ -946,15 +983,44 @@ class EmailProcessor {
         headers['References'] = inReplyTo;
       }
 
-      const resolvedReplyTo = replyTo || (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
-      const vars = {
+      const statusMeta = formatTicketStatus(ticket.status);
+      const priorityMeta = formatTicketPriority(ticket.priority);
+      const unitDisplay = [ctx.directionName, ctx.departmentName, ctx.sectionName].filter(Boolean).join(' › ');
+      const createdAtStr = formatEmailDate(ticket.createdAt || new Date(), ctx.timezone);
+
+      const extraRows = [];
+      if (unitDisplay) {
+        extraRows.push(`<tr><td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Unidade</td><td style="padding:9px 14px;font-size:14px;color:#1f2937;border-top:1px solid #e5e7eb;">${escapeHtml(unitDisplay)}</td></tr>`);
+      }
+      if (createdAtStr) {
+        extraRows.push(`<tr><td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Aberto em</td><td style="padding:9px 14px;font-size:14px;color:#1f2937;border-top:1px solid #e5e7eb;">${escapeHtml(createdAtStr)}</td></tr>`);
+      }
+
+      const subjectVars = {
         ticketNumber: ticket.ticketNumber,
         ticketId: ticket.id,
         subject: ticket.subject,
-        status: ticket.status,
+        status: statusMeta.label,
+        priority: priorityMeta.label,
+        requesterName: ctx.requesterName || 'Cliente',
+        unitName: unitDisplay,
+        createdAt: createdAtStr,
         organizationName: orgName,
+      };
+      const htmlVars = {
+        ticketNumber: escapeHtml(ticket.ticketNumber),
+        ticketId: ticket.id,
+        subject: escapeHtml(ticket.subject),
+        status: renderBadgePill(statusMeta.label, statusMeta),
+        priority: renderBadgePill(priorityMeta.label, priorityMeta),
+        requesterName: escapeHtml(ctx.requesterName || 'Cliente'),
+        unitName: escapeHtml(unitDisplay),
+        createdAt: escapeHtml(createdAtStr),
+        organizationName: escapeHtml(orgName),
+        organizationHeader,
+        extraMetadataRows: extraRows.join(''),
         primaryColor,
-        portalUrl: portalUrl.replace(/\/+$/, ''),
+        portalUrl,
       };
 
       await sendTenantEmail({
@@ -962,11 +1028,11 @@ class EmailProcessor {
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
         to: recipientEmail,
-        replyTo: resolvedReplyTo,
-        subject: renderEmailTemplate(tpl.subject, vars),
+        replyTo: resolvedReplyTo || undefined,
+        subject: renderEmailTemplate(tpl.subject, subjectVars),
         headers,
-        html: renderEmailTemplate(tpl.html, vars),
-        text: `Recebemos a sua solicitação e criámos o ticket #${ticket.ticketNumber}: ${ticket.subject}. Pode responder diretamente a este email para adicionar mais informações.`,
+        html: renderEmailTemplate(tpl.html, htmlVars),
+        text: `Recebemos a sua solicitação e criámos o ticket #${ticket.ticketNumber}: ${ticket.subject}.\nEstado: ${statusMeta.label} | Prioridade: ${priorityMeta.label}\nAcompanhe no portal: ${portalUrl}/tickets/${ticket.id}\n\nPode responder diretamente a este email para adicionar mais informações.`,
       });
 
       logger.info(`✉️ Auto-resposta enviada para: ${recipientEmail}`);
@@ -1040,50 +1106,124 @@ class EmailProcessor {
       if (!agent || !agent.email) return;
 
       const orgPortalUrl = (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com').replace(/\/+$/, '');
-      const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
+      const ticketUrl = `${orgPortalUrl}/tickets/${ticket.id}`;
+      const [replyTo, ctx] = await Promise.all([
+        emailRouterService.getTicketReplyToAddress(ticket),
+        loadTicketEmailContext(ticket),
+      ]);
+
+      const messageBlock = buildMessageBlockHtml({
+        authorName: senderName,
+        authorRole: 'Resposta por Email',
+        timestamp: comment.createdAt || new Date(),
+        content: comment.content || '',
+        accentColor: ctx.primaryColor,
+        timezone: ctx.timezone,
+      });
+
+      const metadataHtml = buildTicketMetadataCardHtml(ticket, {
+        ...ctx,
+        assigneeName: ctx.assigneeName || agent.name,
+      });
+
+      const html = renderEnterpriseEmail({
+        preheader: `${senderName} respondeu ao ticket #${ticket.ticketNumber}: ${String(comment.content || '').slice(0, 90)}`,
+        organizationName: ctx.organizationName,
+        logoUrl: ctx.logoUrl,
+        primaryColor: ctx.primaryColor,
+        badgeText: 'Nova Resposta',
+        badgeTone: 'primary',
+        title: `Nova resposta no Ticket #${ticket.ticketNumber}`,
+        subtitle: ticket.subject || '',
+        greeting: `Olá <strong>${escapeHtml(agent.name)}</strong>,`,
+        introHtml: `<strong>${escapeHtml(senderName)}</strong> enviou uma nova resposta por email no ticket atribuído a si.`,
+        bodyHtml: messageBlock,
+        ticketMetadataHtml: metadataHtml,
+        ctaLabel: `Responder no Portal (#${ticket.ticketNumber})`,
+        ctaUrl: ticketUrl,
+        canReplyByEmail: Boolean(replyTo),
+        replyToAddress: replyTo || '',
+        showReplyAboveLine: Boolean(replyTo),
+        footerReason: 'Recebeu este email porque é o técnico responsável por este ticket.',
+      });
 
       await sendTenantEmail({
         organizationId: ticket.organizationId,
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
         to: agent.email,
-        replyTo,
-        subject: `[#${ticket.ticketNumber}] Nova resposta por email`,
+        replyTo: replyTo || undefined,
+        subject: `[#${ticket.ticketNumber}] Nova resposta de ${senderName} — ${ticket.subject || 'Ticket'}`,
         headers: {
           'X-TDesk-Auto-Generated': 'true',
           'X-TDesk-Ticket-Number': ticket.ticketNumber,
         },
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h3 style="color: #2563eb;">Nova resposta no ticket #${escapeHtml(ticket.ticketNumber)}</h3>
-            <p><strong>Assunto:</strong> ${escapeHtml(ticket.subject)}</p>
-            <p><strong>Remetente:</strong> ${escapeHtml(senderName)}</p>
-            <blockquote style="border-left: 3px solid #2563eb; padding-left: 12px; margin: 16px 0; color: #374151;">
-              ${formatSafeHtmlText(comment.content || '')}
-            </blockquote>
-            <p><a href="${orgPortalUrl}/tickets/${ticket.id}" style="display: inline-block; padding: 10px 18px; background: #2563eb; color: #fff; text-decoration: none; border-radius: 6px;">Abrir Ticket no Portal</a></p>
-          </div>
-        `,
-        text: `Nova resposta no ticket #${ticket.ticketNumber} de ${senderName}:\n\n${comment.content}\n\nVer ticket: ${orgPortalUrl}/tickets/${ticket.id}`,
+        html,
+        text: `Nova resposta no ticket #${ticket.ticketNumber} (${ticket.subject}) de ${senderName}:\n\n${comment.content}\n\nAbrir ticket no portal: ${ticketUrl}`,
       });
     } catch (error) {
       logger.error('Erro ao notificar agente sobre resposta de email:', error);
     }
   }
 
-  async sendTicketUpdate(ticket, updates, recipientEmail) {
+  async sendTicketUpdate(ticket, updates = {}, recipientEmail, options = {}) {
     try {
-      const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
+      const isSlaEvent = Boolean(updates?.slaViolation || updates?.slaWarning);
+      const recipientType = options.recipientType || (isSlaEvent ? 'organization' : 'client');
+
+      const [replyTo, ctx] = await Promise.all([
+        emailRouterService.getTicketReplyToAddress(ticket),
+        loadTicketEmailContext(ticket, { organization: options.organization || null }),
+      ]);
+
+      const renderContext = {
+        ...ctx,
+        recipientType,
+        recipientName: options.recipientName || '',
+        replyTo: replyTo || '',
+      };
+
+      const built = this.buildTicketUpdateEmailData(ticket, updates, renderContext);
+
+      let html = built.html;
+      let subject = built.subject;
+
+      // Respeitar template customizado pelo tenant/provider quando configurado no painel
+      const tplKey = isSlaEvent ? 'sla_alert' : 'ticket_update';
+      try {
+        const tpl = await resolveTenantEmailTemplate(tplKey, {
+          organizationId: ticket.organizationId,
+          organization: ctx.organization,
+        });
+        if (tpl && tpl.source !== 'default') {
+          const logoUrl = resolveOrganizationLogoUrl(ctx.logoUrl);
+          const organizationHeader = logoUrl
+            ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(ctx.organizationName)}" style="max-height:34px;max-width:170px;display:block;border:0;" />`
+            : escapeHtml(ctx.organizationName);
+          subject = renderEmailTemplate(tpl.subject, built.templateSubjectVars);
+          html = renderEmailTemplate(tpl.html, {
+            ...built.templateHtmlVars,
+            organizationHeader,
+          });
+        }
+      } catch {
+        // Fallback seguro para o layout corporativo gerado
+      }
+
       await sendTenantEmail({
         organizationId: ticket.organizationId,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
         to: recipientEmail,
-        replyTo,
-        subject: `[#${ticket.ticketNumber}] Atualização do ticket`,
+        replyTo: replyTo || undefined,
+        subject,
         headers: {
           'X-TDesk-Auto-Generated': 'true',
           'X-TDesk-Ticket-Number': ticket.ticketNumber,
+          ...(isSlaEvent ? { 'X-Priority': updates?.slaViolation ? '1 (Highest)' : '2 (High)' } : {}),
         },
-        html: this.renderUpdateTemplate(ticket, updates),
+        html,
+        text: built.text,
       });
       logger.info(`📧 Notificação de atualização enviada para: ${recipientEmail}`);
     } catch (error) {
@@ -1091,40 +1231,216 @@ class EmailProcessor {
     }
   }
 
-  renderUpdateTemplate(ticket, updates) {
-    let updatesList = '';
+  buildTicketUpdateEmailData(ticket, updates = {}, context = {}) {
+    const isViolation = Boolean(updates?.slaViolation);
+    const isWarning = Boolean(updates?.slaWarning);
+    const isSlaEvent = isViolation || isWarning;
 
+    const recipientType = context.recipientType || (isSlaEvent ? 'organization' : 'client');
+    const portalUrl = (
+      recipientType === 'organization'
+        ? (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+        : (process.env.CLIENT_PORTAL_URL || process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
+    ).replace(/\/+$/, '');
+    const ticketUrl = `${portalUrl}/tickets/${ticket.id}`;
+
+    const orgName = context.organizationName || process.env.SYSTEM_NAME || 'T-Desk';
+    const primaryColor = sanitizeBrandColor(context.primaryColor);
+    const timezone = context.timezone || 'Africa/Luanda';
+    const statusMeta = formatTicketStatus(updates.status || ticket.status);
+    const priorityMeta = formatTicketPriority(updates.priority || ticket.priority);
+    const ticketSubject = ticket.subject || 'Sem assunto';
+
+    let subject = `[#${ticket.ticketNumber}] Atualização: ${ticketSubject}`;
+    let badgeText = 'Atualização';
+    let badgeTone = 'info';
+    let title = `Atualização do Ticket #${ticket.ticketNumber}`;
+    let preheader = `O ticket #${ticket.ticketNumber} (${ticketSubject}) foi atualizado.`;
+    let introHtml = isSlaEvent
+      ? 'O monitor automático de SLA detetou um evento que requer a atenção da equipa:'
+      : 'Houve uma nova atualização no seu ticket:';
+    let highlightHtml = '';
+    let slaTitle = '';
+    let slaSummary = '';
+    let slaBadgeBg = '#fef3c7';
+    let slaBadgeColor = '#92400e';
+    let slaBadgeText = 'SLA';
+    const textLines = [];
+
+    if (isViolation) {
+      const metricType = updates.slaViolation.type === 'response' ? 'response' : 'resolution';
+      const metricLabel = metricType === 'response' ? '1ª Resposta' : 'Resolução';
+      const violatedAtStr = formatEmailDate(updates.slaViolation.violatedAt || new Date(), timezone);
+      slaTitle = `🚨 SLA Violado (${metricLabel})`;
+      slaSummary = `SLA de ${metricLabel} violado no ticket #${ticket.ticketNumber} (${ticketSubject}) • Prioridade: ${priorityMeta.label}`;
+      slaBadgeBg = '#fee2e2';
+      slaBadgeColor = '#991b1b';
+      slaBadgeText = 'SLA Violado';
+
+      subject = `[#${ticket.ticketNumber}] ${slaTitle} — ${ticketSubject}`;
+      badgeText = 'SLA Violado';
+      badgeTone = 'danger';
+      title = `SLA Violado — ${metricLabel}`;
+      preheader = slaSummary;
+      highlightHtml = buildSlaHighlightHtml({
+        mode: 'violation',
+        type: metricType,
+        percentage: 100,
+        violatedAt: updates.slaViolation.violatedAt,
+        timezone,
+      });
+      textLines.push(`ALERTA CRÍTICO: SLA de ${metricLabel} violado em ${violatedAtStr || 'agora'}.`);
+    } else if (isWarning) {
+      const metricType = updates.slaWarning.type === 'response' ? 'response' : 'resolution';
+      const metricLabel = metricType === 'response' ? '1ª Resposta' : 'Resolução';
+      const pct = Math.round(Number(updates.slaWarning.percentage) || 75);
+      const remainingText =
+        typeof updates.slaWarning.timeRemaining === 'number'
+          ? formatDurationMinutes(updates.slaWarning.timeRemaining)
+          : String(updates.slaWarning.timeRemaining || '').trim();
+
+      slaTitle = `⚠️ Aviso de SLA ${pct}% (${metricLabel})`;
+      slaSummary = `SLA de ${metricLabel} em ${pct}%${remainingText ? ` (restam ${remainingText})` : ''} • Prioridade: ${priorityMeta.label}`;
+      slaBadgeBg = pct >= 90 ? '#ffedd5' : '#fef3c7';
+      slaBadgeColor = pct >= 90 ? '#9a3412' : '#92400e';
+      slaBadgeText = `SLA ${pct}%`;
+
+      subject = `[#${ticket.ticketNumber}] ${slaTitle} — ${ticketSubject}`;
+      badgeText = `SLA ${pct}%`;
+      badgeTone = pct >= 90 ? 'orange' : 'warning';
+      title = `Aviso de SLA (${pct}%) — ${metricLabel}`;
+      preheader = slaSummary;
+      highlightHtml = buildSlaHighlightHtml({
+        mode: 'warning',
+        type: metricType,
+        percentage: pct,
+        timeRemaining: updates.slaWarning.timeRemaining,
+        timezone,
+      });
+      textLines.push(`AVISO SLA: ${pct}% do prazo de ${metricLabel} consumido.${remainingText ? ` Tempo restante: ${remainingText}.` : ''}`);
+    }
+
+    const changes = [];
     if (updates.status) {
-      updatesList += `<li>Status alterado para: <strong>${escapeHtml(updates.status)}</strong></li>`;
+      const nextStatus = formatTicketStatus(updates.status);
+      const prevStatus = updates.previousStatus ? formatTicketStatus(updates.previousStatus) : null;
+      changes.push({
+        label: 'Estado',
+        fromHtml: prevStatus ? renderBadgePill(prevStatus.label, prevStatus) : '',
+        toHtml: renderBadgePill(nextStatus.label, nextStatus),
+      });
+      textLines.push(`Estado alterado para: ${nextStatus.label}`);
+      if (!isSlaEvent) {
+        subject = `[#${ticket.ticketNumber}] Estado: ${nextStatus.label} — ${ticketSubject}`;
+        preheader = `Estado atualizado para ${nextStatus.label} no ticket #${ticket.ticketNumber} (${ticketSubject}).`;
+      }
     }
     if (updates.priority) {
-      updatesList += `<li>Prioridade alterada para: <strong>${escapeHtml(updates.priority)}</strong></li>`;
+      const nextPriority = formatTicketPriority(updates.priority);
+      const prevPriority = updates.previousPriority ? formatTicketPriority(updates.previousPriority) : null;
+      changes.push({
+        label: 'Prioridade',
+        fromHtml: prevPriority ? renderBadgePill(prevPriority.label, prevPriority) : '',
+        toHtml: renderBadgePill(nextPriority.label, nextPriority),
+      });
+      textLines.push(`Prioridade alterada para: ${nextPriority.label}`);
     }
     if (updates.assignee) {
-      updatesList += `<li>Atribuído para: <strong>${escapeHtml(updates.assignee)}</strong></li>`;
+      changes.push({
+        label: 'Responsável',
+        to: updates.assignee,
+      });
+      textLines.push(`Atribuído para: ${updates.assignee}`);
     }
+
+    const changesHtml = buildChangesListHtml(changes);
+    const commentHtml = updates.comment
+      ? buildMessageBlockHtml({
+          authorName: updates.commentAuthor || '',
+          content: updates.comment,
+          accentColor: primaryColor,
+          timezone,
+        })
+      : '';
     if (updates.comment) {
-      updatesList += `<li>Novo comentário adicionado</li>`;
+      textLines.push(`Comentário: ${updates.comment}`);
     }
 
-    const portalUrl = (process.env.CLIENT_PORTAL_URL || process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com').replace(/\/+$/, '');
+    const metadataCardHtml = buildTicketMetadataCardHtml(ticket, {
+      ...context,
+      showUnassigned: recipientType === 'organization',
+    });
 
-    return `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2 style="color: #2563eb;">Atualização do Ticket #${escapeHtml(ticket.ticketNumber)}</h2>
-        <p>O seu ticket foi atualizado:</p>
-        <ul>${updatesList}</ul>
-        ${updates.comment ? `
-          <div style="background-color: #f3f4f6; padding: 15px; border-radius: 5px; margin-top: 20px;">
-            <strong>Comentário:</strong>
-            <p>${formatSafeHtmlText(updates.comment)}</p>
-          </div>
-        ` : ''}
-        <p style="margin-top: 24px;">
-          <a href="${portalUrl}/tickets/${ticket.id}" style="display: inline-block; padding: 10px 20px; background-color: #2563eb; color: white; text-decoration: none; border-radius: 5px;">Ver Ticket</a>
-        </p>
-      </div>
-    `;
+    const canReplyByEmail = !isSlaEvent && Boolean(context.replyTo);
+    const html = renderEnterpriseEmail({
+      preheader,
+      organizationName: orgName,
+      logoUrl: context.logoUrl || null,
+      primaryColor,
+      badgeText,
+      badgeTone,
+      title,
+      subtitle: `Ticket #${ticket.ticketNumber} — ${ticketSubject}`,
+      greeting: context.recipientName ? `Olá <strong>${escapeHtml(context.recipientName)}</strong>,` : '',
+      introHtml,
+      highlightHtml: `${highlightHtml}${changesHtml}`,
+      bodyHtml: commentHtml,
+      ticketMetadataHtml: metadataCardHtml,
+      ctaLabel: recipientType === 'organization' ? `Abrir Ticket #${ticket.ticketNumber} no Portal` : `Ver Ticket #${ticket.ticketNumber}`,
+      ctaUrl: ticketUrl,
+      canReplyByEmail,
+      replyToAddress: context.replyTo || '',
+      showReplyAboveLine: canReplyByEmail,
+      footerReason: isSlaEvent
+        ? 'Alerta automático do monitor de SLA para a equipa de suporte e gestão.'
+        : 'Recebeu este email porque está associado a este ticket.',
+    });
+
+    const text = [
+      `Ticket #${ticket.ticketNumber} — ${ticketSubject}`,
+      `Estado: ${statusMeta.label} | Prioridade: ${priorityMeta.label}`,
+      '',
+      ...textLines,
+      '',
+      `Abrir ticket: ${ticketUrl}`,
+    ].join('\n');
+
+    return {
+      subject,
+      html,
+      text,
+      ticketUrl,
+      templateSubjectVars: {
+        ticketNumber: ticket.ticketNumber,
+        subject: ticketSubject,
+        slaTitle,
+        status: statusMeta.label,
+        priority: priorityMeta.label,
+        organizationName: orgName,
+      },
+      templateHtmlVars: {
+        ticketNumber: escapeHtml(ticket.ticketNumber),
+        subject: escapeHtml(ticketSubject),
+        slaTitle: escapeHtml(slaTitle),
+        slaSummary: escapeHtml(slaSummary),
+        slaBadgeBg,
+        slaBadgeColor,
+        slaBadgeText: escapeHtml(slaBadgeText),
+        slaHighlightHtml: highlightHtml,
+        changesHtml,
+        commentHtml,
+        metadataCardHtml,
+        status: renderBadgePill(statusMeta.label, statusMeta),
+        priority: renderBadgePill(priorityMeta.label, priorityMeta),
+        organizationName: escapeHtml(orgName),
+        primaryColor,
+        ticketUrl,
+      },
+    };
+  }
+
+  renderUpdateTemplate(ticket, updates = {}, context = {}) {
+    return this.buildTicketUpdateEmailData(ticket, updates, context).html;
   }
 
   async cleanup() {

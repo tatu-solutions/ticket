@@ -4,6 +4,11 @@ import { Ticket, Organization, OrganizationUser, ClientUser, User } from '../mod
 import emailRouterService from '../services/emailRouterService.js';
 import { sendTenantEmail } from '../services/tenantEmailService.js';
 import { escapeHtml } from '../utils/emailInboundUtils.js';
+import {
+  buildTicketMetadataCardHtml,
+  renderEnterpriseEmail,
+  loadTicketEmailContext,
+} from '../services/emailLayoutBuilder.js';
 import logger from '../config/logger.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -69,7 +74,7 @@ export const processInactiveTickets = async () => {
     const orgIds = [...new Set(tickets.map((t) => t.organizationId).filter(Boolean))];
     const orgs = await Organization.findAll({
       where: { id: { [Op.in]: orgIds } },
-      attributes: ['id', 'name', 'primaryColor', 'settings'],
+      attributes: ['id', 'name', 'logo', 'primaryColor', 'settings'],
     });
     const orgMap = new Map(orgs.map((o) => [o.id, o]));
 
@@ -85,9 +90,16 @@ export const processInactiveTickets = async () => {
       if (action === 'none') continue;
 
       const requester = await resolveRequester(ticket);
-      const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
-      const primaryColor = org?.primaryColor || '#2563eb';
-      const orgName = org?.name || 'T-Desk';
+      const [replyTo, ctx] = await Promise.all([
+        emailRouterService.getTicketReplyToAddress(ticket),
+        loadTicketEmailContext(ticket, { organization: org }),
+      ]);
+      const portalBase = (
+        ticket.requesterType === 'client'
+          ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
+          : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+      ).replace(/\/+$/, '');
+      const ticketUrl = `${portalBase}/tickets/${ticket.id}`;
 
       if (action === 'remind') {
         const closeDays = Math.max(Number(emailConfig?.autoCloseDays ?? 7), 2);
@@ -99,32 +111,44 @@ export const processInactiveTickets = async () => {
         }, { silent: true });
 
         if (requester?.email) {
+          const metadataHtml = buildTicketMetadataCardHtml(ticket, {
+            ...ctx,
+            requesterName: requester.name || ctx.requesterName,
+          });
+          const html = renderEnterpriseEmail({
+            preheader: `O ticket #${ticket.ticketNumber} (${ticket.subject}) aguarda a sua resposta antes do encerramento automático.`,
+            organizationName: ctx.organizationName,
+            logoUrl: ctx.logoUrl,
+            primaryColor: ctx.primaryColor,
+            badgeText: 'Aguardando Resposta',
+            badgeTone: 'warning',
+            title: `Aguardamos o seu retorno — #${ticket.ticketNumber}`,
+            subtitle: ticket.subject || 'Sem assunto',
+            greeting: `Olá <strong>${escapeHtml(requester.name || 'Cliente')}</strong>,`,
+            introHtml: `O seu pedido de suporte encontra-se no estado <strong>Aguardando Cliente</strong>. Caso não recebamos resposta após <strong>${closeDays} dias</strong> de inatividade, o ticket será encerrado automaticamente.`,
+            ticketMetadataHtml: metadataHtml,
+            ctaLabel: `Responder ao Ticket #${ticket.ticketNumber}`,
+            ctaUrl: ticketUrl,
+            canReplyByEmail: Boolean(replyTo),
+            replyToAddress: replyTo || '',
+            showReplyAboveLine: Boolean(replyTo),
+            footerReason: 'Lembrete automático de inatividade de ticket.',
+          });
+
           await sendTenantEmail({
             organizationId: ticket.organizationId,
             ticketId: ticket.id,
             ticketNumber: ticket.ticketNumber,
             to: requester.email,
-            replyTo,
-            subject: `[#${ticket.ticketNumber}] Lembrete: aguardamos a sua resposta`,
+            replyTo: replyTo || undefined,
+            subject: `[#${ticket.ticketNumber}] Lembrete: aguardamos a sua resposta — ${ticket.subject || 'Ticket'}`,
             headers: {
               'Auto-Submitted': 'auto-generated',
               'X-TDesk-Auto-Generated': 'true',
               'X-TDesk-Ticket-Number': ticket.ticketNumber,
             },
-            html: `
-              <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                <div style="background: ${primaryColor}; color: #fff; padding: 20px 24px; border-radius: 8px 8px 0 0;">
-                  <h2 style="margin:0; font-size:18px;">Aguardamos o seu retorno — #${escapeHtml(ticket.ticketNumber)}</h2>
-                </div>
-                <div style="background: #f9fafb; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;">
-                  <p>Olá <strong>${escapeHtml(requester.name || 'Cliente')}</strong>,</p>
-                  <p>O ticket <strong>"${escapeHtml(ticket.subject)}"</strong> encontra-se a aguardar a sua resposta.</p>
-                  <p>Basta responder diretamente a este email para dar continuidade. Caso não haja resposta após ${closeDays} dias de inatividade, o ticket será encerrado automaticamente.</p>
-                  <p style="font-size:13px; color:#6b7280; margin-top:20px;">Atenciosamente,<br/><strong>${escapeHtml(orgName)}</strong></p>
-                </div>
-              </div>
-            `,
-            text: `O ticket #${ticket.ticketNumber} (${ticket.subject}) está a aguardar a sua resposta. Responda a este email para continuar.`,
+            html,
+            text: `O ticket #${ticket.ticketNumber} (${ticket.subject}) está a aguardar a sua resposta. Responda a este email ou aceda a ${ticketUrl} para dar continuidade.`,
           });
         }
         reminded += 1;
@@ -142,36 +166,51 @@ export const processInactiveTickets = async () => {
 
         if (requester?.email) {
           const reopenDays = Number(emailConfig?.reopenWindowDays ?? 7);
+          const metadataHtml = buildTicketMetadataCardHtml(
+            { ...ticket.toJSON?.(), ...ticket, status: 'fechado' },
+            {
+              ...ctx,
+              requesterName: requester.name || ctx.requesterName,
+            }
+          );
+          const reopenNote =
+            reopenDays > 0
+              ? `Se ainda precisar de ajuda, basta responder a este email nos próximos <strong>${reopenDays} dias</strong> para reabrir o ticket automaticamente.`
+              : 'Se precisar de apoio adicional, pode abrir um novo ticket no portal a qualquer momento.';
+
+          const html = renderEnterpriseEmail({
+            preheader: `O ticket #${ticket.ticketNumber} (${ticket.subject}) foi encerrado automaticamente por inatividade.`,
+            organizationName: ctx.organizationName,
+            logoUrl: ctx.logoUrl,
+            primaryColor: '#4b5563',
+            badgeText: 'Encerrado',
+            badgeTone: 'neutral',
+            title: `Ticket Encerrado — #${ticket.ticketNumber}`,
+            subtitle: ticket.subject || 'Sem assunto',
+            greeting: `Olá <strong>${escapeHtml(requester.name || 'Cliente')}</strong>,`,
+            introHtml: `O ticket <strong>"${escapeHtml(ticket.subject)}"</strong> foi encerrado automaticamente por ausência de resposta.<br/><br/>${reopenNote}`,
+            ticketMetadataHtml: metadataHtml,
+            ctaLabel: `Ver Ticket #${ticket.ticketNumber}`,
+            ctaUrl: ticketUrl,
+            canReplyByEmail: Boolean(replyTo && reopenDays > 0),
+            replyToAddress: replyTo || '',
+            footerReason: 'Encerramento automático por política de inatividade.',
+          });
+
           await sendTenantEmail({
             organizationId: ticket.organizationId,
             ticketId: ticket.id,
             ticketNumber: ticket.ticketNumber,
             to: requester.email,
-            replyTo,
-            subject: `[#${ticket.ticketNumber}] Ticket encerrado por inatividade`,
+            replyTo: replyTo || undefined,
+            subject: `[#${ticket.ticketNumber}] Ticket encerrado por inatividade — ${ticket.subject || 'Ticket'}`,
             headers: {
               'Auto-Submitted': 'auto-generated',
               'X-TDesk-Auto-Generated': 'true',
               'X-TDesk-Ticket-Number': ticket.ticketNumber,
             },
-            html: `
-              <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                <div style="background: #4b5563; color: #fff; padding: 20px 24px; border-radius: 8px 8px 0 0;">
-                  <h2 style="margin:0; font-size:18px;">Ticket Encerrado — #${escapeHtml(ticket.ticketNumber)}</h2>
-                </div>
-                <div style="background: #f9fafb; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;">
-                  <p>Olá <strong>${escapeHtml(requester.name || 'Cliente')}</strong>,</p>
-                  <p>O ticket <strong>"${escapeHtml(ticket.subject)}"</strong> foi encerrado automaticamente por ausência de resposta.</p>
-                  ${
-                    reopenDays > 0
-                      ? `<p>Se ainda precisar de ajuda, basta responder a este email nos próximos <strong>${reopenDays} dias</strong> para reabrir o ticket automaticamente.</p>`
-                      : ''
-                  }
-                  <p style="font-size:13px; color:#6b7280; margin-top:20px;">Atenciosamente,<br/><strong>${escapeHtml(orgName)}</strong></p>
-                </div>
-              </div>
-            `,
-            text: `O ticket #${ticket.ticketNumber} (${ticket.subject}) foi encerrado automaticamente por inatividade.`,
+            html,
+            text: `O ticket #${ticket.ticketNumber} (${ticket.subject}) foi encerrado automaticamente por inatividade. Ver ticket: ${ticketUrl}`,
           });
         }
         closed += 1;

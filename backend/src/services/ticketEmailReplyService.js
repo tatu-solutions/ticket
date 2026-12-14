@@ -5,6 +5,17 @@ import emailRouterService from './emailRouterService.js';
 import { sendTenantEmail } from './tenantEmailService.js';
 import { resolveTenantEmailTemplate, renderEmailTemplate } from './emailTemplateService.js';
 import { escapeHtml, formatSafeHtmlText } from '../utils/emailInboundUtils.js';
+import {
+  formatTicketStatus,
+  formatTicketPriority,
+  renderBadgePill,
+  formatEmailDate,
+  formatFileSize,
+  resolveOrganizationLogoUrl,
+  sanitizeBrandColor,
+  buildTicketMetadataCardHtml,
+  loadTicketEmailContext,
+} from './emailLayoutBuilder.js';
 import logger from '../config/logger.js';
 
 const MAX_OUTBOUND_ATTACHMENTS_BYTES = 10 * 1024 * 1024; // 10 MB total por email
@@ -65,6 +76,7 @@ const loadCommentAttachmentsForEmail = async (commentId) => {
         filename: rec.originalName || rec.filename,
         path: rec.path,
         contentType: rec.mimetype || 'application/octet-stream',
+        size: fileSize,
       });
     }
 
@@ -89,7 +101,7 @@ export const sendTicketCreatedConfirmationEmail = async ({ ticket, requester: ex
     }
 
     const [org, replyToUnitEmail] = await Promise.all([
-      Organization.findByPk(ticket.organizationId, { attributes: ['id', 'name', 'slug', 'primaryColor', 'settings'] }),
+      Organization.findByPk(ticket.organizationId, { attributes: ['id', 'name', 'slug', 'logo', 'primaryColor', 'settings'] }),
       emailRouterService.getTicketReplyToAddress(ticket),
     ]);
 
@@ -98,34 +110,67 @@ export const sendTicketCreatedConfirmationEmail = async ({ ticket, requester: ex
       return { skipped: true, reason: 'auto_reply_disabled' };
     }
 
+    const ctx = await loadTicketEmailContext(ticket, { organization: org });
     const domain = org?.slug ? `${org.slug}.tdesk.local` : 't-desk.com';
     const messageId = `<ticket-created-${ticket.ticketNumber}-${uuidv4()}@${domain}>`;
-    const portalBaseUrl =
+    const portalBaseUrl = (
       requester.type === 'client'
         ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
-        : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com');
+        : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+    ).replace(/\/+$/, '');
 
-    const orgName = org?.name || 'T-Desk';
-    const primaryColor = org?.primaryColor || '#2563eb';
+    const orgName = ctx.organizationName;
+    const primaryColor = sanitizeBrandColor(ctx.primaryColor);
+    const logoUrl = resolveOrganizationLogoUrl(ctx.logoUrl);
+    const organizationHeader = logoUrl
+      ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(orgName)}" style="max-height:34px;max-width:170px;display:block;border:0;" />`
+      : escapeHtml(orgName);
+
     const tpl = await resolveTenantEmailTemplate('auto_response', {
       organizationId: ticket.organizationId,
       organization: org,
     });
 
+    const statusMeta = formatTicketStatus(ticket.status);
+    const priorityMeta = formatTicketPriority(ticket.priority);
+    const unitDisplay = [ctx.directionName, ctx.departmentName, ctx.sectionName].filter(Boolean).join(' › ');
+    const createdAtStr = formatEmailDate(ticket.createdAt || new Date(), ctx.timezone);
+
+    const extraRows = [];
+    if (unitDisplay) {
+      extraRows.push(`<tr><td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Unidade</td><td style="padding:9px 14px;font-size:14px;color:#1f2937;border-top:1px solid #e5e7eb;">${escapeHtml(unitDisplay)}</td></tr>`);
+    }
+    if (ctx.categoryName) {
+      extraRows.push(`<tr><td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Categoria</td><td style="padding:9px 14px;font-size:14px;color:#1f2937;border-top:1px solid #e5e7eb;">${escapeHtml(ctx.categoryName)}</td></tr>`);
+    }
+    if (createdAtStr) {
+      extraRows.push(`<tr><td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Aberto em</td><td style="padding:9px 14px;font-size:14px;color:#1f2937;border-top:1px solid #e5e7eb;">${escapeHtml(createdAtStr)}</td></tr>`);
+    }
+
     const subjectVars = {
       ticketNumber: ticket.ticketNumber,
       subject: ticket.subject,
-      status: ticket.status,
+      status: statusMeta.label,
+      priority: priorityMeta.label,
+      requesterName: requester.name || 'Cliente',
+      unitName: unitDisplay,
+      createdAt: createdAtStr,
       organizationName: orgName,
     };
     const htmlVars = {
       ticketNumber: escapeHtml(ticket.ticketNumber),
       ticketId: ticket.id,
       subject: escapeHtml(ticket.subject),
-      status: escapeHtml(ticket.status),
+      status: renderBadgePill(statusMeta.label, statusMeta),
+      priority: renderBadgePill(priorityMeta.label, priorityMeta),
+      requesterName: escapeHtml(requester.name || 'Cliente'),
+      unitName: escapeHtml(unitDisplay),
+      createdAt: escapeHtml(createdAtStr),
       organizationName: escapeHtml(orgName),
+      organizationHeader,
+      extraMetadataRows: extraRows.join(''),
       primaryColor,
-      portalUrl: portalBaseUrl.replace(/\/+$/, ''),
+      portalUrl: portalBaseUrl,
     };
 
     const result = await sendTenantEmail({
@@ -143,7 +188,7 @@ export const sendTicketCreatedConfirmationEmail = async ({ ticket, requester: ex
         'X-TDesk-Ticket-ID': ticket.id,
       },
       html: renderEmailTemplate(tpl.html, htmlVars),
-      text: `Recebemos a sua solicitação e criámos o ticket #${ticket.ticketNumber}: ${ticket.subject}. Pode responder diretamente a este email para adicionar informações.`,
+      text: `Olá ${requester.name || 'Cliente'},\n\nRecebemos a sua solicitação e criámos o ticket #${ticket.ticketNumber}: ${ticket.subject}.\nEstado: ${statusMeta.label} | Prioridade: ${priorityMeta.label}\nAcompanhe no portal: ${portalBaseUrl}/tickets/${ticket.id}\n\nPode responder diretamente a este email para adicionar informações.`,
     });
 
     return { ...result, messageId };
@@ -187,7 +232,7 @@ export const sendTicketPublicReplyEmail = async ({
     }
 
     const [org, replyToUnitEmail, previousComments, dbAttachments] = await Promise.all([
-      Organization.findByPk(ticket.organizationId, { attributes: ['id', 'name', 'slug', 'primaryColor', 'settings'] }),
+      Organization.findByPk(ticket.organizationId, { attributes: ['id', 'name', 'slug', 'logo', 'primaryColor', 'settings'] }),
       emailRouterService.getTicketReplyToAddress(ticket),
       Comment.findAll({
         where: { ticketId: ticket.id },
@@ -197,6 +242,7 @@ export const sendTicketPublicReplyEmail = async ({
       explicitAttachments ? Promise.resolve(explicitAttachments) : loadCommentAttachmentsForEmail(comment.id),
     ]);
 
+    const ctx = await loadTicketEmailContext(ticket, { organization: org });
     const references = previousComments
       .map((c) => c.emailMessageId)
       .filter((mid) => Boolean(mid) && mid !== comment.emailMessageId);
@@ -205,19 +251,37 @@ export const sendTicketPublicReplyEmail = async ({
     const domain = org?.slug ? `${org.slug}.tdesk.local` : 't-desk.com';
     const newMessageId = `<ticket-${ticket.ticketNumber}-${uuidv4()}@${domain}>`;
 
-    const portalBaseUrl =
+    const portalBaseUrl = (
       requester.type === 'client'
         ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
-        : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com');
+        : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+    ).replace(/\/+$/, '');
 
-    const ticketUrl = `${portalBaseUrl.replace(/\/+$/, '')}/tickets/${ticket.id}`;
-    const orgName = org?.name || 'T-Desk';
-    const primaryColor = org?.primaryColor || '#2563eb';
+    const ticketUrl = `${portalBaseUrl}/tickets/${ticket.id}`;
+    const orgName = ctx.organizationName;
+    const primaryColor = sanitizeBrandColor(ctx.primaryColor);
+    const logoUrl = resolveOrganizationLogoUrl(ctx.logoUrl);
+    const organizationHeader = logoUrl
+      ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(orgName)}" style="max-height:34px;max-width:170px;display:block;border:0;" />`
+      : escapeHtml(orgName);
+
+    const statusMeta = formatTicketStatus(ticket.status);
+    const priorityMeta = formatTicketPriority(ticket.priority);
+
     const attachmentsNotice =
       dbAttachments.length > 0
-        ? `<p style="margin-top: 12px; font-size: 12px; color: #4b5563;">📎 <strong>Anexos (${dbAttachments.length}):</strong> ${dbAttachments.map((a) => escapeHtml(a.filename)).join(', ')}</p>`
+        ? `<div style="margin-top:12px;padding-top:10px;border-top:1px dashed #cbd5e1;font-size:12px;color:#475569;">📎 <strong>Anexos (${dbAttachments.length}):</strong> ${dbAttachments
+            .map((a) => {
+              const sizeStr = formatFileSize(a.size);
+              return sizeStr ? `${escapeHtml(a.filename)} (${escapeHtml(sizeStr)})` : escapeHtml(a.filename);
+            })
+            .join(' • ')}</div>`
         : '';
     const escapedContent = `${formatSafeHtmlText(comment.content || '')}${attachmentsNotice}`;
+    const metadataCardHtml = buildTicketMetadataCardHtml(ticket, {
+      ...ctx,
+      requesterName: requester.name || ctx.requesterName,
+    });
 
     const headers = {
       'Message-ID': newMessageId,
@@ -237,6 +301,8 @@ export const sendTicketPublicReplyEmail = async ({
     const subjectVars = {
       ticketNumber: ticket.ticketNumber,
       subject: ticket.subject,
+      status: statusMeta.label,
+      priority: priorityMeta.label,
       requesterName: requester.name || 'Cliente',
       authorName: authorName || 'Equipa de Suporte',
       organizationName: orgName,
@@ -245,10 +311,14 @@ export const sendTicketPublicReplyEmail = async ({
     const htmlVars = {
       ticketNumber: escapeHtml(ticket.ticketNumber),
       subject: escapeHtml(ticket.subject),
+      status: escapeHtml(statusMeta.label),
+      priority: renderBadgePill(priorityMeta.label, priorityMeta),
       requesterName: escapeHtml(requester.name || 'Cliente'),
       authorName: escapeHtml(authorName || 'Equipa de Suporte'),
       messageHtml: escapedContent,
+      metadataCardHtml,
       organizationName: escapeHtml(orgName),
+      organizationHeader,
       primaryColor,
       ticketUrl,
     };
@@ -263,7 +333,7 @@ export const sendTicketPublicReplyEmail = async ({
       headers,
       attachments: dbAttachments,
       html: renderEmailTemplate(tpl.html, htmlVars),
-      text: `${authorName || 'Equipa de Suporte'} respondeu ao ticket #${ticket.ticketNumber}:\n\n${comment.content}\n\nVer no portal: ${ticketUrl}`,
+      text: `${authorName || 'Equipa de Suporte'} respondeu ao ticket #${ticket.ticketNumber} (${ticket.subject}):\n\n${comment.content}\n\nEstado: ${statusMeta.label} | Prioridade: ${priorityMeta.label}\nVer no portal: ${ticketUrl}`,
     });
 
     // Guardar o Message-ID gerado no comentário para garantir threading quando o cliente responder

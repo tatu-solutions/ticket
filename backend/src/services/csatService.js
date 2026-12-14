@@ -3,6 +3,11 @@ import { Organization, OrganizationUser, ClientUser, User } from '../modules/mod
 import emailRouterService from './emailRouterService.js';
 import { sendTenantEmail } from './tenantEmailService.js';
 import { escapeHtml } from '../utils/emailInboundUtils.js';
+import {
+  buildTicketMetadataCardHtml,
+  renderEnterpriseEmail,
+  loadTicketEmailContext,
+} from './emailLayoutBuilder.js';
 import logger from '../config/logger.js';
 
 const getCsatSecret = () =>
@@ -103,7 +108,7 @@ export const sendCsatSurveyEmail = async (ticket) => {
     }
 
     const org = await Organization.findByPk(ticket.organizationId, {
-      attributes: ['id', 'name', 'slug', 'primaryColor', 'settings'],
+      attributes: ['id', 'name', 'slug', 'logo', 'primaryColor', 'settings'],
     });
     const emailConfig = org?.settings?.email || {};
     if (emailConfig.csatEnabled === false) {
@@ -121,9 +126,10 @@ export const sendCsatSurveyEmail = async (ticket) => {
       process.env.API_PUBLIC_URL ||
       'https://tdesk-backend.tatusolutions.com'
     ).replace(/\/+$/, '');
-    const primaryColor = org?.primaryColor || '#2563eb';
-    const orgName = org?.name || 'T-Desk';
-    const replyTo = (await emailRouterService.getTicketReplyToAddress(ticket)) || undefined;
+    const [replyTo, ctx] = await Promise.all([
+      emailRouterService.getTicketReplyToAddress(ticket),
+      loadTicketEmailContext(ticket, { organization: org }),
+    ]);
 
     const ratingLabels = [
       { score: 1, emoji: '😡', label: '1', bg: '#ef4444' },
@@ -137,46 +143,69 @@ export const sendCsatSurveyEmail = async (ticket) => {
       .map(
         (item) => `
           <a href="${apiBase}/api/public/csat/${ticket.id}?rating=${item.score}&token=${token}"
-             style="display: inline-block; margin: 6px; padding: 12px 16px; background: ${item.bg}; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 700; font-size: 16px; min-width: 48px;">
+             style="display:inline-block;margin:5px;padding:12px 15px;background-color:${item.bg};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:15px;min-width:48px;text-align:center;">
             ${item.emoji} ${item.label}
           </a>
         `
       )
       .join('');
 
+    const surveyBlockHtml = `
+      <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:22px 16px;margin:18px 0;text-align:center;">
+        <p style="margin:0 0 14px 0;font-size:14px;font-weight:600;color:#1f2937;">
+          Clique numa nota de 1 a 5 (leva apenas 1 segundo):
+        </p>
+        <div>${buttonsHtml}</div>
+        <p style="margin:14px 0 0 0;font-size:12px;color:#6b7280;">
+          1 = Muito insatisfeito &nbsp;•&nbsp; 5 = Excelente atendimento
+        </p>
+      </div>
+    `;
+
+    const metadataHtml = buildTicketMetadataCardHtml(ticket, {
+      ...ctx,
+      requesterName: requester.name || ctx.requesterName,
+    });
+
+    const portalBase = (
+      ticket.requesterType === 'client'
+        ? (process.env.CLIENT_PORTAL_URL || 'https://tdesk-cliente.tatusolutions.com')
+        : (process.env.ORGANIZATION_PORTAL_URL || 'https://tdesk-organizacao.tatusolutions.com')
+    ).replace(/\/+$/, '');
+
+    const html = renderEnterpriseEmail({
+      preheader: `O ticket #${ticket.ticketNumber} foi resolvido — avalie o nosso atendimento em 1 clique!`,
+      organizationName: ctx.organizationName,
+      logoUrl: ctx.logoUrl,
+      primaryColor: ctx.primaryColor,
+      badgeText: 'Avaliação CSAT',
+      badgeTone: 'gold',
+      title: 'O seu ticket foi resolvido!',
+      subtitle: `Ticket #${ticket.ticketNumber} — ${ticket.subject || 'Sem assunto'}`,
+      greeting: `Olá <strong>${escapeHtml(requester.name)}</strong>,`,
+      introHtml: `A sua opinião ajuda-nos a melhorar continuamente o atendimento de <strong>${escapeHtml(ctx.organizationName)}</strong>. Como avalia a resolução do seu pedido?`,
+      bodyHtml: surveyBlockHtml,
+      ticketMetadataHtml: metadataHtml,
+      ctaLabel: `Ver Ticket #${ticket.ticketNumber}`,
+      ctaUrl: `${portalBase}/tickets/${ticket.id}`,
+      canReplyByEmail: Boolean(replyTo),
+      replyToAddress: replyTo || '',
+      footerReason: 'Inquérito de satisfação enviado após a resolução do seu ticket.',
+    });
+
     const result = await sendTenantEmail({
       organizationId: ticket.organizationId,
       ticketId: ticket.id,
       ticketNumber: ticket.ticketNumber,
       to: requester.email,
-      replyTo,
-      subject: `[#${ticket.ticketNumber}] Como avalia o nosso atendimento?`,
+      replyTo: replyTo || undefined,
+      subject: `[#${ticket.ticketNumber}] Como avalia o nosso atendimento? — ${ticket.subject || 'Ticket'}`,
       headers: {
         'Auto-Submitted': 'auto-generated',
         'X-TDesk-Auto-Generated': 'true',
         'X-TDesk-Ticket-Number': ticket.ticketNumber,
       },
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;">
-          <div style="background: ${primaryColor}; color: #ffffff; padding: 24px; border-radius: 10px 10px 0 0; text-align: center;">
-            <p style="margin: 0; font-size: 12px; opacity: 0.9;">${escapeHtml(orgName)} • Ticket #${escapeHtml(ticket.ticketNumber)}</p>
-            <h2 style="margin: 8px 0 0 0; font-size: 20px;">O seu ticket foi resolvido!</h2>
-          </div>
-          <div style="background: #ffffff; border: 1px solid #e5e7eb; border-top: none; padding: 28px; border-radius: 0 0 10px 10px; text-align: center;">
-            <p style="margin-top: 0; font-size: 15px;">Olá <strong>${escapeHtml(requester.name)}</strong>,</p>
-            <p style="color: #4b5563; font-size: 14px;">
-              Como avalia o atendimento prestado no ticket <strong>"${escapeHtml(ticket.subject)}"</strong>?
-              Clique numa das opções abaixo (leva apenas 1 segundo):
-            </p>
-            <div style="margin: 24px 0;">
-              ${buttonsHtml}
-            </div>
-            <p style="font-size: 12px; color: #6b7280; margin-top: 20px;">
-              1 = Muito insatisfeito • 5 = Excelente atendimento
-            </p>
-          </div>
-        </div>
-      `,
+      html,
       text: `O seu ticket #${ticket.ticketNumber} (${ticket.subject}) foi resolvido! Avalie de 1 a 5: ${apiBase}/api/public/csat/${ticket.id}?rating=5&token=${token}`,
     });
 

@@ -4,97 +4,392 @@ export const DEFAULT_EMAIL_TEMPLATES = {
   auto_response: {
     key: 'auto_response',
     label: 'Confirmação de Ticket Criado (Auto-Resposta)',
-    description: 'Enviado automaticamente quando um utilizador abre um ticket por email.',
-    variables: ['ticketNumber', 'subject', 'status', 'organizationName', 'portalUrl', 'ticketId'],
-    subject: '[#{{ticketNumber}}] {{subject}}',
-    html: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-  <div style="background: {{primaryColor}}; padding: 28px; border-radius: 10px 10px 0 0; text-align: center;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Ticket Criado com Sucesso</h1>
-  </div>
-  <div style="background: #f8f9fa; padding: 28px; border-radius: 0 0 10px 10px;">
-    <p style="font-size: 15px; color: #333; line-height: 1.6;">Olá,</p>
-    <p style="font-size: 15px; color: #333; line-height: 1.6;">
-      Recebemos a sua solicitação e criámos o ticket <strong style="color: {{primaryColor}};">#{{ticketNumber}}</strong>.
-    </p>
-    <div style="background: white; border-left: 4px solid {{primaryColor}}; padding: 18px; margin: 18px 0; border-radius: 4px;">
-      <p style="margin: 0 0 8px 0; color: #666; font-size: 13px;"><strong>Assunto:</strong></p>
-      <p style="margin: 0 0 14px 0; color: #333; font-size: 15px;">{{subject}}</p>
-      <p style="margin: 0 0 8px 0; color: #666; font-size: 13px;"><strong>Status:</strong></p>
-      <p style="margin: 0; color: #333; font-size: 14px;">{{status}}</p>
-    </div>
-    <p style="font-size: 14px; color: #555; line-height: 1.6;">
-      Para adicionar mais informações, basta responder diretamente a este email ou aceder ao portal:
-    </p>
-    <div style="text-align: center; margin: 24px 0;">
-      <a href="{{portalUrl}}/tickets/{{ticketId}}" style="display: inline-block; padding: 12px 26px; background: {{primaryColor}}; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
-        Ver Ticket #{{ticketNumber}}
-      </a>
-    </div>
-    <p style="font-size: 13px; color: #666; margin-top: 24px; padding-top: 16px; border-top: 1px solid #ddd;">
-      Atenciosamente,<br><strong>{{organizationName}}</strong>
-    </p>
-  </div>
-</div>`,
+    description: 'Enviado automaticamente quando um utilizador abre um ticket por email ou portal.',
+    variables: [
+      'ticketNumber',
+      'subject',
+      'status',
+      'priority',
+      'requesterName',
+      'unitName',
+      'createdAt',
+      'organizationName',
+      'portalUrl',
+      'ticketId',
+    ],
+    subject: '[#{{ticketNumber}}] Ticket criado: {{subject}}',
+    html: `<!DOCTYPE html>
+<html lang="pt">
+<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1f2937;">
+  <div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;opacity:0;">Ticket #{{ticketNumber}} recebido por {{organizationName}} — {{subject}}&#847;&zwnj;&nbsp;</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f3f4f6;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;">
+          <tr>
+            <td>
+              <p style="margin:0 0 10px 0;text-align:center;font-size:11px;color:#9ca3af;">&#8212;&#8212; Responda acima desta linha &#8212;&#8212;</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:{{primaryColor}};">
+                <tr>
+                  <td style="padding:20px 26px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td style="vertical-align:middle;font-size:15px;font-weight:700;color:#ffffff;">{{organizationHeader}}</td>
+                        <td align="right" style="vertical-align:middle;">
+                          <span style="display:inline-block;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;background-color:#dbeafe;color:#1d4ed8;">Novo Ticket</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h1 style="margin:14px 0 0 0;font-size:20px;color:#ffffff;">Recebemos a sua solicitação</h1>
+                    <p style="margin:6px 0 0 0;font-size:13px;color:rgba(255,255,255,0.9);">Ticket #{{ticketNumber}}</p>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="padding:26px;">
+                    <p style="margin:0 0 12px 0;font-size:15px;color:#111827;">Olá <strong>{{requesterName}}</strong>,</p>
+                    <p style="margin:0 0 16px 0;font-size:14px;color:#374151;line-height:1.6;">
+                      Confirmamos a abertura do seu pedido de suporte <strong style="color:{{primaryColor}};">#{{ticketNumber}}</strong>. A nossa equipa já foi notificada e dará seguimento em breve.
+                    </p>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:0;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;margin:18px 0;">
+                      <tr>
+                        <td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;">Ticket</td>
+                        <td style="padding:9px 14px;font-size:14px;color:#111827;font-weight:700;">#{{ticketNumber}}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Assunto</td>
+                        <td style="padding:9px 14px;font-size:14px;color:#111827;font-weight:600;border-top:1px solid #e5e7eb;">{{subject}}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Estado</td>
+                        <td style="padding:9px 14px;font-size:14px;color:#1f2937;border-top:1px solid #e5e7eb;">{{status}}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:9px 14px;width:130px;font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;border-top:1px solid #e5e7eb;">Prioridade</td>
+                        <td style="padding:9px 14px;font-size:14px;color:#1f2937;border-top:1px solid #e5e7eb;">{{priority}}</td>
+                      </tr>
+                      {{extraMetadataRows}}
+                    </table>
+                    <div style="text-align:center;margin:24px 0 14px 0;">
+                      <a href="{{portalUrl}}/tickets/{{ticketId}}" style="display:inline-block;padding:13px 28px;background-color:{{primaryColor}};color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:700;">
+                        Acompanhar Ticket #{{ticketNumber}}
+                      </a>
+                    </div>
+                    <div style="margin-top:18px;padding:12px 14px;background-color:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;font-size:12px;color:#1e40af;line-height:1.5;">
+                      💬 <strong>Precisa de acrescentar detalhes?</strong> Basta responder diretamente a este email ou anexar ficheiros para atualizar o ticket.
+                    </div>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f9fafb;border-top:1px solid #e5e7eb;">
+                <tr>
+                  <td style="padding:18px 26px;text-align:center;font-size:12px;color:#6b7280;">
+                    Atenciosamente, <strong>{{organizationName}}</strong> • Powered by T-Desk
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
   },
   ticket_reply: {
     key: 'ticket_reply',
     label: 'Resposta Pública de Agente ao Solicitante',
     description: 'Enviado ao solicitante sempre que a equipa técnica responde publicamente no portal.',
-    variables: ['ticketNumber', 'subject', 'requesterName', 'authorName', 'messageHtml', 'organizationName', 'ticketUrl'],
+    variables: [
+      'ticketNumber',
+      'subject',
+      'status',
+      'priority',
+      'requesterName',
+      'authorName',
+      'messageHtml',
+      'organizationName',
+      'ticketUrl',
+    ],
     subject: 'Re: [#{{ticketNumber}}] {{subject}}',
-    html: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;">
-  <div style="background: {{primaryColor}}; color: #ffffff; padding: 20px 24px; border-radius: 8px 8px 0 0;">
-    <p style="margin: 0; font-size: 12px; opacity: 0.9;">{{organizationName}} • Ticket #{{ticketNumber}}</p>
-    <h2 style="margin: 6px 0 0 0; font-size: 18px;">{{subject}}</h2>
-  </div>
-  <div style="background: #ffffff; border: 1px solid #e5e7eb; border-top: none; padding: 24px; border-radius: 0 0 8px 8px;">
-    <p style="margin-top: 0;">Olá <strong>{{requesterName}}</strong>,</p>
-    <p style="color: #4b5563; font-size: 14px;"><strong>{{authorName}}</strong> respondeu ao seu ticket:</p>
-    <div style="background: #f9fafb; border-left: 4px solid {{primaryColor}}; padding: 16px; margin: 16px 0; border-radius: 4px; line-height: 1.6;">
-      {{messageHtml}}
-    </div>
-    <p style="font-size: 13px; color: #6b7280; margin-top: 20px;">
-      Pode responder diretamente a este email ou acompanhar pelo portal:
-    </p>
-    <p style="margin: 16px 0;">
-      <a href="{{ticketUrl}}" style="display: inline-block; padding: 10px 20px; background: {{primaryColor}}; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600;">
-        Ver Ticket #{{ticketNumber}}
-      </a>
-    </p>
-  </div>
-</div>`,
+    html: `<!DOCTYPE html>
+<html lang="pt">
+<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1f2937;">
+  <div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;opacity:0;">{{authorName}} respondeu ao ticket #{{ticketNumber}} ({{subject}})&#847;&zwnj;&nbsp;</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f3f4f6;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;">
+          <tr>
+            <td>
+              <p style="margin:0 0 10px 0;text-align:center;font-size:11px;color:#9ca3af;">&#8212;&#8212; Responda acima desta linha &#8212;&#8212;</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:{{primaryColor}};">
+                <tr>
+                  <td style="padding:20px 26px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td style="vertical-align:middle;font-size:15px;font-weight:700;color:#ffffff;">{{organizationHeader}}</td>
+                        <td align="right" style="vertical-align:middle;">
+                          <span style="display:inline-block;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;background-color:#e0e7ff;color:#3730a3;">Nova Resposta</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h1 style="margin:14px 0 0 0;font-size:19px;color:#ffffff;">{{subject}}</h1>
+                    <p style="margin:6px 0 0 0;font-size:13px;color:rgba(255,255,255,0.9);">Ticket #{{ticketNumber}} • Estado: {{status}}</p>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="padding:26px;">
+                    <p style="margin:0 0 12px 0;font-size:15px;color:#111827;">Olá <strong>{{requesterName}}</strong>,</p>
+                    <p style="margin:0 0 14px 0;font-size:14px;color:#4b5563;"><strong>{{authorName}}</strong> adicionou uma nova resposta ao seu ticket:</p>
+                    <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid {{primaryColor}};padding:16px 18px;margin:16px 0;border-radius:8px;font-size:14px;line-height:1.65;color:#1f2937;">
+                      {{messageHtml}}
+                    </div>
+                    {{metadataCardHtml}}
+                    <div style="text-align:center;margin:24px 0 14px 0;">
+                      <a href="{{ticketUrl}}" style="display:inline-block;padding:13px 28px;background-color:{{primaryColor}};color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:700;">
+                        Ver Ticket #{{ticketNumber}}
+                      </a>
+                    </div>
+                    <div style="margin-top:18px;padding:12px 14px;background-color:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;font-size:12px;color:#1e40af;line-height:1.5;">
+                      💬 <strong>Resposta direta ativa:</strong> pode responder diretamente a este email para continuar a conversa no ticket.
+                    </div>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f9fafb;border-top:1px solid #e5e7eb;">
+                <tr>
+                  <td style="padding:18px 26px;text-align:center;font-size:12px;color:#6b7280;">
+                    Atenciosamente, <strong>{{organizationName}}</strong> • Powered by T-Desk
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
   },
   user_not_registered: {
     key: 'user_not_registered',
     label: 'Remetente Não Registado',
     description: 'Enviado quando um email desconhecido tenta abrir ticket e a política é Rejeitar.',
     variables: ['recipientEmail', 'originalSubject', 'organizationName', 'portalUrl'],
-    subject: 'Re: {{originalSubject}} - Registo Necessário',
-    html: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <div style="background: {{primaryColor}}; padding: 28px; border-radius: 10px 10px 0 0; text-align: center;">
-    <h1 style="color: white; margin: 0; font-size: 24px;">Registo Necessário — {{organizationName}}</h1>
-  </div>
-  <div style="background: #f8f9fa; padding: 28px; border-radius: 0 0 10px 10px;">
-    <p style="font-size: 15px; color: #333; line-height: 1.6;">Olá,</p>
-    <p style="font-size: 15px; color: #333; line-height: 1.6;">
-      Recebemos o seu email, mas <strong>não foi possível criar um ticket</strong> porque o endereço
-      <strong>{{recipientEmail}}</strong> não está registado no portal da organização <strong>{{organizationName}}</strong>.
-    </p>
-    <div style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 14px; margin: 18px 0; border-radius: 4px;">
-      <p style="margin: 0; color: #856404; font-size: 14px;">
-        <strong>Assunto recebido:</strong><br>{{originalSubject}}
-      </p>
-    </div>
-    <p style="font-size: 14px; color: #555; line-height: 1.6;">
-      Contacte o administrador de suporte para solicitar o registo do seu email ou aceda diretamente ao portal:
-    </p>
-    <div style="text-align: center; margin-top: 24px;">
-      <a href="{{portalUrl}}" style="display: inline-block; padding: 12px 24px; background: {{primaryColor}}; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
-        Aceder ao Portal
-      </a>
-    </div>
-  </div>
-</div>`,
+    subject: 'Re: {{originalSubject}} — Registo Necessário',
+    html: `<!DOCTYPE html>
+<html lang="pt">
+<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1f2937;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f3f4f6;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;">
+          <tr>
+            <td style="background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:{{primaryColor}};">
+                <tr>
+                  <td style="padding:20px 26px;">
+                    <span style="display:inline-block;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;background-color:#fef3c7;color:#92400e;">Acesso Restrito</span>
+                    <h1 style="margin:12px 0 0 0;font-size:20px;color:#ffffff;">Registo Necessário — {{organizationName}}</h1>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="padding:26px;">
+                    <p style="margin:0 0 12px 0;font-size:15px;color:#111827;">Olá,</p>
+                    <p style="margin:0 0 16px 0;font-size:14px;color:#374151;line-height:1.6;">
+                      Recebemos o seu email, mas <strong>não foi possível abrir um ticket</strong> porque o endereço
+                      <strong>{{recipientEmail}}</strong> ainda não está registado no portal de suporte de <strong>{{organizationName}}</strong>.
+                    </p>
+                    <div style="background-color:#fffbeb;border:1px solid #fcd34d;border-left:4px solid #f59e0b;padding:14px 16px;margin:18px 0;border-radius:8px;">
+                      <p style="margin:0;color:#92400e;font-size:13px;">
+                        <strong>Assunto recebido:</strong><br/>{{originalSubject}}
+                      </p>
+                    </div>
+                    <p style="margin:0 0 16px 0;font-size:14px;color:#4b5563;line-height:1.6;">
+                      Contacte o administrador da sua conta para ativar o seu endereço de email ou aceda diretamente ao portal:
+                    </p>
+                    <div style="text-align:center;margin:24px 0 8px 0;">
+                      <a href="{{portalUrl}}" style="display:inline-block;padding:13px 28px;background-color:{{primaryColor}};color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:700;">
+                        Aceder ao Portal
+                      </a>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f9fafb;border-top:1px solid #e5e7eb;">
+                <tr>
+                  <td style="padding:18px 26px;text-align:center;font-size:12px;color:#6b7280;">
+                    <strong>{{organizationName}}</strong> • Powered by T-Desk
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
+  },
+  sla_alert: {
+    key: 'sla_alert',
+    label: 'Alerta / Violação de SLA (Equipa Interna)',
+    description: 'Enviado aos agentes e administradores quando um ticket atinge 75%/90% do SLA ou ultrapassa o prazo.',
+    variables: [
+      'ticketNumber',
+      'subject',
+      'slaTitle',
+      'slaSummary',
+      'slaHighlightHtml',
+      'metadataCardHtml',
+      'status',
+      'priority',
+      'organizationName',
+      'ticketUrl',
+    ],
+    subject: '[#{{ticketNumber}}] {{slaTitle}} — {{subject}}',
+    html: `<!DOCTYPE html>
+<html lang="pt">
+<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1f2937;">
+  <div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;opacity:0;">{{slaSummary}}&#847;&zwnj;&nbsp;</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f3f4f6;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;">
+          <tr>
+            <td style="background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:{{primaryColor}};">
+                <tr>
+                  <td style="padding:20px 26px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td style="vertical-align:middle;font-size:15px;font-weight:700;color:#ffffff;">{{organizationHeader}}</td>
+                        <td align="right" style="vertical-align:middle;">
+                          <span style="display:inline-block;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;background-color:{{slaBadgeBg}};color:{{slaBadgeColor}};">{{slaBadgeText}}</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h1 style="margin:14px 0 0 0;font-size:20px;color:#ffffff;">{{slaTitle}}</h1>
+                    <p style="margin:6px 0 0 0;font-size:13px;color:rgba(255,255,255,0.9);">Ticket #{{ticketNumber}} — {{subject}}</p>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="padding:26px;">
+                    {{slaHighlightHtml}}
+                    {{metadataCardHtml}}
+                    <div style="text-align:center;margin:24px 0 10px 0;">
+                      <a href="{{ticketUrl}}" style="display:inline-block;padding:13px 28px;background-color:{{primaryColor}};color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:700;">
+                        Abrir Ticket #{{ticketNumber}} no Portal
+                      </a>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f9fafb;border-top:1px solid #e5e7eb;">
+                <tr>
+                  <td style="padding:18px 26px;text-align:center;font-size:12px;color:#6b7280;">
+                    Alerta automático de monitorização SLA • <strong>{{organizationName}}</strong> • Powered by T-Desk
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
+  },
+  ticket_update: {
+    key: 'ticket_update',
+    label: 'Atualização Geral de Ticket',
+    description: 'Enviado quando há alterações de estado, prioridade, atribuição ou comentários relevantes.',
+    variables: [
+      'ticketNumber',
+      'subject',
+      'status',
+      'priority',
+      'changesHtml',
+      'commentHtml',
+      'metadataCardHtml',
+      'organizationName',
+      'ticketUrl',
+    ],
+    subject: '[#{{ticketNumber}}] Atualização: {{subject}}',
+    html: `<!DOCTYPE html>
+<html lang="pt">
+<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1f2937;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f3f4f6;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;">
+          <tr>
+            <td style="background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:{{primaryColor}};">
+                <tr>
+                  <td style="padding:20px 26px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td style="vertical-align:middle;font-size:15px;font-weight:700;color:#ffffff;">{{organizationHeader}}</td>
+                        <td align="right" style="vertical-align:middle;">
+                          <span style="display:inline-block;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;background-color:#dbeafe;color:#1d4ed8;">Atualização</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h1 style="margin:14px 0 0 0;font-size:20px;color:#ffffff;">Atualização do Ticket #{{ticketNumber}}</h1>
+                    <p style="margin:6px 0 0 0;font-size:13px;color:rgba(255,255,255,0.9);">{{subject}}</p>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="padding:26px;">
+                    {{changesHtml}}
+                    {{commentHtml}}
+                    {{metadataCardHtml}}
+                    <div style="text-align:center;margin:24px 0 10px 0;">
+                      <a href="{{ticketUrl}}" style="display:inline-block;padding:13px 28px;background-color:{{primaryColor}};color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:700;">
+                        Ver Ticket #{{ticketNumber}}
+                      </a>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background-color:#f9fafb;border-top:1px solid #e5e7eb;">
+                <tr>
+                  <td style="padding:18px 26px;text-align:center;font-size:12px;color:#6b7280;">
+                    <strong>{{organizationName}}</strong> • Powered by T-Desk
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
   },
 };
 

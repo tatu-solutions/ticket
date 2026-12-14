@@ -355,8 +355,9 @@ export const resolveOutboundEmailConfig = async ({
   }
 
   // 1. Tentar configuração própria do Tenant
+  let tenantRecord = null;
   if (organizationId) {
-    const tenantRecord = await loadOrgFn(organizationId, false);
+    tenantRecord = await loadOrgFn(organizationId, false);
     const tenantCfg = tenantRecord?.emailConfig;
     if (
       tenantCfg &&
@@ -377,6 +378,17 @@ export const resolveOutboundEmailConfig = async ({
     }
   }
 
+  const resolveContextualFromName = (fallbackName) => {
+    const customFrom = tenantRecord?.emailConfig?.fromName?.trim();
+    if (customFrom && !/^t-desk(\s+sistema)?$/i.test(customFrom)) {
+      return customFrom;
+    }
+    if (tenantRecord?.name && tenantRecord.type !== 'provider') {
+      return `${tenantRecord.name} (Suporte)`;
+    }
+    return fallbackName;
+  };
+
   // 2. Tentar configuração do Backoffice Provider na BD
   const providerRecord = await loadOrgFn(null, true);
   const providerCfg = providerRecord?.emailConfig;
@@ -384,7 +396,7 @@ export const resolveOutboundEmailConfig = async ({
     return {
       ...DEFAULT_EMAIL_CONFIG,
       ...providerCfg,
-      fromName: providerCfg.fromName || providerRecord.name || 'T-Desk',
+      fromName: resolveContextualFromName(providerCfg.fromName || providerRecord.name || 'T-Desk'),
       fromEmail: providerCfg.fromEmail || providerCfg.smtpUser || providerRecord.email || '',
       smtpPassword: decryptSecret(providerCfg.smtpPassword),
       apiKey: decryptSecret(providerCfg.apiKey),
@@ -394,7 +406,11 @@ export const resolveOutboundEmailConfig = async ({
   }
 
   // 3. Fallback final: .env
-  return getEnvEmailConfig(env);
+  const envCfg = getEnvEmailConfig(env);
+  return {
+    ...envCfg,
+    fromName: resolveContextualFromName(envCfg.fromName),
+  };
 };
 
 /**
