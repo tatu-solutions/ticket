@@ -10,6 +10,7 @@ const EmailSettings = () => {
   const checkDns = useCallback((domain) => dashboardService.checkEmailDns(domain), []);
   const loadLogs = useCallback((params) => dashboardService.getEmailLogs(params), []);
   const retryLog = useCallback((logId) => dashboardService.retryEmailLog(logId), []);
+  const purgeQueue = useCallback(() => dashboardService.purgeEmailQueue(), []);
   const loadTemplates = useCallback(() => dashboardService.getEmailTemplates(), []);
   const saveTemplates = useCallback((templates) => dashboardService.updateEmailTemplates(templates), []);
 
@@ -25,6 +26,7 @@ const EmailSettings = () => {
       checkDns={checkDns}
       loadLogs={loadLogs}
       retryLog={retryLog}
+      purgeQueue={purgeQueue}
       loadTemplates={loadTemplates}
       saveTemplates={saveTemplates}
     />

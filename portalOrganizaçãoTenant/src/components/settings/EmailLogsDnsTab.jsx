@@ -12,6 +12,7 @@ import {
   Loader2,
   Search,
   Globe,
+  Trash2,
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -19,6 +20,7 @@ const STATUS_BADGES = {
   sent: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
   received: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
   failed: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+  cancelled: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300',
   ignored: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
   rejected: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
 };
@@ -36,6 +38,7 @@ const EmailLogsDnsTab = ({ defaultDomain = '' }) => {
 
   const [loadingLogs, setLoadingLogs] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
+  const [purgingQueue, setPurgingQueue] = useState(false);
   const [logs, setLogs] = useState([]);
   const [summary, setSummary] = useState({ total: 0, sent: 0, failed: 0, received: 0, ignored: 0 });
   const [direction, setDirection] = useState('all');
@@ -100,6 +103,22 @@ const EmailLogsDnsTab = ({ defaultDomain = '' }) => {
     }
   };
 
+  const handlePurgeQueue = async () => {
+    if (!window.confirm('Cancelar todos os emails falhados na fila de reenvio automático? Eles não voltarão a ser enviados.')) {
+      return;
+    }
+    try {
+      setPurgingQueue(true);
+      const { data } = await api.post('/settings/email/logs/purge-queue');
+      toast.success(data.message || 'Fila de reenvio limpa com sucesso!');
+      await loadLogs();
+    } catch (error) {
+      toast.error(error?.response?.data?.error || 'Erro ao limpar fila de reenvio');
+    } finally {
+      setPurgingQueue(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Diagnóstico DNS */}
@@ -160,7 +179,23 @@ const EmailLogsDnsTab = ({ defaultDomain = '' }) => {
                 const badge = DNS_BADGES[item.status] || DNS_BADGES.missing;
                 const Icon = badge.icon;
 
-                return (
+                const handlePurgeQueue = async () => {
+    if (!window.confirm('Cancelar todos os emails falhados na fila de reenvio automático? Eles não voltarão a ser enviados.')) {
+      return;
+    }
+    try {
+      setPurgingQueue(true);
+      const { data } = await api.post('/settings/email/logs/purge-queue');
+      toast.success(data.message || 'Fila de reenvio limpa com sucesso!');
+      await loadLogs();
+    } catch (error) {
+      toast.error(error?.response?.data?.error || 'Erro ao limpar fila de reenvio');
+    } finally {
+      setPurgingQueue(false);
+    }
+  };
+
+  return (
                   <div
                     key={key}
                     className="p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30 space-y-1.5"
@@ -204,14 +239,27 @@ const EmailLogsDnsTab = ({ defaultDomain = '' }) => {
               Enviados: <strong>{summary.sent}</strong> • Recebidos: <strong>{summary.received}</strong> • Falhados: <strong className="text-red-600 dark:text-red-400">{summary.failed}</strong> • Ignorados/Rejeitados: <strong>{summary.ignored}</strong>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={loadLogs}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingLogs ? 'animate-spin' : ''}`} />
-            Atualizar
-          </button>
+          <div className="flex items-center gap-2">
+            {summary.failed > 0 && (
+              <button
+                type="button"
+                disabled={purgingQueue}
+                onClick={handlePurgeQueue}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-red-600 hover:bg-red-700 text-white disabled:opacity-50"
+              >
+                {purgingQueue ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                Limpar Fila ({summary.failed})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={loadLogs}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingLogs ? 'animate-spin' : ''}`} />
+              Atualizar
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-col md:flex-row gap-2.5">

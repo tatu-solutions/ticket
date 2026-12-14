@@ -6,6 +6,32 @@ import logger from '../config/logger.js';
 import emailProcessor from '../services/emailProcessor.js';
 import { getIO } from '../socket/index.js';
 
+const SLA_STAGE_RANK = {
+  ok: 0,
+  attention: 1,
+  warning: 2,
+  critical: 3,
+  violated: 4
+};
+
+/**
+ * Progressão estritamente monotónica dos alertas de SLA.
+ * Nunca regride um estágio já notificado (elimina loop infinito violated <-> critical).
+ */
+export const resolveNextSlaAlertStage = (percentageElapsed, currentStatus = 'ok') => {
+  const pct = Number(percentageElapsed) || 0;
+  let target = 'ok';
+  if (pct >= 100) target = 'violated';
+  else if (pct >= 90) target = 'critical';
+  else if (pct >= 75) target = 'warning';
+  else if (pct >= 50) target = 'attention';
+
+  const currentRank = SLA_STAGE_RANK[currentStatus] ?? 0;
+  const targetRank = SLA_STAGE_RANK[target] ?? 0;
+
+  return targetRank > currentRank ? target : null;
+};
+
 class SLAMonitor {
   constructor() {
     this.job = null;
@@ -129,10 +155,18 @@ class SLAMonitor {
       const orgBusinessHours = ticket.organization?.settings?.businessHours || null;
       const businessHoursElapsed = this.calculateBusinessHours(createdAt, now, orgBusinessHours);
 
-      // Atualizar tempo decorrido no ticket
-      await ticket.update({
-        slaTimeElapsed: businessHoursElapsed
-      });
+      // Persistir tempo decorrido no metadata.slaState (coluna real JSONB do modelo Ticket)
+      const prevMeta = (ticket.metadata && typeof ticket.metadata === 'object') ? ticket.metadata : {};
+      const prevSlaState = (prevMeta.slaState && typeof prevMeta.slaState === 'object') ? prevMeta.slaState : {};
+      const updatedMeta = {
+        ...prevMeta,
+        slaState: {
+          ...prevSlaState,
+          timeElapsed: Math.round(businessHoursElapsed * 100) / 100
+        }
+      };
+      ticket.metadata = updatedMeta;
+      await ticket.update({ metadata: updatedMeta }, { silent: true });
 
       // Verificar SLA de primeira resposta
       if (!ticket.firstResponseAt) {
@@ -176,26 +210,57 @@ class SLAMonitor {
     return Number(sla.resolutionTime) > 0 ? Number(sla.resolutionTime) : 0;
   }
 
+  getTicketSlaStage(ticket, type) {
+    const slaState = ticket?.metadata?.slaState || {};
+    if (type === 'response') {
+      return slaState.responseStatus || ticket?.slaResponseStatus || 'ok';
+    }
+    return slaState.resolutionStatus || ticket?.slaResolutionStatus || 'ok';
+  }
+
+  async persistTicketSlaStage(ticket, type, nextStage) {
+    const prevMeta = (ticket.metadata && typeof ticket.metadata === 'object') ? ticket.metadata : {};
+    const prevSlaState = (prevMeta.slaState && typeof prevMeta.slaState === 'object') ? prevMeta.slaState : {};
+    const nowIso = new Date().toISOString();
+
+    const nextSlaState = { ...prevSlaState };
+    if (type === 'response') {
+      nextSlaState.responseStatus = nextStage;
+      if (nextStage === 'violated') nextSlaState.responseViolatedAt = nowIso;
+    } else {
+      nextSlaState.resolutionStatus = nextStage;
+      if (nextStage === 'violated') nextSlaState.resolutionViolatedAt = nowIso;
+    }
+
+    const nextMeta = { ...prevMeta, slaState: nextSlaState };
+    ticket.metadata = nextMeta;
+
+    const payload = { metadata: nextMeta };
+    if (nextStage === 'violated') {
+      payload.slaBreached = true;
+      ticket.slaBreached = true;
+    }
+    await ticket.update(payload, { silent: true });
+  }
+
   async checkResponseTimeSLA(ticket, hoursElapsed) {
     const responseTime = this.resolveSlaHours(ticket.sla, 'response');
     if (!responseTime || responseTime <= 0) return;
     const percentageElapsed = (hoursElapsed / responseTime) * 100;
+    const currentStage = this.getTicketSlaStage(ticket, 'response');
+    const nextStage = resolveNextSlaAlertStage(percentageElapsed, currentStage);
+    if (!nextStage) return;
 
-    // Verificar diferentes níveis de alerta
-    if (percentageElapsed >= 100 && ticket.slaResponseStatus !== 'violated') {
-      // SLA violado
+    if (nextStage === 'violated') {
       await this.handleSLAViolation(ticket, 'response');
-    } else if (percentageElapsed >= 90 && ticket.slaResponseStatus !== 'critical') {
-      // 90% do tempo - crítico
+    } else if (nextStage === 'critical') {
+      await this.persistTicketSlaStage(ticket, 'response', 'critical');
       await this.sendSLAWarning(ticket, 'response', 90);
-      await ticket.update({ slaResponseStatus: 'critical' });
-    } else if (percentageElapsed >= 75 && ticket.slaResponseStatus !== 'warning') {
-      // 75% do tempo - aviso
+    } else if (nextStage === 'warning') {
+      await this.persistTicketSlaStage(ticket, 'response', 'warning');
       await this.sendSLAWarning(ticket, 'response', 75);
-      await ticket.update({ slaResponseStatus: 'warning' });
-    } else if (percentageElapsed >= 50 && ticket.slaResponseStatus !== 'attention') {
-      // 50% do tempo - atenção
-      await ticket.update({ slaResponseStatus: 'attention' });
+    } else if (nextStage === 'attention') {
+      await this.persistTicketSlaStage(ticket, 'response', 'attention');
     }
   }
 
@@ -203,37 +268,28 @@ class SLAMonitor {
     const resolutionTime = this.resolveSlaHours(ticket.sla, 'resolution');
     if (!resolutionTime || resolutionTime <= 0) return;
     const percentageElapsed = (hoursElapsed / resolutionTime) * 100;
+    const currentStage = this.getTicketSlaStage(ticket, 'resolution');
+    const nextStage = resolveNextSlaAlertStage(percentageElapsed, currentStage);
+    if (!nextStage) return;
 
-    if (percentageElapsed >= 100 && ticket.slaResolutionStatus !== 'violated') {
-      // SLA violado
+    if (nextStage === 'violated') {
       await this.handleSLAViolation(ticket, 'resolution');
-    } else if (percentageElapsed >= 90 && ticket.slaResolutionStatus !== 'critical') {
-      // 90% do tempo - crítico
+    } else if (nextStage === 'critical') {
+      await this.persistTicketSlaStage(ticket, 'resolution', 'critical');
       await this.sendSLAWarning(ticket, 'resolution', 90);
-      await ticket.update({ slaResolutionStatus: 'critical' });
-    } else if (percentageElapsed >= 75 && ticket.slaResolutionStatus !== 'warning') {
-      // 75% do tempo - aviso
+    } else if (nextStage === 'warning') {
+      await this.persistTicketSlaStage(ticket, 'resolution', 'warning');
       await this.sendSLAWarning(ticket, 'resolution', 75);
-      await ticket.update({ slaResolutionStatus: 'warning' });
-    } else if (percentageElapsed >= 50 && ticket.slaResolutionStatus !== 'attention') {
-      // 50% do tempo - atenção
-      await ticket.update({ slaResolutionStatus: 'attention' });
+    } else if (nextStage === 'attention') {
+      await this.persistTicketSlaStage(ticket, 'resolution', 'attention');
     }
   }
 
   async handleSLAViolation(ticket, type) {
     logger.warn(`⚠️ SLA violado: Ticket #${ticket.ticketNumber} - ${type}`);
 
-    // Atualizar status
-    const updateData = {};
-    if (type === 'response') {
-      updateData.slaResponseStatus = 'violated';
-      updateData.slaResponseViolatedAt = new Date();
-    } else {
-      updateData.slaResolutionStatus = 'violated';
-      updateData.slaResolutionViolatedAt = new Date();
-    }
-    await ticket.update(updateData);
+    // Persistir PRIMEIRO na BD antes de enviar notificações (evita reenvio se email falhar)
+    await this.persistTicketSlaStage(ticket, type, 'violated');
 
     // Executar escalação
     await this.escalateTicket(ticket, type);
@@ -532,7 +588,7 @@ class SLAMonitor {
   calculateTimeRemaining(ticket, type) {
     const slaTime = this.resolveSlaHours(ticket?.sla, type);
 
-    const elapsed = ticket?.slaTimeElapsed || 0;
+    const elapsed = ticket?.metadata?.slaState?.timeElapsed ?? ticket?.slaTimeElapsed ?? 0;
     const remaining = Math.max(0, slaTime - elapsed);
 
     return {

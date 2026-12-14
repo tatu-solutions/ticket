@@ -8,7 +8,7 @@ import {
   invalidateEmailConfigCache,
   sendTenantEmail,
 } from '../../services/tenantEmailService.js';
-import { listEmailLogs, retryFailedEmailLog } from '../../services/emailLogService.js';
+import { listEmailLogs, retryFailedEmailLog, purgeFailedEmailRetryQueue } from '../../services/emailLogService.js';
 import { checkEmailDnsHealth } from '../../services/emailDnsService.js';
 import {
   mergeTenantTemplates,
@@ -789,6 +789,21 @@ export const retryProviderEmailLog = async (req, res, next) => {
   }
 };
 
+// POST /api/provider/settings/email/logs/purge-queue
+export const purgeProviderEmailQueue = async (req, res, next) => {
+  try {
+    const organizationId = req.body?.organizationId || req.query?.organizationId || null;
+    const result = await purgeFailedEmailRetryQueue({
+      organizationId,
+      isProvider: true,
+    });
+    return res.status(result.statusCode || 200).json(result);
+  } catch (error) {
+    console.error('Erro ao limpar fila de emails (provider):', error);
+    next(error);
+  }
+};
+
 // GET /api/provider/settings/email/dns-check
 export const checkProviderDnsHealth = async (req, res, next) => {
   try {
@@ -853,6 +868,20 @@ export const retryTenantEmailLog = async (req, res, next) => {
   }
 };
 
+// POST /api/provider/tenants/:id/email-logs/purge-queue
+export const purgeTenantEmailQueue = async (req, res, next) => {
+  try {
+    const result = await purgeFailedEmailRetryQueue({
+      organizationId: req.params.id,
+      isProvider: false,
+    });
+    return res.status(result.statusCode || 200).json(result);
+  } catch (error) {
+    console.error('Erro ao limpar fila de emails da organização:', error);
+    next(error);
+  }
+};
+
 // GET /api/provider/tenants/:id/email-dns-check
 export const checkTenantDnsHealth = async (req, res, next) => {
   try {
@@ -891,6 +920,12 @@ export const getOrganizationEmailLogs = async (req, res, next) => {
 export const retryOrganizationEmailLog = async (req, res, next) => {
   req.params.id = req.context?.organizationId || req.user?.organizationId;
   return retryTenantEmailLog(req, res, next);
+};
+
+// POST /api/settings/email/logs/purge-queue (Portal Organização)
+export const purgeOrganizationEmailQueue = async (req, res, next) => {
+  req.params.id = req.context?.organizationId || req.user?.organizationId;
+  return purgeTenantEmailQueue(req, res, next);
 };
 
 // GET /api/settings/email/dns-check (Portal Organização)

@@ -134,6 +134,11 @@ export const dashboardService = {
     return response.data;
   },
 
+  async purgeEmailQueue(organizationId = null) {
+    const response = await api.post('/provider/settings/email/logs/purge-queue', organizationId ? { organizationId } : {});
+    return response.data;
+  },
+
   async checkEmailDns(domain) {
     const response = await api.get('/provider/settings/email/dns-check', {
       params: domain ? { domain } : {},

@@ -268,6 +268,7 @@ router.put('/settings/email', authenticate, validateContext, injectContext, auth
 router.post('/settings/email/test', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.testOrganizationEmail);
 router.post('/settings/email/test-imap', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.testOrganizationImap);
 router.get('/settings/email/logs', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailLogs);
+router.post('/settings/email/logs/purge-queue', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), auditLog('update', 'email_queue_purge'), settingsController.purgeOrganizationEmailQueue);
 router.post('/settings/email/logs/:logId/retry', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.retryOrganizationEmailLog);
 router.get('/settings/email/dns-check', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.checkOrganizationDnsHealth);
 router.get('/settings/email/templates', authenticate, validateContext, injectContext, authorize('org-admin', 'super-admin', 'provider-admin'), settingsController.getOrganizationEmailTemplates);

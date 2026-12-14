@@ -251,9 +251,54 @@ export const retryFailedEmailLog = async ({ logId, organizationId = null, isProv
   };
 };
 
+/**
+ * Cancela/purga todos os emails outbound falhados na fila de reenvio automático.
+ * Mantém o histórico em `email_logs` com status 'cancelled' mas impede imediatamente
+ * que o `emailRetryJob` continue a tentar reenviá-los.
+ */
+export const purgeFailedEmailRetryQueue = async ({ organizationId = null, isProvider = false } = {}) => {
+  const ready = await ensureEmailLogTable();
+  if (!ready) {
+    return { success: false, statusCode: 503, purgedCount: 0, error: 'Serviço de histórico de emails indisponível' };
+  }
+
+  const where = {
+    direction: 'outbound',
+    status: 'failed',
+  };
+
+  if (!isProvider && organizationId) {
+    where.organizationId = organizationId;
+  } else if (isProvider && organizationId) {
+    where.organizationId = organizationId;
+  }
+
+  const [purgedCount] = await EmailLog.update(
+    {
+      status: 'cancelled',
+      retryCount: 99,
+      errorMessage: 'Cancelado manualmente (fila de reenvio limpa pelo administrador)',
+    },
+    { where }
+  );
+
+  logger.info(`🧹 [EmailLog] Fila de retry limpa: ${purgedCount} email(s) cancelado(s) (org=${organizationId || 'ALL'})`);
+
+  return {
+    success: true,
+    statusCode: 200,
+    purgedCount,
+    message:
+      purgedCount > 0
+        ? `${purgedCount} email(s) pendente(s) na fila de reenvio foram cancelados com sucesso.`
+        : 'Não existiam emails falhados pendentes na fila de reenvio.',
+  };
+};
+
 export default {
   ensureEmailLogTable,
   recordEmailLog,
   listEmailLogs,
   retryFailedEmailLog,
+  purgeFailedEmailRetryQueue,
 };

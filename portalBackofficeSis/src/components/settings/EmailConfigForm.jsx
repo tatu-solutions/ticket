@@ -58,6 +58,7 @@ const EmailConfigForm = ({
   checkDns,
   loadLogs,
   retryLog,
+  purgeQueue,
   loadTemplates,
   saveTemplates,
   title,
@@ -314,6 +315,7 @@ const EmailConfigForm = ({
           checkDns={checkDns}
           loadLogs={loadLogs}
           retryLog={retryLog}
+          purgeQueue={purgeQueue}
         />
       ) : (
       <form onSubmit={handleSubmit}>

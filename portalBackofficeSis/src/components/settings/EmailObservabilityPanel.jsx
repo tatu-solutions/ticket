@@ -10,6 +10,7 @@ import {
   ArrowDownLeft,
   Globe,
   Search,
+  Trash2,
 } from 'lucide-react';
 import Card from '../common/Card';
 import Button from '../common/Button';
@@ -19,6 +20,7 @@ const STATUS_BADGES = {
   sent: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
   received: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
   failed: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+  cancelled: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300',
   ignored: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
   rejected: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
 };
@@ -29,13 +31,14 @@ const DNS_BADGES = {
   missing: { icon: XCircle, cls: 'text-red-600 dark:text-red-400', label: 'Em falta' },
 };
 
-const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retryLog }) => {
+const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retryLog, purgeQueue }) => {
   const [domainInput, setDomainInput] = useState(defaultDomain);
   const [checkingDns, setCheckingDns] = useState(false);
   const [dnsResult, setDnsResult] = useState(null);
 
   const [loadingLogs, setLoadingLogs] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
+  const [purgingQueue, setPurgingQueue] = useState(false);
   const [logs, setLogs] = useState([]);
   const [summary, setSummary] = useState({ total: 0, sent: 0, failed: 0, received: 0, ignored: 0 });
   const [direction, setDirection] = useState('all');
@@ -99,6 +102,21 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
     }
   };
 
+  const handlePurgeQueue = async () => {
+    if (!purgeQueue) return;
+    if (!window.confirm('Cancelar todos os emails falhados pendentes na fila de reenvio automático?')) return;
+    try {
+      setPurgingQueue(true);
+      const data = await purgeQueue();
+      showSuccess(data.message || 'Fila de reenvio limpa com sucesso!');
+      await fetchLogs();
+    } catch (error) {
+      showError(error?.response?.data?.error || 'Falha ao limpar fila de reenvio');
+    } finally {
+      setPurgingQueue(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {checkDns && (
@@ -159,7 +177,22 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
                   const badge = DNS_BADGES[item.status] || DNS_BADGES.missing;
                   const Icon = badge.icon;
 
-                  return (
+                  const handlePurgeQueue = async () => {
+    if (!purgeQueue) return;
+    if (!window.confirm('Cancelar todos os emails falhados pendentes na fila de reenvio automático?')) return;
+    try {
+      setPurgingQueue(true);
+      const data = await purgeQueue();
+      showSuccess(data.message || 'Fila de reenvio limpa com sucesso!');
+      await fetchLogs();
+    } catch (error) {
+      showError(error?.response?.data?.error || 'Falha ao limpar fila de reenvio');
+    } finally {
+      setPurgingQueue(false);
+    }
+  };
+
+  return (
                     <div
                       key={key}
                       className="p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30 space-y-1.5"
@@ -204,15 +237,29 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
                 Enviados: <strong>{summary.sent}</strong> • Recebidos: <strong>{summary.received}</strong> • Falhados: <strong className="text-red-600 dark:text-red-400">{summary.failed}</strong> • Ignorados/Rejeitados: <strong>{summary.ignored}</strong>
               </p>
             </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              icon={<RefreshCw className={`w-3.5 h-3.5 ${loadingLogs ? 'animate-spin' : ''}`} />}
-              onClick={fetchLogs}
-            >
-              Atualizar
-            </Button>
+            <div className="flex items-center gap-2">
+              {purgeQueue && summary.failed > 0 && (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  icon={<Trash2 className="w-3.5 h-3.5" />}
+                  loading={purgingQueue}
+                  onClick={handlePurgeQueue}
+                >
+                  Limpar Fila ({summary.failed})
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                icon={<RefreshCw className={`w-3.5 h-3.5 ${loadingLogs ? 'animate-spin' : ''}`} />}
+                onClick={fetchLogs}
+              >
+                Atualizar
+              </Button>
+            </div>
           </div>
 
           <div className="flex flex-col md:flex-row gap-2.5 mb-4">
