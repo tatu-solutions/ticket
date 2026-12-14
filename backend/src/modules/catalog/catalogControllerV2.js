@@ -34,7 +34,7 @@ export const getCatalogCategories = async (req, res, next) => {
     const { hierarchy, includeInactive } = req.query;
 
     // Check if user is a client user
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
     
     logger.info(`[getCatalogCategories] User: ${req.user.id}, Role: ${req.user.role}, isClientUser: ${isClientUser}`);
 
@@ -356,7 +356,7 @@ export const getCatalogItems = async (req, res, next) => {
     } = req.query;
 
     // Check if user is a client user
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
 
     // For client users, use the catalog access service to filter items
     // Requirements: 4.1, 4.2
@@ -386,7 +386,8 @@ export const getCatalogItems = async (req, res, next) => {
       search,
       keywords: keywords ? keywords.split(',') : null,
       requiresApproval: requiresApproval === 'true' ? true : requiresApproval === 'false' ? false : null,
-      includeInactive: includeInactive === 'true'
+      includeInactive: includeInactive === 'true',
+      publicOnly: isClientUser
     };
 
     const items = await catalogService.searchCatalogItems(
@@ -434,7 +435,7 @@ export const getCatalogItemById = async (req, res, next) => {
     }
 
     // Check if user is a client user
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
     
     if (isClientUser) {
       // Client users can only see public items
@@ -758,14 +759,17 @@ export const createServiceRequest = async (req, res, next) => {
       }
     );
 
+    const autoCreated = !result.requiresApproval;
+
     res.json({
       success: true,
-      serviceRequest: result.serviceRequest,
+      serviceRequest: result.ticket,
       ticket: result.ticket,
-      autoCreated: result.autoCreated,
-      message: result.autoCreated
+      requiresApproval: Boolean(result.requiresApproval),
+      autoCreated,
+      message: autoCreated
         ? 'Ticket criado automaticamente'
-        : 'Aguardando aprovação'
+        : 'Solicitação criada e aguardando aprovação'
     });
   } catch (error) {
     next(error);
@@ -809,7 +813,7 @@ export const getServiceRequests = async (req, res, next) => {
     logger.info(`[getServiceRequests] User: ${req.user.id}, Role: ${req.user.role}, ClientId: ${req.user.clientId}`);
 
     // Clientes só veem solicitações da sua própria empresa cliente
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
     if (isClientUser) {
       let clientId = req.user.clientId;
       if (!clientId) {
@@ -843,15 +847,17 @@ export const getServiceRequests = async (req, res, next) => {
       }
     }
 
-    // Filtros
+    // Filtros (usando colunas reais approvalStatus / status do modelo Ticket)
     if (status) {
-      // Mapear status antigo para novo
-      if (status === 'pending_approval') {
-        where.requestStatus = 'pending';
+      if (status === 'pending_approval' || status === 'aguardando_aprovacao') {
+        where[Op.or] = [
+          { approvalStatus: 'pending' },
+          { status: 'aguardando_aprovacao' }
+        ];
       } else if (status === 'approved') {
-        where.requestStatus = 'approved';
+        where.approvalStatus = 'approved';
       } else if (status === 'rejected') {
-        where.requestStatus = 'rejected';
+        where.approvalStatus = 'rejected';
       } else {
         where.status = status; // Status do ticket
       }
@@ -863,7 +869,6 @@ export const getServiceRequests = async (req, res, next) => {
 
     if (requestType) {
       // requestType agora está em metadata ou pode ser inferido do catalogItem
-      // Por enquanto, ignorar este filtro ou buscar no metadata
     }
 
     // Buscar tickets (que são as solicitações)
@@ -875,10 +880,16 @@ export const getServiceRequests = async (req, res, next) => {
 
     logger.info(`[getServiceRequests] Total de solicitações encontradas: ${tickets.length}`);
 
-    // Transformar tickets em formato de solicitações para compatibilidade
+    // Transformar tickets em formato de solicitações usando colunas reais (approvalStatus / formData)
     const requests = tickets.map(ticket => {
       const requester = ticket.requesterClientUser || ticket.requesterOrgUser;
-      
+      const derivedStatus =
+        ticket.approvalStatus === 'rejected'
+          ? 'rejected'
+          : (ticket.status === 'aguardando_aprovacao' || ticket.approvalStatus === 'pending')
+            ? 'pending_approval'
+            : 'approved';
+
       return {
         id: ticket.id,
         organizationId: ticket.organizationId,
@@ -891,14 +902,21 @@ export const getServiceRequests = async (req, res, next) => {
         ticket: {
           id: ticket.id,
           ticketNumber: ticket.ticketNumber,
+          subject: ticket.subject,
           status: ticket.status,
           priority: ticket.priority,
           createdAt: ticket.createdAt,
           updatedAt: ticket.updatedAt
         },
-        formData: ticket.requestFormData || {},
+        formData: ticket.formData || {},
         requestType: ticket.catalogItem?.itemType,
-        status: ticket.requestStatus || 'approved',
+        status: derivedStatus,
+        requiresApproval: Boolean(ticket.requiresApproval),
+        approvalStatus: ticket.approvalStatus || null,
+        approvalComments: ticket.approvalComments || null,
+        rejectionReason: ticket.rejectionReason || null,
+        approvedAt: ticket.approvedAt || null,
+        rejectedAt: ticket.rejectedAt || null,
         createdAt: ticket.createdAt,
         updatedAt: ticket.updatedAt
       };
@@ -955,10 +973,78 @@ export const getServiceRequestById = async (req, res, next) => {
       }
     ];
 
-    // Clientes só veem solicitações criadas por eles mesmos
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    // Clientes só veem solicitações permitidas (próprias ou da empresa se client-admin)
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+
+    // 1. Procurar primeiro na tabela unificada Ticket (novas solicitações de catálogo)
+    const ticketWhere = {
+      id: req.params.id,
+      organizationId: req.user.organizationId
+    };
     if (isClientUser) {
-      // Filtrar por clientUserId diretamente no ServiceRequest
+      if (req.user.role === 'client-admin' && req.user.clientId) {
+        ticketWhere.clientId = req.user.clientId;
+      } else {
+        ticketWhere.requesterClientUserId = req.user.id;
+      }
+    }
+
+    const ticketRecord = await Ticket.findOne({
+      where: ticketWhere,
+      include: [
+        { model: CatalogItem, as: 'catalogItem', required: false },
+        { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'name', 'email', 'avatar'], required: false },
+        { model: OrganizationUser, as: 'requesterOrgUser', attributes: ['id', 'name', 'email', 'avatar'], required: false },
+        { model: OrganizationUser, as: 'approvedByUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: OrganizationUser, as: 'rejectedByUser', attributes: ['id', 'name', 'email'], required: false }
+      ]
+    });
+
+    if (ticketRecord) {
+      const derivedStatus =
+        ticketRecord.approvalStatus === 'rejected'
+          ? 'rejected'
+          : (ticketRecord.status === 'aguardando_aprovacao' || ticketRecord.approvalStatus === 'pending')
+            ? 'pending_approval'
+            : 'approved';
+
+      return res.json({
+        success: true,
+        data: {
+          id: ticketRecord.id,
+          organizationId: ticketRecord.organizationId,
+          catalogItemId: ticketRecord.catalogItemId,
+          catalogItem: ticketRecord.catalogItem,
+          requester: ticketRecord.requesterClientUser || ticketRecord.requesterOrgUser,
+          ticketId: ticketRecord.id,
+          ticket: {
+            id: ticketRecord.id,
+            ticketNumber: ticketRecord.ticketNumber,
+            subject: ticketRecord.subject,
+            description: ticketRecord.description,
+            status: ticketRecord.status,
+            priority: ticketRecord.priority,
+            createdAt: ticketRecord.createdAt,
+            updatedAt: ticketRecord.updatedAt
+          },
+          formData: ticketRecord.formData || {},
+          status: derivedStatus,
+          requiresApproval: Boolean(ticketRecord.requiresApproval),
+          approvalStatus: ticketRecord.approvalStatus,
+          approvalComments: ticketRecord.approvalComments,
+          rejectionReason: ticketRecord.rejectionReason,
+          approvedBy: ticketRecord.approvedByUser,
+          rejectedBy: ticketRecord.rejectedByUser,
+          approvedAt: ticketRecord.approvedAt,
+          rejectedAt: ticketRecord.rejectedAt,
+          createdAt: ticketRecord.createdAt,
+          updatedAt: ticketRecord.updatedAt
+        }
+      });
+    }
+
+    // 2. Fallback para tabela legada ServiceRequest
+    if (isClientUser) {
       where.clientUserId = req.user.id;
       logger.info(`[getServiceRequestById] Filtrando por clientUserId: ${req.user.id}`);
     }
@@ -1027,8 +1113,47 @@ export const approveServiceRequest = async (req, res, next) => {
       ]
     });
 
+    // Fallback unificado: solicitações criadas na V2 são registos em Ticket
     if (!serviceRequest) {
-      return res.status(404).json({ error: 'Solicitação não encontrada' });
+      const ticket = await Ticket.findOne({
+        where: { id, organizationId: req.user.organizationId }
+      });
+      if (!ticket) {
+        return res.status(404).json({ error: 'Solicitação não encontrada' });
+      }
+      if (ticket.approvalStatus === 'approved' || ticket.approvalStatus === 'rejected') {
+        return res.status(400).json({ error: 'Solicitação já foi processada' });
+      }
+
+      if (approved) {
+        await ticket.update({
+          approvalStatus: 'approved',
+          approvalComments: comments || null,
+          approvedBy: req.user.id,
+          approvedAt: new Date(),
+          status: 'novo'
+        });
+        notificationService.notifyTicketApproved(ticket, req.user.id, req.user.name)
+          .catch(err => logger.error('Erro ao notificar aprovação:', err));
+      } else {
+        const reason = comments || 'Sem motivo informado';
+        await ticket.update({
+          approvalStatus: 'rejected',
+          rejectionReason: reason,
+          rejectedBy: req.user.id,
+          rejectedAt: new Date(),
+          status: 'fechado',
+          resolution: `Solicitação rejeitada: ${reason}`
+        });
+        notificationService.notifyTicketRejected(ticket, req.user.id, req.user.name, reason)
+          .catch(err => logger.error('Erro ao notificar rejeição:', err));
+      }
+
+      return res.json({
+        success: true,
+        serviceRequest: ticket,
+        ticket
+      });
     }
 
     // Aceitar tanto 'pending' quanto 'pending_approval'
@@ -1132,7 +1257,7 @@ export const approveServiceRequest = async (req, res, next) => {
 export const getPortalCategories = async (req, res, next) => {
   try {
     // Check if user is a client user
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
 
     // For client users, use the catalog access service to filter categories
     if (isClientUser && req.user.id) {
@@ -1176,7 +1301,7 @@ export const getPortalCategoryItems = async (req, res, next) => {
     const { categoryId } = req.params;
 
     // Check if user is a client user
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
 
     // For client users, use the catalog access service to filter items
     if (isClientUser && req.user.id) {
@@ -1226,7 +1351,7 @@ export const getPortalPopularItems = async (req, res, next) => {
     const { limit = 10, itemType } = req.query;
 
     // Check if user is a client user
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
 
     // For client users, filter popular items by access permissions
     if (isClientUser && req.user.id) {
@@ -1290,14 +1415,21 @@ export const getCatalogStatistics = async (req, res, next) => {
       }
     }).catch(() => 0);
 
-    const totalRequests = await ServiceRequest.count({
-      where: { organizationId: req.user.organizationId }
-    }).catch(() => 0);
-
-    const pendingApprovals = await ServiceRequest.count({
+    const totalRequests = await Ticket.count({
       where: {
         organizationId: req.user.organizationId,
-        status: 'pending_approval'
+        catalogItemId: { [Op.ne]: null }
+      }
+    }).catch(() => 0);
+
+    const pendingApprovals = await Ticket.count({
+      where: {
+        organizationId: req.user.organizationId,
+        catalogItemId: { [Op.ne]: null },
+        [Op.or]: [
+          { approvalStatus: 'pending' },
+          { status: 'aguardando_aprovacao' }
+        ]
       }
     }).catch(() => 0);
 

@@ -13,6 +13,7 @@
 import express from 'express';
 import { authenticate } from '../../middleware/auth.js';
 import { requirePermission } from '../../middleware/permission.js';
+import { requireSmartPermission } from '../../middleware/smartPermission.js';
 import { auditLog } from '../../middleware/audit.js';
 import upload from '../../config/multer.js';
 import * as catalogController from './catalogControllerV2.js';
@@ -197,7 +198,7 @@ router.get(
 router.post(
   '/categories',
   authenticate,
-  requirePermission('catalog', 'create'),
+  requireSmartPermission('catalog', 'create'),
   auditLog('create', 'catalog_category'),
   catalogController.createCatalogCategory
 );
@@ -210,7 +211,7 @@ router.post(
 router.put(
   '/categories/:id',
   authenticate,
-  requirePermission('catalog', 'update'),
+  requireSmartPermission('catalog', 'update'),
   auditLog('update', 'catalog_category'),
   catalogController.updateCatalogCategory
 );
@@ -223,7 +224,7 @@ router.put(
 router.delete(
   '/categories/:id',
   authenticate,
-  requirePermission('catalog', 'delete'),
+  requireSmartPermission('catalog', 'delete'),
   auditLog('delete', 'catalog_category'),
   catalogController.deleteCatalogCategory
 );
@@ -266,7 +267,7 @@ router.get(
 router.post(
   '/items',
   authenticate,
-  requirePermission('catalog', 'create'),
+  requireSmartPermission('catalog', 'create'),
   auditLog('create', 'catalog_item'),
   catalogController.createCatalogItem
 );
@@ -279,7 +280,7 @@ router.post(
 router.put(
   '/items/:id',
   authenticate,
-  requirePermission('catalog', 'update'),
+  requireSmartPermission('catalog', 'update'),
   auditLog('update', 'catalog_item'),
   catalogController.updateCatalogItem
 );
@@ -292,7 +293,7 @@ router.put(
 router.delete(
   '/items/:id',
   authenticate,
-  requirePermission('catalog', 'delete'),
+  requireSmartPermission('catalog', 'delete'),
   auditLog('delete', 'catalog_item'),
   catalogController.deleteCatalogItem
 );

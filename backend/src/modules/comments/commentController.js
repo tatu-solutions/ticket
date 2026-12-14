@@ -82,21 +82,21 @@ export const getTicketComments = async (req, res, next) => {
     const formattedComments = comments.map(comment => {
       const commentData = comment.toJSON();
       
-      // Determinar author baseado no tipo
+      // Determinar author baseado no tipo (usar commentData plain object, nunca espalhar instância Sequelize)
       let author = null;
-      if (comment.authorType === 'provider' && comment.authorUser) {
+      if (commentData.authorType === 'provider' && commentData.authorUser) {
         author = {
-          ...comment.authorUser,
+          ...commentData.authorUser,
           type: 'provider'
         };
-      } else if (comment.authorType === 'organization' && comment.authorOrgUser) {
+      } else if (commentData.authorType === 'organization' && commentData.authorOrgUser) {
         author = {
-          ...comment.authorOrgUser,
+          ...commentData.authorOrgUser,
           type: 'organization'
         };
-      } else if (comment.authorType === 'client' && comment.authorClientUser) {
+      } else if (commentData.authorType === 'client' && commentData.authorClientUser) {
         author = {
-          ...comment.authorClientUser,
+          ...commentData.authorClientUser,
           type: 'client'
         };
       }
@@ -199,12 +199,12 @@ export const createComment = async (req, res, next) => {
     const commentData = commentWithAuthor.toJSON();
     let author = null;
     
-    if (authorType === 'provider' && commentWithAuthor.authorUser) {
-      author = { ...commentWithAuthor.authorUser, type: 'provider' };
-    } else if (authorType === 'organization' && commentWithAuthor.authorOrgUser) {
-      author = { ...commentWithAuthor.authorOrgUser, type: 'organization' };
-    } else if (authorType === 'client' && commentWithAuthor.authorClientUser) {
-      author = { ...commentWithAuthor.authorClientUser, type: 'client' };
+    if (authorType === 'provider' && commentData.authorUser) {
+      author = { ...commentData.authorUser, type: 'provider' };
+    } else if (authorType === 'organization' && commentData.authorOrgUser) {
+      author = { ...commentData.authorOrgUser, type: 'organization' };
+    } else if (authorType === 'client' && commentData.authorClientUser) {
+      author = { ...commentData.authorClientUser, type: 'client' };
     }
 
     delete commentData.authorUser;
@@ -278,6 +278,13 @@ export const updateComment = async (req, res, next) => {
       return res.status(403).json({
         success: false,
         error: 'Apenas o autor ou administrador pode editar este comentário'
+      });
+    }
+
+    if (typeof content !== 'string' || !content.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'O conteúdo do comentário é obrigatório'
       });
     }
 

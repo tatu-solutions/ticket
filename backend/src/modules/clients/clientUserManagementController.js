@@ -620,8 +620,8 @@ export const changePassword = async (req, res, next) => {
     }
 
     // Apenas o próprio usuário pode alterar sua senha
-    // Ou tenant-admin pode resetar
-    if (req.user.id !== id && !['super-admin', 'provider-admin', 'tenant-admin'].includes(req.user.role)) {
+    // Ou admin da organização / provider pode resetar
+    if (req.user.id !== id && !['super-admin', 'provider-admin', 'tenant-admin', 'org-admin'].includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         error: 'Sem permissão para alterar senha deste usuário'

@@ -213,6 +213,24 @@ export const getTickets = async (req, res, next) => {
           attributes: ['id', 'name', 'color', 'icon']
         },
         {
+          model: CatalogItem,
+          as: 'catalogItem',
+          attributes: ['id', 'name', 'icon', 'itemType', 'shortDescription'],
+          required: false
+        },
+        {
+          model: OrganizationUser,
+          as: 'approvedByUser',
+          attributes: ['id', 'name', 'email'],
+          required: false
+        },
+        {
+          model: OrganizationUser,
+          as: 'rejectedByUser',
+          attributes: ['id', 'name', 'email'],
+          required: false
+        },
+        {
           model: SLA,
           as: 'sla',
           attributes: ['id', 'name', 'responseTimeMinutes', 'resolutionTimeMinutes']
@@ -359,7 +377,19 @@ export const getTicketById = async (req, res, next) => {
         {
           model: CatalogItem,
           as: 'catalogItem',
-          attributes: ['id', 'name', 'shortDescription', 'priorityId'],
+          attributes: ['id', 'name', 'icon', 'shortDescription', 'priorityId'],
+          required: false
+        },
+        {
+          model: OrganizationUser,
+          as: 'approvedByUser',
+          attributes: ['id', 'name', 'email'],
+          required: false
+        },
+        {
+          model: OrganizationUser,
+          as: 'rejectedByUser',
+          attributes: ['id', 'name', 'email'],
           required: false
         },
         {
@@ -645,9 +675,17 @@ export const createTicket = async (req, res, next) => {
       legacyRequesterId = targetClientUser.id;
     }
 
-    const allowedSources = ['portal', 'email', 'phone', 'in_person', 'whatsapp', 'chat'];
-    const resolvedSource = (!isClientRequester && source && allowedSources.includes(source))
-      ? source
+    const sourceMap = {
+      portal: 'portal',
+      email: 'email',
+      telefone: 'telefone',
+      phone: 'telefone',
+      in_person: 'portal',
+      whatsapp: 'whatsapp',
+      chat: 'chat'
+    };
+    const resolvedSource = (!isClientRequester && source && sourceMap[source])
+      ? sourceMap[source]
       : 'portal';
 
     const ticket = await Ticket.create({
@@ -835,6 +873,19 @@ export const updateTicket = async (req, res, next) => {
         }
       }
     });
+
+    // Validação: Não permitir bypass de aprovação via alteração direta de status/Kanban
+    if (
+      ticket.status === 'aguardando_aprovacao' &&
+      ticket.approvalStatus === 'pending' &&
+      updates.status &&
+      updates.status !== 'aguardando_aprovacao'
+    ) {
+      return res.status(400).json({
+        error: 'Aprovação pendente',
+        message: 'Este ticket aguarda aprovação formal. Utilize as ações de Aprovar ou Rejeitar.'
+      });
+    }
 
     // Validação: Status aguardando_aprovacao só para tickets de solicitação com aprovação
     if (updates.status === 'aguardando_aprovacao') {
@@ -1054,10 +1105,18 @@ export const addComment = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
-    // Verificar permissão
-    const isClientUser = ['client-user', 'client-admin'].includes(req.user.role);
-    if (isClientUser && ticket.requesterId !== req.user.id) {
-      return res.status(403).json({ error: 'Acesso negado' });
+    // Verificar permissão (inclui todos os papéis client-* e verifica visibilidade polimórfica)
+    const isClientUser =
+      req.user.userType === 'client' ||
+      String(req.user.role || '').startsWith('client-');
+    if (isClientUser) {
+      if (req.user.role === 'client-viewer') {
+        return res.status(403).json({ error: 'Utilizadores somente leitura não podem comentar' });
+      }
+      const canView = await clientTicketVisibilityService.canViewTicketAsync(req.user, ticket);
+      if (!canView) {
+        return res.status(403).json({ error: 'Acesso negado' });
+      }
     }
 
     // ✅ VALIDAÇÃO: Ticket concluído não pode receber comentários
@@ -1085,13 +1144,16 @@ export const addComment = async (req, res, next) => {
     let authorClientUserId = null;
 
     // Roles da organização (novos e legados)
-    if (['org-admin', 'org-manager', 'agent', 'gerente', 'supervisor', 'agente'].includes(req.user.role)) {
+    if (
+      req.user.userType === 'organization' ||
+      ['org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'gerente', 'supervisor', 'agente', 'tecnico'].includes(req.user.role)
+    ) {
       authorType = 'organization';
       authorOrgUserId = req.user.id;
       authorUserId = null;
-    } 
+    }
     // Roles de cliente
-    else if (['client-admin', 'client-user', 'client-viewer'].includes(req.user.role)) {
+    else if (isClientUser) {
       authorType = 'client';
       authorClientUserId = req.user.id;
       authorUserId = null;
@@ -1250,13 +1312,16 @@ export const getStatistics = async (req, res, next) => {
     });
 
     if (startDate && endDate) {
+      const parsedEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate).trim())
+        ? new Date(`${String(endDate).trim()}T23:59:59.999Z`)
+        : new Date(endDate);
       where.createdAt = {
         [Op.gte]: new Date(startDate),
-        [Op.lte]: new Date(endDate + 'T23:59:59.999Z')
+        ...(Number.isNaN(parsedEnd.getTime()) ? {} : { [Op.lte]: parsedEnd })
       };
       logger.info(`📅 Aplicando filtro de data:`, {
         startDate: new Date(startDate),
-        endDate: new Date(endDate + 'T23:59:59.999Z'),
+        endDate: parsedEnd,
         where
       });
     }
@@ -1268,6 +1333,7 @@ export const getStatistics = async (req, res, next) => {
       stats = await Promise.all([
         Ticket.count({ where }),
         Ticket.count({ where: { ...where, status: 'novo' } }),
+        Ticket.count({ where: { ...where, status: 'aguardando_aprovacao' } }),
         Ticket.count({ where: { ...where, status: 'em_progresso' } }),
         Ticket.count({ where: { ...where, status: 'aguardando_cliente' } }),
         Ticket.count({ where: { ...where, status: 'resolvido' } }),
@@ -1278,13 +1344,14 @@ export const getStatistics = async (req, res, next) => {
       throw countError;
     }
 
-    const [total, novo, emProgresso, aguardandoCliente, resolvido, fechado] = stats;
+    const [total, novo, aguardandoAprovacao, emProgresso, aguardandoCliente, resolvido, fechado] = stats;
 
     const result = {
       statistics: {
         total,
         byStatus: {
           novo,
+          aguardandoAprovacao,
           emProgresso,
           aguardandoCliente,
           resolvido,
@@ -1350,6 +1417,14 @@ export const uploadAttachments = async (req, res, next) => {
       }
     }
 
+    // Determinar tipo polimórfico de quem faz upload
+    const isClientUploader =
+      req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    const isOrgUploader =
+      req.user.userType === 'organization' ||
+      ['org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'supervisor', 'gerente', 'agente', 'tecnico'].includes(req.user.role);
+    const uploadedByType = isClientUploader ? 'client' : isOrgUploader ? 'organization' : 'provider';
+
     // Criar registos de anexos
     const attachments = await Promise.all(
       files.map(file =>
@@ -1361,7 +1436,11 @@ export const uploadAttachments = async (req, res, next) => {
           mimetype: file.mimetype,
           size: file.size,
           path: file.path,
-          uploadedBy: req.user.id
+          uploadedById: req.user.id,
+          uploadedByType,
+          uploadedByClientUserId: uploadedByType === 'client' ? req.user.id : null,
+          uploadedByOrgUserId: uploadedByType === 'organization' ? req.user.id : null,
+          uploadedByUserId: uploadedByType === 'provider' ? req.user.id : null
         })
       )
     );
@@ -1404,9 +1483,17 @@ export const getAttachments = async (req, res, next) => {
       clientId: req.user.clientId
     });
 
-    // Verificar acesso ao ticket (suporta utilizadores da organização e clientes)
+    // Verificar acesso ao ticket (incluindo requesterClientUser para visibilidade estrutural do cliente)
     const ticket = await Ticket.findOne({
-      where: { id: ticketId, organizationId: req.user.organizationId }
+      where: { id: ticketId, organizationId: req.user.organizationId },
+      include: [
+        {
+          model: ClientUser,
+          as: 'requesterClientUser',
+          attributes: ['id', 'clientId', 'directionId', 'departmentId', 'sectionId'],
+          required: false
+        }
+      ]
     });
 
     if (!ticket) {
@@ -1441,7 +1528,8 @@ export const getAttachments = async (req, res, next) => {
     });
 
     // Para usuários clientes, usar o serviço de visibilidade
-    const isClientRole = ['client-user', 'client-admin', 'client-manager'].includes(req.user.role);
+    const isClientRole =
+      req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
     if (isClientRole) {
       const canView = await clientTicketVisibilityService.canViewTicketAsync(req.user, ticket);
       console.log('✅ [getAttachments] Cliente pode visualizar?', canView);
@@ -1459,10 +1547,18 @@ export const getAttachments = async (req, res, next) => {
       });
     }
 
-    const attachments = await Attachment.findAll({
+    const rawAttachments = await Attachment.findAll({
       where: { ticketId },
+      include: isClientRole
+        ? [{ model: Comment, as: 'comment', attributes: ['id', 'isInternal'], required: false }]
+        : [],
       order: [['createdAt', 'DESC']]
     });
+
+    // Nunca expor anexos de comentários internos para clientes
+    const attachments = isClientRole
+      ? rawAttachments.filter(a => !a.comment?.isInternal)
+      : rawAttachments;
 
     console.log('📎 [getAttachments] Anexos encontrados:', attachments.length);
 
@@ -1494,13 +1590,29 @@ export const downloadAttachment = async (req, res, next) => {
 
     logger.info(`Download solicitado - ticketId: ${ticketId}, attachmentId: ${attachmentId}, userId: ${req.user.id}`);
 
-    // Primeiro, buscar o anexo
+    // Primeiro, buscar o anexo com ticket e comentário (para bloquear notas internas a clientes)
     const attachment = await Attachment.findOne({
       where: { id: attachmentId, ticketId },
-      include: [{
-        model: Ticket,
-        as: 'ticket'
-      }]
+      include: [
+        {
+          model: Ticket,
+          as: 'ticket',
+          include: [
+            {
+              model: ClientUser,
+              as: 'requesterClientUser',
+              attributes: ['id', 'clientId', 'directionId', 'departmentId', 'sectionId'],
+              required: false
+            }
+          ]
+        },
+        {
+          model: Comment,
+          as: 'comment',
+          attributes: ['id', 'isInternal'],
+          required: false
+        }
+      ]
     });
 
     if (!attachment) {
@@ -1516,20 +1628,26 @@ export const downloadAttachment = async (req, res, next) => {
     // Verificar permissão de acesso ao ticket
     const ticket = attachment.ticket;
     const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
-    const isOrgUser = !isClientActor && req.user.organizationId && ticket.organizationId === req.user.organizationId;
-    const isClientUser = isClientActor && req.user.clientId && ticket.clientId === req.user.clientId;
-    const isRequester = ticket.requesterId === req.user.id || 
-                        ticket.requesterClientUserId === req.user.id ||
-                        ticket.requesterUserId === req.user.id;
-
-    logger.info(`Verificação de permissão - isOrgUser: ${isOrgUser}, isClientUser: ${isClientUser}, isRequester: ${isRequester}`);
-
-    if (!isOrgUser && !isClientUser && !isRequester) {
-      logger.warn(`Acesso negado ao anexo - userId: ${req.user.id}, ticketId: ${ticketId}`);
-      return res.status(403).json({
-        success: false,
-        error: 'Sem permissão para aceder a este anexo'
-      });
+    if (isClientActor) {
+      if (attachment.comment?.isInternal) {
+        return res.status(403).json({ success: false, error: 'Sem permissão para aceder a este anexo' });
+      }
+      const canView = await clientTicketVisibilityService.canViewTicketAsync(req.user, ticket);
+      if (!canView) {
+        return res.status(403).json({ success: false, error: 'Sem permissão para aceder a este anexo' });
+      }
+    } else {
+      const isOrgUser = req.user.organizationId && ticket.organizationId === req.user.organizationId;
+      const isRequester = ticket.requesterId === req.user.id ||
+                          ticket.requesterOrgUserId === req.user.id ||
+                          ticket.requesterUserId === req.user.id;
+      if (!isOrgUser && !isRequester) {
+        logger.warn(`Acesso negado ao anexo - userId: ${req.user.id}, ticketId: ${ticketId}`);
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para aceder a este anexo'
+        });
+      }
     }
 
     // Verificar se arquivo existe
@@ -1556,13 +1674,29 @@ export const viewAttachment = async (req, res, next) => {
 
     logger.info(`Visualização solicitada - ticketId: ${ticketId}, attachmentId: ${attachmentId}, userId: ${req.user.id}`);
 
-    // Buscar o anexo
+    // Buscar o anexo com ticket e comentário (para bloquear notas internas a clientes)
     const attachment = await Attachment.findOne({
       where: { id: attachmentId, ticketId },
-      include: [{
-        model: Ticket,
-        as: 'ticket'
-      }]
+      include: [
+        {
+          model: Ticket,
+          as: 'ticket',
+          include: [
+            {
+              model: ClientUser,
+              as: 'requesterClientUser',
+              attributes: ['id', 'clientId', 'directionId', 'departmentId', 'sectionId'],
+              required: false
+            }
+          ]
+        },
+        {
+          model: Comment,
+          as: 'comment',
+          attributes: ['id', 'isInternal'],
+          required: false
+        }
+      ]
     });
 
     if (!attachment) {
@@ -1578,20 +1712,26 @@ export const viewAttachment = async (req, res, next) => {
     // Verificar permissão de acesso ao ticket
     const ticket = attachment.ticket;
     const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
-    const isOrgUser = !isClientActor && req.user.organizationId && ticket.organizationId === req.user.organizationId;
-    const isClientUser = isClientActor && req.user.clientId && ticket.clientId === req.user.clientId;
-    const isRequester = ticket.requesterId === req.user.id || 
-                        ticket.requesterClientUserId === req.user.id ||
-                        ticket.requesterUserId === req.user.id;
-
-    logger.info(`Verificação de permissão - isOrgUser: ${isOrgUser}, isClientUser: ${isClientUser}, isRequester: ${isRequester}`);
-
-    if (!isOrgUser && !isClientUser && !isRequester) {
-      logger.warn(`Acesso negado ao anexo - userId: ${req.user.id}, ticketId: ${ticketId}`);
-      return res.status(403).json({
-        success: false,
-        error: 'Sem permissão para aceder a este anexo'
-      });
+    if (isClientActor) {
+      if (attachment.comment?.isInternal) {
+        return res.status(403).json({ success: false, error: 'Sem permissão para aceder a este anexo' });
+      }
+      const canView = await clientTicketVisibilityService.canViewTicketAsync(req.user, ticket);
+      if (!canView) {
+        return res.status(403).json({ success: false, error: 'Sem permissão para aceder a este anexo' });
+      }
+    } else {
+      const isOrgUser = req.user.organizationId && ticket.organizationId === req.user.organizationId;
+      const isRequester = ticket.requesterId === req.user.id ||
+                          ticket.requesterOrgUserId === req.user.id ||
+                          ticket.requesterUserId === req.user.id;
+      if (!isOrgUser && !isRequester) {
+        logger.warn(`Acesso negado ao anexo - userId: ${req.user.id}, ticketId: ${ticketId}`);
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para aceder a este anexo'
+        });
+      }
     }
 
     // Verificar se arquivo existe
@@ -2236,7 +2376,7 @@ export const updateTicketWatchers = async (req, res, next) => {
       ticket.id,
       req.user.id,
       {
-        action: 'update',
+        action: 'updated',
         field: 'watchers',
         oldValue: null,
         newValue: JSON.stringify({ orgWatchers, clientWatchers }),
@@ -2383,10 +2523,7 @@ export const approveTicket = async (req, res, next) => {
 
       // Notificar requester (async)
       try {
-        const requester = ticket.requesterClientUser || ticket.requesterOrgUser || ticket.requesterUser;
-        if (requester) {
-          await notificationService.notifyTicketApproved(ticket, requester.id, userId, req.user.name);
-        }
+        await notificationService.notifyTicketApproved(ticket, userId, req.user.name);
       } catch (notifError) {
         logger.error('Erro ao enviar notificação de aprovação:', notifError);
       }
@@ -2515,10 +2652,7 @@ export const rejectTicket = async (req, res, next) => {
 
       // Notificar requester (async)
       try {
-        const requester = ticket.requesterClientUser || ticket.requesterOrgUser || ticket.requesterUser;
-        if (requester) {
-          await notificationService.notifyTicketRejected(ticket, requester.id, userId, req.user.name, reason);
-        }
+        await notificationService.notifyTicketRejected(ticket, userId, req.user.name, reason);
       } catch (notifError) {
         logger.error('Erro ao enviar notificação de rejeição:', notifError);
       }
@@ -2558,14 +2692,18 @@ export const getMyTickets = async (req, res, next) => {
 
     const where = { organizationId };
 
+    const andConditions = [];
+
     // Filtrar por requester baseado no tipo de usuário
-    if (userType === 'client' || ['client-user', 'client-admin', 'client-manager'].includes(role)) {
+    if (userType === 'client' || String(role || '').startsWith('client-')) {
       where.requesterClientUserId = userId;
-    } else if (userType === 'organization' || ['org-admin', 'org-manager', 'agent', 'technician', 'supervisor', 'agente', 'tecnico', 'gerente'].includes(role)) {
-      where[Op.or] = [
-        { requesterOrgUserId: userId },
-        { requesterUserId: userId }
-      ];
+    } else if (userType === 'organization' || ['org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'supervisor', 'agente', 'tecnico', 'gerente'].includes(role)) {
+      andConditions.push({
+        [Op.or]: [
+          { requesterOrgUserId: userId },
+          { requesterUserId: userId }
+        ]
+      });
     } else {
       where.requesterUserId = userId;
     }
@@ -2575,12 +2713,18 @@ export const getMyTickets = async (req, res, next) => {
     if (source) where.source = source;
     if (approvalStatus) where.approvalStatus = approvalStatus;
 
-    // Busca por texto
+    // Busca por texto (combinada via Op.and para nunca sobrescrever o filtro de propriedade!)
     if (search) {
-      where[Op.or] = [
-        { ticketNumber: { [Op.iLike]: `%${search}%` } },
-        { subject: { [Op.iLike]: `%${search}%` } }
-      ];
+      andConditions.push({
+        [Op.or]: [
+          { ticketNumber: { [Op.iLike]: `%${search}%` } },
+          { subject: { [Op.iLike]: `%${search}%` } }
+        ]
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where[Op.and] = andConditions;
     }
 
     const offset = (page - 1) * limit;

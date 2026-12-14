@@ -111,15 +111,15 @@ router.get('/tickets/statistics', authenticate, validateContext, injectContext, 
 // 🆕 Endpoint unificado para listar meus tickets (substitui /catalog/requests)
 router.get('/tickets/my-tickets', authenticate, validateContext, injectContext, ticketController.getMyTickets);
 // Ações em massa em tickets (Onda 10 ITSM Enterprise)
-router.post('/tickets/bulk', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), requirePermission('tickets', 'update'), auditLog('update', 'ticket_bulk'), itsmEnterpriseController.bulkUpdateTickets);
+router.post('/tickets/bulk', authenticate, validateContext, injectContext, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), requireSmartPermission('tickets', 'update'), auditLog('update', 'ticket_bulk'), itsmEnterpriseController.bulkUpdateTickets);
 router.get('/tickets/:id', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'read'), ticketController.getTicketById);
 router.post('/tickets', authenticate, validateContext, injectContext, requirePermission('tickets', 'create'), validate(schemas.createTicket), auditLog('create', 'ticket'), ticketController.createTicket);
-router.put('/tickets/:id', authenticate, validateContext, injectContext, requirePermission('tickets', 'update'), validate(schemas.updateTicket), validateAssignment, auditLog('update', 'ticket'), ticketController.updateTicket);
-router.patch('/tickets/:id', authenticate, validateContext, injectContext, requirePermission('tickets', 'update'), validate(schemas.updateTicket), validateAssignment, auditLog('update', 'ticket'), ticketController.updateTicket);
-router.patch('/tickets/:id/watchers', authenticate, validateContext, injectContext, requirePermission('tickets', 'update'), auditLog('update', 'ticket_watchers'), ticketController.updateTicketWatchers);
-// 🆕 Endpoints de aprovação/rejeição (unificação)
-router.patch('/tickets/:id/approve', authenticate, validateContext, injectContext, requirePermission('tickets', 'update'), auditLog('approve', 'ticket'), ticketController.approveTicket);
-router.patch('/tickets/:id/reject', authenticate, validateContext, injectContext, requirePermission('tickets', 'update'), auditLog('reject', 'ticket'), ticketController.rejectTicket);
+router.put('/tickets/:id', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'update'), validate(schemas.updateTicket), validateAssignment, auditLog('update', 'ticket'), ticketController.updateTicket);
+router.patch('/tickets/:id', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'update'), validate(schemas.updateTicket), validateAssignment, auditLog('update', 'ticket'), ticketController.updateTicket);
+router.patch('/tickets/:id/watchers', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'update'), auditLog('update', 'ticket_watchers'), ticketController.updateTicketWatchers);
+// 🆕 Endpoints de aprovação/rejeição (aceita catalog.approve, catalog.manage ou tickets.update/update_all)
+router.patch('/tickets/:id/approve', authenticate, validateContext, injectContext, requireAnyPermission(['catalog', 'approve'], ['catalog', 'manage'], ['tickets', 'update'], ['tickets', 'update_all']), auditLog('approve', 'ticket'), ticketController.approveTicket);
+router.patch('/tickets/:id/reject', authenticate, validateContext, injectContext, requireAnyPermission(['catalog', 'approve'], ['catalog', 'manage'], ['tickets', 'update'], ['tickets', 'update_all']), auditLog('reject', 'ticket'), ticketController.rejectTicket);
 router.post('/tickets/:id/comments', authenticate, validateContext, injectContext, requirePermission('comments', 'create'), validate(schemas.createComment), auditLog('create', 'ticket'), ticketController.addComment);
 
 // Comment routes (endpoints separados)

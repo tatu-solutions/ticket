@@ -65,6 +65,14 @@ export const requirePermission = (resource, action, options = {}) => {
  * Middleware para verificar múltiplas permissões (OR - qualquer uma)
  */
 export const requireAnyPermission = (...permissions) => {
+  // Suporta tanto requireAnyPermission(['a', 'b'], ['c', 'd']) quanto requireAnyPermission([['a', 'b'], ['c', 'd']])
+  const normalizedPermissions =
+    permissions.length === 1 &&
+    Array.isArray(permissions[0]) &&
+    Array.isArray(permissions[0][0])
+      ? permissions[0]
+      : permissions;
+
   return async (req, res, next) => {
     try {
       if (!req.user) {
@@ -75,7 +83,7 @@ export const requireAnyPermission = (...permissions) => {
       }
 
       // Verificar se tem pelo menos uma permissão
-      for (const [resource, action] of permissions) {
+      for (const [resource, action] of normalizedPermissions) {
         const hasPermission = await permissionService.hasPermission(
           req.user,
           resource,

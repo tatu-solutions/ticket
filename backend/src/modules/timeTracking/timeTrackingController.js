@@ -299,49 +299,27 @@ export const stopTimer = async (req, res, next) => {
   }
 };
 
-// Obter timer ativo do usuário em um ticket
+// Obter timer ativo em um ticket (para clientes retorna o timer ativo do técnico; para staff retorna o próprio)
 export const getActiveTimer = async (req, res, next) => {
   try {
     const { ticketId } = req.params;
+    const isClientUser =
+      req.user.userType === 'client' ||
+      String(req.user.role || '').startsWith('client-');
+
+    const where = {
+      ticketId,
+      organizationId: req.user.organizationId,
+      isActive: true
+    };
+    if (!isClientUser) {
+      where.userId = req.user.id;
+    }
 
     const timer = await TimeEntry.findOne({
-      where: {
-        ticketId,
-        userId: req.user.id,
-        organizationId: req.user.organizationId,
-        isActive: true
-      },
+      where,
       order: [['createdAt', 'DESC']]
     });
-
-    // Validar e corrigir timer corrompido
-    if (timer) {
-      const now = new Date();
-      const totalElapsed = Math.floor((now - new Date(timer.startTime)) / 1000);
-      const totalPausedTime = timer.totalPausedTime || 0;
-      
-      // Se totalPausedTime > 50% do totalElapsed, timer está corrompido
-      // (Timer pausado por mais da metade do tempo é suspeito)
-      if (totalPausedTime > totalElapsed * 0.5) {
-        logger.error(
-          `🔴 Timer CORROMPIDO detectado: ${timer.id}. ` +
-          `totalPausedTime=${totalPausedTime}s (${(totalPausedTime/totalElapsed*100).toFixed(0)}%), ` +
-          `totalElapsed=${totalElapsed}s. ` +
-          `DELETANDO timer corrompido.`
-        );
-        
-        // Parar e desativar timer corrompido
-        await timer.update({ 
-          isActive: false,
-          status: 'stopped',
-          endTime: now,
-          duration: Math.max(1, totalElapsed - totalPausedTime)
-        });
-        
-        // Retornar null para frontend saber que timer foi removido
-        return res.json({ timer: null });
-      }
-    }
 
     res.json({
       timer: timer || null
@@ -534,21 +512,36 @@ export const autoConsumeOnTicketComplete = async (ticketId, userId, organization
       return { success: false, message: 'Cliente sem bolsa de horas ativa' };
     }
 
-    // Calcular total de horas
+    // Calcular total de horas registradas no ticket e descontar o que já foi consumido (idempotência ao reabrir)
     const totalSeconds = timers.reduce((sum, t) => sum + (t.duration || 0), 0);
     const totalHours = totalSeconds / 3600;
+    const alreadyConsumedRaw = await HoursTransaction.sum('hours', {
+      where: { ticketId, type: 'consumo' }
+    });
+    const alreadyConsumed = Number(alreadyConsumedRaw) || 0;
+    const deltaHours = Number((totalHours - alreadyConsumed).toFixed(4));
+
+    if (deltaHours <= 0.001) {
+      return {
+        success: true,
+        alreadyConsumed: true,
+        consumedHours: '0.00',
+        hoursBankId: hoursBank.id,
+        message: 'Horas deste ticket já foram consumidas anteriormente'
+      };
+    }
 
     // Verificar saldo
     const available = parseFloat(hoursBank.totalHours) - parseFloat(hoursBank.usedHours);
-    const newUsedHours = parseFloat(hoursBank.usedHours) + totalHours;
+    const newUsedHours = parseFloat(hoursBank.usedHours) + deltaHours;
     const newBalance = parseFloat(hoursBank.totalHours) - newUsedHours;
 
     // Validar saldo negativo
     if (newBalance < 0 && !hoursBank.allowNegativeBalance) {
-      logger.warn(`Saldo insuficiente para auto-consumo. Disponível: ${available}h, Necessário: ${totalHours.toFixed(2)}h`);
+      logger.warn(`Saldo insuficiente para auto-consumo. Disponível: ${available}h, Necessário: ${deltaHours.toFixed(2)}h`);
       return { 
         success: false, 
-        message: `Saldo insuficiente. Disponível: ${available.toFixed(2)}h, Necessário: ${totalHours.toFixed(2)}h` 
+        message: `Saldo insuficiente. Disponível: ${available.toFixed(2)}h, Necessário: ${deltaHours.toFixed(2)}h` 
       };
     }
 
@@ -562,7 +555,7 @@ export const autoConsumeOnTicketComplete = async (ticketId, userId, organization
       }
     }
 
-    // Consumir horas
+    // Consumir apenas a diferença ainda não cobrada
     await hoursBank.update({
       usedHours: newUsedHours
     });
@@ -571,19 +564,17 @@ export const autoConsumeOnTicketComplete = async (ticketId, userId, organization
     await HoursTransaction.create({
       hoursBankId: hoursBank.id,
       ticketId,
-      hours: totalHours,
+      hours: deltaHours,
       type: 'consumo',
-      description: `Auto-consumo do ticket #${ticket.ticketNumber} - Tempo rastreado: ${totalHours.toFixed(2)}h`,
+      description: `Auto-consumo do ticket #${ticket.ticketNumber} - Tempo rastreado: ${deltaHours.toFixed(2)}h`,
       performedById: userId
     });
 
-    // Timers já foram consumidos (marcados como isActive: false)
-
-    logger.info(`Auto-consumo: ${totalHours.toFixed(2)}h do ticket ${ticketId} na bolsa ${hoursBank.id}`);
+    logger.info(`Auto-consumo: ${deltaHours.toFixed(2)}h do ticket ${ticketId} na bolsa ${hoursBank.id}`);
 
     return { 
       success: true, 
-      consumedHours: totalHours.toFixed(2),
+      consumedHours: deltaHours.toFixed(2),
       hoursBankId: hoursBank.id 
     };
   } catch (error) {

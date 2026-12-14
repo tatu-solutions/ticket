@@ -22,6 +22,7 @@ import {
   renderBadgePill,
   formatEmailDate,
   formatDurationMinutes,
+  formatSlaTimeRemaining,
   resolveOrganizationLogoUrl,
   sanitizeBrandColor,
   buildTicketMetadataCardHtml,
@@ -1294,10 +1295,7 @@ class EmailProcessor {
       const metricType = updates.slaWarning.type === 'response' ? 'response' : 'resolution';
       const metricLabel = metricType === 'response' ? '1ª Resposta' : 'Resolução';
       const pct = Math.round(Number(updates.slaWarning.percentage) || 75);
-      const remainingText =
-        typeof updates.slaWarning.timeRemaining === 'number'
-          ? formatDurationMinutes(updates.slaWarning.timeRemaining)
-          : String(updates.slaWarning.timeRemaining || '').trim();
+      const remainingText = formatSlaTimeRemaining(updates.slaWarning.timeRemaining);
 
       slaTitle = `⚠️ Aviso de SLA ${pct}% (${metricLabel})`;
       slaSummary = `SLA de ${metricLabel} em ${pct}%${remainingText ? ` (restam ${remainingText})` : ''} • Prioridade: ${priorityMeta.label}`;

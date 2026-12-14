@@ -75,8 +75,8 @@ class SLAMonitor {
       const tickets = await Ticket.findAll({
         where: {
           status: {
-            // Pausar contagem de SLA quando o ticket está fechado, resolvido ou aguardando resposta do cliente
-            [Op.notIn]: ['fechado', 'resolvido', 'aguardando_cliente']
+            // Pausar contagem de SLA quando o ticket está fechado, resolvido, aguardando resposta do cliente ou aguardando aprovação
+            [Op.notIn]: ['fechado', 'resolvido', 'aguardando_cliente', 'aguardando_aprovacao']
           }
         },
         include: [
@@ -327,7 +327,7 @@ class SLAMonitor {
 
     // Reatribuir para supervisor/gerente
     if (rule.reassignTo === 'supervisor' && ticket.assignee) {
-      const supervisor = await this.findSupervisor(ticket.assignee);
+      const supervisor = await this.findSupervisor(ticket.assignee, ticket.organizationId);
       if (supervisor) {
         updates.assigneeId = supervisor.id;
       }
@@ -430,14 +430,19 @@ class SLAMonitor {
     return currentPriority; // Já está no máximo
   }
 
-  async findSupervisor(user) {
-    // Buscar supervisor do departamento
-    const supervisor = await User.findOne({
-      where: {
-        departmentId: user.departmentId,
-        role: ['org-admin', 'supervisor'],
-        isActive: true
-      }
+  async findSupervisor(user, organizationId = null) {
+    // Buscar supervisor do departamento na tabela organization_users (isolado por organização)
+    const where = {
+      role: { [Op.in]: ['org-admin', 'org-manager', 'supervisor'] },
+      isActive: true
+    };
+    const orgId = organizationId || user?.organizationId;
+    if (orgId) where.organizationId = orgId;
+    if (user?.departmentId) where.departmentId = user.departmentId;
+
+    const supervisor = await OrganizationUser.findOne({
+      where,
+      order: [['createdAt', 'ASC']]
     });
 
     return supervisor;
@@ -650,9 +655,9 @@ class SLAMonitor {
     const stats = await Ticket.findAll({
       attributes: [
         [sequelize.fn('COUNT', sequelize.col('id')), 'total'],
-        [sequelize.fn('SUM', sequelize.literal("CASE WHEN sla_response_status = 'violated' THEN 1 ELSE 0 END")), 'responseViolations'],
-        [sequelize.fn('SUM', sequelize.literal("CASE WHEN sla_resolution_status = 'violated' THEN 1 ELSE 0 END")), 'resolutionViolations'],
-        [sequelize.fn('AVG', sequelize.col('sla_time_elapsed')), 'avgTimeElapsed']
+        [sequelize.fn('SUM', sequelize.literal("CASE WHEN metadata->'slaState'->>'responseStatus' = 'violated' THEN 1 ELSE 0 END")), 'responseViolations'],
+        [sequelize.fn('SUM', sequelize.literal("CASE WHEN metadata->'slaState'->>'resolutionStatus' = 'violated' OR sla_breached = true THEN 1 ELSE 0 END")), 'resolutionViolations'],
+        [sequelize.fn('AVG', sequelize.literal("NULLIF(metadata->'slaState'->>'timeElapsed', '')::numeric")), 'avgTimeElapsed']
       ],
       where: {
         createdAt: {

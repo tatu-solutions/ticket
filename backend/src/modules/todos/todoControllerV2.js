@@ -447,26 +447,31 @@ export const addOrganizationCollaborator = async (req, res, next) => {
       canEdit
     });
 
-    // 🔔 NOTIFICAR colaborador
-    await notificationService.createNotification({
-      recipientId: collaboratorId,
-      recipientType: userType,
-      organizationId,
-      type: 'todo_collaboration_added',
-      title: 'Adicionado a uma Tarefa',
-      message: `Você foi adicionado como colaborador na tarefa: ${todo.title}`,
-      link: `/todos`,
-      priority: 'normal',
-      data: {
-        todoId: todo.id,
-        todoTitle: todo.title,
-        canEdit,
-        ownerName: req.user.name
-      },
-      actorId: userId,
-      actorType: 'organization',
-      actorName: req.user.name
-    });
+    // 🔔 NOTIFICAR colaborador (isolado para nunca falhar a criação do colaborador)
+    try {
+      await notificationService.createNotification({
+        recipientId: collaboratorId,
+        recipientType: userType,
+        organizationId,
+        type: 'ticket_assigned',
+        title: 'Adicionado a uma Tarefa',
+        message: `Você foi adicionado como colaborador na tarefa: ${todo.title}`,
+        link: `/todos`,
+        priority: 'normal',
+        data: {
+          category: 'todo_collaboration_added',
+          todoId: todo.id,
+          todoTitle: todo.title,
+          canEdit,
+          ownerName: req.user.name
+        },
+        actorId: userId,
+        actorType: 'organization',
+        actorName: req.user.name
+      });
+    } catch (notifErr) {
+      logger.warn(`[ORG TODOS] Falha não-crítica ao notificar colaborador ${collaboratorId}:`, notifErr.message);
+    }
 
     logger.info(`[ORG TODOS] Colaborador adicionado: ${collaboratorId} (${userType}) à tarefa ${id}`);
 

@@ -37,8 +37,13 @@ class TicketVisibilityService {
    * @returns {boolean} Se o usuário pode ver o ticket
    */
   canViewTicket(user, ticket) {
-    // Admin da organização vê tudo
-    if (user.role === 'org-admin') {
+    // Admin da organização / provider vê tudo
+    if (['org-admin', 'super-admin', 'provider-admin'].includes(user.role)) {
+      return true;
+    }
+
+    // Se o usuário é o criador/solicitante, pode ver
+    if (ticket.requesterOrgUserId === user.id || ticket.requesterId === user.id) {
       return true;
     }
 
@@ -63,8 +68,8 @@ class TicketVisibilityService {
    * @returns {boolean} Se o usuário pode atribuir o ticket
    */
   canAssignTicket(user, ticket) {
-    // Admin da organização pode atribuir qualquer ticket
-    if (user.role === 'org-admin') {
+    // Admin da organização / provider pode atribuir qualquer ticket
+    if (['org-admin', 'super-admin', 'provider-admin'].includes(user.role)) {
       return true;
     }
 

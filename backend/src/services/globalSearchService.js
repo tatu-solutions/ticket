@@ -261,23 +261,29 @@ class GlobalSearchService {
   }
 
   async postgresFullTextSearch(where, query, limit, offset) {
-    const tsquery = query.split(' ').join(' & ');
-    
+    const cleanQuery = String(query || '').trim();
+    if (!cleanQuery) {
+      return this.formatResults([], 0, '');
+    }
+
+    // plainto_tsquery + sequelize.escape previne SQL Injection e erros de sintaxe com aspas/hífens/espaços duplos
+    const escapedQuery = sequelize.escape(cleanQuery);
+
     const results = await SearchIndex.findAndCountAll({
       where: {
         ...where,
         [Op.or]: [
-          literal(`search_vector @@ to_tsquery('portuguese', '${tsquery}')`)
+          literal(`search_vector @@ plainto_tsquery('portuguese', ${escapedQuery})`)
         ]
       },
       order: [
-        [literal(`ts_rank(search_vector, to_tsquery('portuguese', '${tsquery}'))`), 'DESC']
+        [literal(`ts_rank(search_vector, plainto_tsquery('portuguese', ${escapedQuery}))`), 'DESC']
       ],
       limit,
       offset
     });
 
-    return this.formatResults(results.rows, results.count, query);
+    return this.formatResults(results.rows, results.count, cleanQuery);
   }
 
   async standardSearch(where, query, fuzzy, limit, offset, sortBy) {

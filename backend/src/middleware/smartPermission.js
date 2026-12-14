@@ -11,12 +11,14 @@ import logger from '../config/logger.js';
  * - delete_all > delete (quem tem delete_all pode fazer delete)
  */
 
-const PERMISSION_HIERARCHY = {
-  'read': ['read_all'],
-  'update': ['update_all'],
-  'delete': ['delete_all'],
-  'create': ['create_all'],
-  'assign': ['assign_all']
+export const PERMISSION_HIERARCHY = {
+  'read': ['read_all', 'view', 'view_all', 'manage'],
+  'view': ['view_all', 'read', 'read_all', 'manage'],
+  'update': ['update_all', 'manage'],
+  'delete': ['delete_all', 'manage'],
+  'create': ['create_all', 'manage'],
+  'assign': ['assign_all', 'assign_team', 'assign_self', 'manage'],
+  'approve': ['manage']
 };
 
 /**

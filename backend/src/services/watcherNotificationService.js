@@ -34,7 +34,7 @@ export const notifyTicketWatchers = async (ticket, eventType = 'created', additi
     });
 
     const isInternalNote = Boolean(additionalData?.isInternal);
-    const isInternalTimerEvent = ['timer_started', 'timer_paused', 'timer_stopped'].includes(eventType);
+    const isInternalTimerEvent = ['timer_started', 'timer_paused', 'timer_stopped', 'time_added_manually'].includes(eventType);
     const promises = [];
 
     // 1. NOTIFICAR CLIENT WATCHERS (emails externos) - NUNCA enviar em notas internas ou eventos de cronómetro interno
@@ -65,6 +65,11 @@ export const notifyTicketWatchers = async (ticket, eventType = 'created', additi
       }
     }
 
+    const clientRequesterEmail =
+      ticket.requester?.email ||
+      ticket.requesterClientUser?.email ||
+      null;
+
     // 4. NOTIFICAR REQUESTER
     if (ticket.requesterType === 'organization' && ticket.requesterOrgUserId) {
       // Se for usuário da organização
@@ -72,12 +77,12 @@ export const notifyTicketWatchers = async (ticket, eventType = 'created', additi
       if (!isAlreadyWatcher) {
         promises.push(createOrgWatcherNotification(ticket.requesterOrgUserId, ticket, eventType, additionalData));
       }
-    } else if (!isInternalNote && !isInternalTimerEvent && !additionalData?.skipClientRequesterEmail && ticket.requesterType === 'client' && ticket.requester?.email) {
+    } else if (!isInternalNote && !isInternalTimerEvent && !additionalData?.skipClientRequesterEmail && ticket.requesterType === 'client' && clientRequesterEmail) {
       // Se for cliente, enviar email direto (exceto quando já enviado via email de resposta com threading)
-      const isAlreadyWatcher = ticket.clientWatchers?.includes(ticket.requester.email);
+      const isAlreadyWatcher = ticket.clientWatchers?.includes(clientRequesterEmail);
       if (!isAlreadyWatcher) {
-        logger.info(`📧 Notificando requester cliente: ${ticket.requester.email}`);
-        promises.push(sendWatcherEmail(ticket.requester.email, ticket, eventType, 'client_requester', additionalData));
+        logger.info(`📧 Notificando requester cliente: ${clientRequesterEmail}`);
+        promises.push(sendWatcherEmail(clientRequesterEmail, ticket, eventType, 'client_requester', additionalData));
       }
     }
 
@@ -108,6 +113,8 @@ const createOrgWatcherNotification = async (userId, ticket, eventType, additiona
       type: getNotificationType(eventType),
       title: getNotificationTitle(ticket, eventType),
       message: getNotificationMessage(ticket, eventType, additionalData),
+      ticketId: ticket.id,
+      link: `/tickets/${ticket.id}`,
       data: {
         ticketId: ticket.id,
         ticketNumber: ticket.ticketNumber,
@@ -181,14 +188,15 @@ const sendWatcherEmail = async (email, ticket, eventType, watcherType, additiona
 const getNotificationType = (eventType) => {
   const types = {
     created: 'ticket_created',
-    updated: 'ticket_updated', 
+    updated: 'ticket_updated',
     commented: 'comment_added',
     status_changed: 'ticket_status_changed',
     assigned: 'ticket_assigned',
     resolved: 'ticket_resolved',
-    timer_started: 'timer_started',
-    timer_paused: 'timer_paused',
-    timer_stopped: 'timer_stopped'
+    timer_started: 'ticket_updated',
+    timer_paused: 'ticket_updated',
+    timer_stopped: 'ticket_updated',
+    time_added_manually: 'ticket_updated'
   };
   return types[eventType] || 'ticket_updated';
 };
@@ -275,7 +283,7 @@ export const generateWatcherEmailBody = (ticket, eventType, watcherType, additio
   const commentText = additionalData?.comment || additionalData?.content || '';
   const bodyHtml = commentText
     ? buildMessageBlockHtml({
-        authorName: additionalData?.authorName || '',
+        authorName: additionalData?.authorName || additionalData?.author || '',
         content: commentText,
         accentColor: context.primaryColor,
         timezone: context.timezone,

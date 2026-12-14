@@ -85,8 +85,12 @@ class ClientTicketVisibilityService {
       return true;
     }
 
-    // Se o usuário é watcher, pode ver
-    if (ticket.clientWatchers && ticket.clientWatchers.includes(clientUser.id)) {
+    // Se o usuário é watcher (por email ou UUID legado), pode ver
+    const watcherEmail = clientUser.email ? String(clientUser.email).toLowerCase() : null;
+    if (
+      Array.isArray(ticket.clientWatchers) &&
+      ticket.clientWatchers.some((w) => w === clientUser.id || (watcherEmail && String(w).toLowerCase() === watcherEmail))
+    ) {
       logger.info(`🔍 canViewTicket - Usuário é watcher: true`);
       return true;
     }
@@ -143,8 +147,12 @@ class ClientTicketVisibilityService {
       return true;
     }
 
-    // Se o usuário é watcher, pode ver
-    if (ticket.clientWatchers && ticket.clientWatchers.includes(clientUser.id)) {
+    // Se o usuário é watcher (por email ou UUID legado), pode ver
+    const watcherEmail = clientUser.email ? String(clientUser.email).toLowerCase() : null;
+    if (
+      Array.isArray(ticket.clientWatchers) &&
+      ticket.clientWatchers.some((w) => w === clientUser.id || (watcherEmail && String(w).toLowerCase() === watcherEmail))
+    ) {
       logger.info(`🔍 canViewTicketAsync - Usuário é watcher: true`);
       return true;
     }
@@ -237,7 +245,17 @@ class ClientTicketVisibilityService {
     // Sempre pode ver seus próprios tickets
     conditions.push({ requesterClientUserId: clientUser.id });
 
-    // Sempre pode ver tickets onde é watcher
+    // Sempre pode ver tickets onde é watcher (por email ou UUID legado)
+    if (clientUser.email) {
+      conditions.push({
+        clientWatchers: { [Op.contains]: [String(clientUser.email).toLowerCase()] }
+      });
+      if (clientUser.email !== String(clientUser.email).toLowerCase()) {
+        conditions.push({
+          clientWatchers: { [Op.contains]: [clientUser.email] }
+        });
+      }
+    }
     conditions.push({
       clientWatchers: { [Op.contains]: [clientUser.id] }
     });

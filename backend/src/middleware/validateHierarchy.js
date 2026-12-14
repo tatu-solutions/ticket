@@ -152,15 +152,13 @@ export const validateAssignment = async (req, res, next) => {
  */
 async function checkAssignmentPermission(currentUser, targetUser) {
   try {
-    // 1. Verificar tickets.assign_all (pode atribuir a qualquer um)
-    const hasAssignAll = await permissionService.hasPermission(
-      currentUser,
-      'tickets',
-      'assign_all'
-    );
+    // 1. Verificar tickets.assign_all ou tickets.assign (permissão padrão dos seeds)
+    const hasAssignAll =
+      (await permissionService.hasPermission(currentUser, 'tickets', 'assign_all')) ||
+      (await permissionService.hasPermission(currentUser, 'tickets', 'assign'));
 
     if (hasAssignAll) {
-      logger.info(`✅ Usuário tem permissão tickets.assign_all`);
+      logger.info(`✅ Usuário tem permissão tickets.assign/assign_all`);
       return true;
     }
 

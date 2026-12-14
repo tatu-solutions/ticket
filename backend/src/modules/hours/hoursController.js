@@ -5,6 +5,19 @@ import { Op } from 'sequelize';
 import { sequelize } from '../../config/database.js';
 import logger from '../../config/logger.js';
 
+const isClientActor = (user) =>
+  user?.userType === 'client' || String(user?.role || '').startsWith('client-');
+
+const parseEndDateInclusive = (endDate) => {
+  if (!endDate) return null;
+  const str = String(endDate).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return new Date(`${str}T23:59:59.999Z`);
+  }
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
 // ==================== HOURS BANKS ====================
 
 // Listar bolsas de horas
@@ -15,7 +28,15 @@ export const getHoursBanks = async (req, res, next) => {
 
     const where = { organizationId: req.user.organizationId };
 
-    if (clientId) where.clientId = clientId;
+    // Isolamento obrigatório multi-cliente: clientes nunca podem listar bolsas de outros clientes
+    if (isClientActor(req.user)) {
+      if (!req.user.clientId) {
+        return res.status(403).json({ error: 'Cliente não associado' });
+      }
+      where.clientId = req.user.clientId;
+    } else if (clientId) {
+      where.clientId = clientId;
+    }
     if (isActive !== undefined) where.isActive = isActive === 'true';
 
     const { count, rows: hoursBanks } = await HoursBank.findAndCountAll({
@@ -49,12 +70,19 @@ export const getHoursBanks = async (req, res, next) => {
 export const getHoursBankById = async (req, res, next) => {
   try {
     const { id } = req.params;
+    const bankWhere = {
+      id,
+      organizationId: req.user.organizationId
+    };
+    if (isClientActor(req.user)) {
+      if (!req.user.clientId) {
+        return res.status(403).json({ error: 'Cliente não associado' });
+      }
+      bankWhere.clientId = req.user.clientId;
+    }
 
     const hoursBank = await HoursBank.findOne({
-      where: {
-        id,
-        organizationId: req.user.organizationId
-      },
+      where: bankWhere,
       include: [
         {
           model: Client,
@@ -497,7 +525,16 @@ export const getTransactions = async (req, res, next) => {
     if (startDate || endDate) {
       where.createdAt = {};
       if (startDate) where.createdAt[Op.gte] = new Date(startDate);
-      if (endDate) where.createdAt[Op.lte] = new Date(endDate);
+      const parsedEnd = parseEndDateInclusive(endDate);
+      if (parsedEnd) where.createdAt[Op.lte] = parsedEnd;
+    }
+
+    const bankWhere = { organizationId: req.user.organizationId };
+    if (isClientActor(req.user)) {
+      if (!req.user.clientId) {
+        return res.status(403).json({ error: 'Cliente não associado' });
+      }
+      bankWhere.clientId = req.user.clientId;
     }
 
     const { count, rows: transactions } = await HoursTransaction.findAndCountAll({
@@ -506,7 +543,7 @@ export const getTransactions = async (req, res, next) => {
         {
           model: HoursBank,
           as: 'hoursBank',
-          where: { organizationId: req.user.organizationId },
+          where: bankWhere,
           include: [{
             model: Client,
             as: 'client',
@@ -553,7 +590,14 @@ export const getStatistics = async (req, res, next) => {
     const { clientId, startDate, endDate } = req.query;
 
     const where = { organizationId: req.user.organizationId };
-    if (clientId) where.clientId = clientId;
+    if (isClientActor(req.user)) {
+      if (!req.user.clientId) {
+        return res.status(403).json({ error: 'Cliente não associado' });
+      }
+      where.clientId = req.user.clientId;
+    } else if (clientId) {
+      where.clientId = clientId;
+    }
 
     // Total de horas por cliente
     const banks = await HoursBank.findAll({
@@ -577,7 +621,8 @@ export const getStatistics = async (req, res, next) => {
     if (startDate || endDate) {
       transactionWhere.createdAt = {};
       if (startDate) transactionWhere.createdAt[Op.gte] = new Date(startDate);
-      if (endDate) transactionWhere.createdAt[Op.lte] = new Date(endDate);
+      const parsedEnd = parseEndDateInclusive(endDate);
+      if (parsedEnd) transactionWhere.createdAt[Op.lte] = parsedEnd;
     }
 
     const transactionsByType = await HoursTransaction.findAll({
@@ -585,7 +630,7 @@ export const getStatistics = async (req, res, next) => {
       include: [{
         model: HoursBank,
         as: 'hoursBank',
-        where: { organizationId: req.user.organizationId },
+        where,
         attributes: []
       }],
       attributes: [

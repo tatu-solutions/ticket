@@ -8,7 +8,7 @@ import {
   getTicketDetailedReport
 } from './reportsController.js';
 import { authenticate } from '../../middleware/auth.js';
-import { requirePermission } from '../../middleware/permission.js';
+import { requireSmartPermission } from '../../middleware/smartPermission.js';
 
 const router = express.Router();
 
@@ -23,7 +23,7 @@ router.use(authenticate);
  */
 router.get(
   '/hours-by-ticket',
-  requirePermission('reports', 'read'),
+  requireSmartPermission('reports', 'view'),
   getHoursByTicket
 );
 
@@ -35,7 +35,7 @@ router.get(
  */
 router.get(
   '/hours-by-user',
-  requirePermission('reports', 'read'),
+  requireSmartPermission('reports', 'view'),
   getHoursByUser
 );
 
@@ -47,7 +47,7 @@ router.get(
  */
 router.get(
   '/hours-by-client',
-  requirePermission('reports', 'read'),
+  requireSmartPermission('reports', 'view'),
   getHoursByClient
 );
 
@@ -59,7 +59,7 @@ router.get(
  */
 router.get(
   '/hours-by-day',
-  requirePermission('reports', 'read'),
+  requireSmartPermission('reports', 'view'),
   getDailyReport
 );
 
@@ -71,7 +71,7 @@ router.get(
  */
 router.get(
   '/client-summary',
-  requirePermission('reports', 'read'),
+  requireSmartPermission('reports', 'view'),
   getClientSummary
 );
 
@@ -84,7 +84,7 @@ router.get(
  */
 router.get(
   '/user/:userId/detailed',
-  requirePermission('reports', 'read'),
+  requireSmartPermission('reports', 'view'),
   getTicketDetailedReport
 );
 

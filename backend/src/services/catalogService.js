@@ -288,7 +288,7 @@ class CatalogService {
 
     logger.info(`Criando ticket de serviço: ${item.name} (Tipo: ${item.itemType}, Prioridade: ${finalPriority})`);
 
-    // Criar ticket diretamente (sem service_request intermediário)
+    // Criar ticket diretamente (sem service_request intermediário) passando anexos originais com base64 intacto
     const ticket = await this.createTicketFromCatalogItem(
       item,
       userId,
@@ -298,7 +298,8 @@ class CatalogService {
       workflowId,
       finalPriority,
       requiresApproval,
-      clientWatchers
+      clientWatchers,
+      attachments
     );
 
     logger.info(`Ticket criado: ${ticket.ticketNumber} - Status: ${ticket.status}`);
@@ -351,8 +352,8 @@ class CatalogService {
   /**
    * Criar ticket diretamente do catalog item (sem service_request intermediário)
    */
-  async createTicketFromCatalogItem(item, userId, isClientUser, formData, routing, workflowId, priority, requiresApproval, clientWatchers = []) {
-    // Buscar requester
+  async createTicketFromCatalogItem(item, userId, isClientUser, formData, routing, workflowId, priority, requiresApproval, clientWatchers = [], rawAttachments = []) {
+    // Buscar requester (suporta ClientUser, OrganizationUser e User legado sem violar FK)
     let requester;
     let requesterType;
     let requesterUserId = null;
@@ -364,9 +365,16 @@ class CatalogService {
       requesterType = 'client';
       requesterClientUserId = userId;
     } else {
-      requester = await User.findByPk(userId);
-      requesterType = 'provider';
-      requesterUserId = userId;
+      const orgUser = await OrganizationUser.findByPk(userId);
+      if (orgUser) {
+        requester = orgUser;
+        requesterType = 'organization';
+        requesterOrgUserId = userId;
+      } else {
+        requester = await User.findByPk(userId);
+        requesterType = 'provider';
+        requesterUserId = userId;
+      }
     }
 
     // Descrição
@@ -457,9 +465,12 @@ class CatalogService {
 
     logger.info(`Ticket criado do catálogo: ${ticket.ticketNumber} (${item.itemType})`);
 
-    // Salvar anexos se existirem
-    if (formData.attachments && formData.attachments.length > 0) {
-      await this.saveAttachmentsFromBase64(ticket.id, formData.attachments, userId, isClientUser);
+    // Salvar anexos usando o array original com base64 (antes de stripping)
+    const attachmentsToSave = Array.isArray(rawAttachments) && rawAttachments.length > 0
+      ? rawAttachments
+      : (formData.attachments || []);
+    if (attachmentsToSave.length > 0) {
+      await this.saveAttachmentsFromBase64(ticket.id, attachmentsToSave, userId, isClientUser);
     }
 
     return ticket;
@@ -623,14 +634,19 @@ class CatalogService {
         fs.writeFileSync(filePath, buffer);
         logger.info(`Ficheiro guardado em: ${filePath}`);
 
-        // Criar registo na base de dados (campos mínimos obrigatórios)
+        // Criar registo na base de dados com metadados polimórficos de autor
+        const uploadedByType = isClientUser ? 'client' : 'organization';
         const attachmentData = {
           ticketId,
           filename: uniqueFilename,
           originalName: attachment.name,
           mimetype: attachment.type || 'application/octet-stream',
           size: attachment.size || buffer.length,
-          path: filePath
+          path: filePath,
+          uploadedById: uploadedById || null,
+          uploadedByType: uploadedById ? uploadedByType : null,
+          uploadedByClientUserId: uploadedById && isClientUser ? uploadedById : null,
+          uploadedByOrgUserId: uploadedById && !isClientUser ? uploadedById : null
         };
 
         logger.info(`Criando registo de anexo: ${JSON.stringify(attachmentData)}`);
@@ -688,7 +704,9 @@ class CatalogService {
 
     if (!includeInactive) {
       where.isActive = true;
-      where.isPublic = true;
+      if (filters.publicOnly) {
+        where.isPublic = true;
+      }
     }
 
     if (search) {
@@ -776,7 +794,7 @@ class CatalogService {
       attributes: [
         'itemType',
         [sequelize.fn('COUNT', sequelize.col('id')), 'count'],
-        [sequelize.fn('SUM', sequelize.col('requestCount')), 'totalRequests']
+        [sequelize.fn('SUM', sequelize.col('request_count')), 'totalRequests']
       ],
       group: ['itemType']
     });

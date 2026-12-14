@@ -44,7 +44,8 @@ export const schemas = {
 
   updateProfile: Joi.object({
     name: Joi.string().min(3).max(255).optional(),
-    phone: Joi.string().optional(),
+    phone: Joi.string().allow('', null).optional(),
+    avatar: Joi.string().allow('', null).optional(),
     settings: Joi.object().optional()
   }),
 
@@ -83,16 +84,23 @@ export const schemas = {
     assigneeId: Joi.string().uuid().allow(null, '').optional(),
     clientId: Joi.string().uuid().allow(null, '').optional(),
     onBehalfOfClientUserId: Joi.string().uuid().allow(null, '').optional(),
-    source: Joi.string().valid('portal', 'email', 'phone', 'in_person', 'whatsapp', 'chat').optional()
+    source: Joi.string().valid('portal', 'email', 'telefone', 'phone', 'in_person', 'whatsapp', 'chat').optional()
   }),
 
   updateTicket: Joi.object({
     subject: Joi.string().min(5).max(255).optional(),
-    description: Joi.string().min(10).optional(),
+    description: Joi.string().min(1).optional(),
     status: Joi.string().valid('novo', 'aguardando_aprovacao', 'em_progresso', 'aguardando_cliente', 'resolvido', 'fechado').optional(),
-    priority: Joi.string().optional(),
-    assigneeId: Joi.string().uuid().allow(null).optional(),
-    departmentId: Joi.string().uuid().allow(null).optional()
+    priority: Joi.string().allow(null, '').optional(),
+    internalPriority: Joi.string().allow(null, '').optional(),
+    type: Joi.string().allow(null, '').optional(),
+    resolutionStatus: Joi.string().allow(null, '').optional(),
+    catalogCategoryId: Joi.string().uuid().allow(null, '').optional(),
+    categoryId: Joi.string().uuid().allow(null, '').optional(),
+    assigneeId: Joi.string().uuid().allow(null, '').optional(),
+    directionId: Joi.string().uuid().allow(null, '').optional(),
+    departmentId: Joi.string().uuid().allow(null, '').optional(),
+    sectionId: Joi.string().uuid().allow(null, '').optional()
   }),
 
   // Comentários
@@ -215,7 +223,7 @@ export const schemas = {
     description: Joi.string().allow('', null).optional(),
     code: Joi.string().allow('', null).max(20).optional(),
     email: Joi.string().email().allow('', null).optional(),
-    directionId: Joi.string().uuid().required(), // Obrigatório - não pode remover direção
+    directionId: Joi.string().uuid().optional(),
     managerId: Joi.string().uuid().allow('', null).optional(),
     isActive: Joi.boolean().optional()
   }),

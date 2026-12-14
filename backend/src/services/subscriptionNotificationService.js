@@ -1,7 +1,12 @@
 import { Subscription, Plan, Organization, OrganizationUser, Notification } from '../modules/models/index.js';
 import { Op } from 'sequelize';
 import logger from '../config/logger.js';
-import * as emailService from './emailService.js';
+import { sendEmail } from '../config/email.js';
+import { renderEnterpriseEmail } from './emailLayoutBuilder.js';
+import { escapeHtml } from '../utils/emailInboundUtils.js';
+
+const getOrgPortalBaseUrl = () =>
+  (process.env.ORGANIZATION_PORTAL_URL || process.env.FRONTEND_URL || 'https://tdesk-organizacao.tatusolutions.com').replace(/\/+$/, '');
 
 /**
  * Verificar subscrições expirando e criar notificações
@@ -150,26 +155,29 @@ const checkExpiredSubscriptions = async (now) => {
 const createTrialExpiringNotification = async (subscription, daysRemaining) => {
   const admins = await getOrganizationAdmins(subscription.organizationId);
 
-  const priority = daysRemaining <= 3 ? 'high' : 'medium';
-  const title = daysRemaining === 1 
-    ? 'Trial expira amanhã!' 
+  const priority = daysRemaining <= 3 ? 'high' : 'normal';
+  const title = daysRemaining === 1
+    ? 'Trial expira amanhã!'
     : `Trial expira em ${daysRemaining} dias`;
   const message = `Seu período de trial expira em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}. Escolha um plano para continuar usando o sistema.`;
 
   for (const admin of admins) {
     await Notification.create({
       organizationId: subscription.organizationId,
-      userId: admin.id,
-      type: 'subscription_expiring',
+      recipientId: admin.id,
+      recipientType: 'organization',
+      type: 'ticket_updated',
       title,
       message,
+      link: '/subscription',
       priority,
       data: {
+        category: 'subscription_expiring',
         subscriptionId: subscription.id,
         daysRemaining,
         actionUrl: '/subscription'
       }
-    });
+    }).catch((err) => logger.warn('Falha ao criar notificação de trial:', err.message));
   }
 
   logger.info(`✅ Notificação criada: Trial expirando em ${daysRemaining} dias - ${subscription.organization.name}`);
@@ -181,27 +189,30 @@ const createTrialExpiringNotification = async (subscription, daysRemaining) => {
 const createSubscriptionRenewalNotification = async (subscription, daysRemaining) => {
   const admins = await getOrganizationAdmins(subscription.organizationId);
 
-  const title = daysRemaining === 1 
-    ? 'Renovação amanhã' 
+  const title = daysRemaining === 1
+    ? 'Renovação amanhã'
     : `Renovação em ${daysRemaining} dias`;
   const message = `Sua subscrição será renovada em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}. Valor: ${subscription.plan.currency} ${subscription.plan.monthlyPrice}`;
 
   for (const admin of admins) {
     await Notification.create({
       organizationId: subscription.organizationId,
-      userId: admin.id,
-      type: 'subscription_renewal',
+      recipientId: admin.id,
+      recipientType: 'organization',
+      type: 'ticket_updated',
       title,
       message,
-      priority: 'medium',
+      link: '/subscription',
+      priority: 'normal',
       data: {
+        category: 'subscription_renewal',
         subscriptionId: subscription.id,
         daysRemaining,
         amount: subscription.plan.monthlyPrice,
         currency: subscription.plan.currency,
         actionUrl: '/subscription'
       }
-    });
+    }).catch((err) => logger.warn('Falha ao criar notificação de renovação:', err.message));
   }
 
   logger.info(`✅ Notificação criada: Renovação em ${daysRemaining} dias - ${subscription.organization.name}`);
@@ -216,16 +227,19 @@ const createTrialExpiredNotification = async (subscription) => {
   for (const admin of admins) {
     await Notification.create({
       organizationId: subscription.organizationId,
-      userId: admin.id,
-      type: 'subscription_expired',
+      recipientId: admin.id,
+      recipientType: 'organization',
+      type: 'ticket_updated',
       title: 'Trial expirado',
       message: 'Seu período de trial expirou. Escolha um plano para continuar usando o sistema.',
+      link: '/subscription',
       priority: 'high',
       data: {
+        category: 'subscription_expired',
         subscriptionId: subscription.id,
         actionUrl: '/subscription'
       }
-    });
+    }).catch((err) => logger.warn('Falha ao criar notificação de trial expirado:', err.message));
   }
 
   logger.info(`✅ Notificação criada: Trial expirado - ${subscription.organization.name}`);
@@ -240,16 +254,19 @@ const createSubscriptionExpiredNotification = async (subscription) => {
   for (const admin of admins) {
     await Notification.create({
       organizationId: subscription.organizationId,
-      userId: admin.id,
-      type: 'subscription_expired',
+      recipientId: admin.id,
+      recipientType: 'organization',
+      type: 'ticket_updated',
       title: 'Subscrição expirada',
       message: 'Sua subscrição expirou. Renove para continuar usando o sistema.',
+      link: '/subscription',
       priority: 'high',
       data: {
+        category: 'subscription_expired',
         subscriptionId: subscription.id,
         actionUrl: '/subscription'
       }
-    });
+    }).catch((err) => logger.warn('Falha ao criar notificação de subscrição expirada:', err.message));
   }
 
   logger.info(`✅ Notificação criada: Subscrição expirada - ${subscription.organization.name}`);
@@ -261,23 +278,34 @@ const createSubscriptionExpiredNotification = async (subscription) => {
 const sendTrialExpiringEmail = async (subscription, daysRemaining) => {
   try {
     const admins = await getOrganizationAdmins(subscription.organizationId);
+    const actionUrl = `${getOrgPortalBaseUrl()}/subscription`;
+    const orgName = subscription.organization?.name || 'T-Desk';
+    const subject = `Trial expira em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'} — ${orgName}`;
 
     for (const admin of admins) {
-      await emailService.sendEmail({
+      const html = renderEnterpriseEmail({
+        preheader: `O período de teste de ${orgName} termina em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}.`,
+        organizationName: 'T-Desk',
+        badgeText: 'Subscrição',
+        badgeTone: daysRemaining <= 3 ? 'danger' : 'warning',
+        title: `O seu período de teste termina em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}`,
+        subtitle: `${orgName} • Plano ${subscription.plan?.displayName || ''}`,
+        greeting: `Olá <strong>${escapeHtml(admin.name || 'Administrador')}</strong>,`,
+        introHtml: `O período experimental da organização <strong>${escapeHtml(orgName)}</strong> termina em <strong>${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}</strong>. Escolha um plano para evitar interrupções no atendimento.`,
+        ctaLabel: 'Escolher Plano Agora',
+        ctaUrl: actionUrl,
+        footerReason: 'Aviso automático de gestão da sua subscrição T-Desk.',
+      });
+
+      await sendEmail({
         to: admin.email,
-        subject: `Trial expira em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}`,
-        template: 'trial-expiring',
-        data: {
-          userName: admin.name,
-          organizationName: subscription.organization.name,
-          daysRemaining,
-          planName: subscription.plan.displayName,
-          actionUrl: `${process.env.FRONTEND_URL}/subscription`
-        }
+        subject,
+        html,
+        text: `${subject}. Aceda a ${actionUrl} para ativar o seu plano.`,
       });
     }
 
-    logger.info(`📧 Email enviado: Trial expirando - ${subscription.organization.name}`);
+    logger.info(`📧 Email enviado: Trial expirando - ${orgName}`);
   } catch (error) {
     logger.error('❌ Erro ao enviar email de trial expirando:', error);
   }
@@ -289,25 +317,34 @@ const sendTrialExpiringEmail = async (subscription, daysRemaining) => {
 const sendSubscriptionRenewalEmail = async (subscription, daysRemaining) => {
   try {
     const admins = await getOrganizationAdmins(subscription.organizationId);
+    const actionUrl = `${getOrgPortalBaseUrl()}/subscription`;
+    const orgName = subscription.organization?.name || 'T-Desk';
+    const subject = `Renovação em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'} — ${orgName}`;
 
     for (const admin of admins) {
-      await emailService.sendEmail({
+      const html = renderEnterpriseEmail({
+        preheader: `A subscrição de ${orgName} renova em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}.`,
+        organizationName: 'T-Desk',
+        badgeText: 'Renovação',
+        badgeTone: 'info',
+        title: `Renovação de subscrição em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}`,
+        subtitle: `${orgName} • Plano ${subscription.plan?.displayName || ''}`,
+        greeting: `Olá <strong>${escapeHtml(admin.name || 'Administrador')}</strong>,`,
+        introHtml: `A subscrição de <strong>${escapeHtml(orgName)}</strong> (${escapeHtml(subscription.plan?.displayName || '')}) vence em <strong>${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}</strong>. Valor de referência: <strong>${escapeHtml(subscription.plan?.currency || 'AOA')} ${escapeHtml(String(subscription.plan?.monthlyPrice || ''))}</strong>.`,
+        ctaLabel: 'Gerir Subscrição',
+        ctaUrl: actionUrl,
+        footerReason: 'Aviso automático de renovação de subscrição T-Desk.',
+      });
+
+      await sendEmail({
         to: admin.email,
-        subject: `Renovação em ${daysRemaining} ${daysRemaining === 1 ? 'dia' : 'dias'}`,
-        template: 'subscription-renewal',
-        data: {
-          userName: admin.name,
-          organizationName: subscription.organization.name,
-          daysRemaining,
-          planName: subscription.plan.displayName,
-          amount: subscription.plan.monthlyPrice,
-          currency: subscription.plan.currency,
-          actionUrl: `${process.env.FRONTEND_URL}/subscription`
-        }
+        subject,
+        html,
+        text: `${subject}. Valor: ${subscription.plan?.currency || 'AOA'} ${subscription.plan?.monthlyPrice || ''}. Gerir em: ${actionUrl}`,
       });
     }
 
-    logger.info(`📧 Email enviado: Renovação - ${subscription.organization.name}`);
+    logger.info(`📧 Email enviado: Renovação - ${orgName}`);
   } catch (error) {
     logger.error('❌ Erro ao enviar email de renovação:', error);
   }
@@ -319,22 +356,33 @@ const sendSubscriptionRenewalEmail = async (subscription, daysRemaining) => {
 const sendTrialExpiredEmail = async (subscription) => {
   try {
     const admins = await getOrganizationAdmins(subscription.organizationId);
+    const actionUrl = `${getOrgPortalBaseUrl()}/subscription`;
+    const orgName = subscription.organization?.name || 'T-Desk';
 
     for (const admin of admins) {
-      await emailService.sendEmail({
+      const html = renderEnterpriseEmail({
+        preheader: `O período de teste de ${orgName} expirou.`,
+        organizationName: 'T-Desk',
+        badgeText: 'Trial Expirado',
+        badgeTone: 'danger',
+        title: 'O seu período experimental expirou',
+        subtitle: orgName,
+        greeting: `Olá <strong>${escapeHtml(admin.name || 'Administrador')}</strong>,`,
+        introHtml: `O período de teste da organização <strong>${escapeHtml(orgName)}</strong> terminou. Ative um plano para continuar a utilizar todos os recursos do T-Desk.`,
+        ctaLabel: 'Ativar Subscrição',
+        ctaUrl: actionUrl,
+        footerReason: 'Aviso automático de estado da subscrição T-Desk.',
+      });
+
+      await sendEmail({
         to: admin.email,
-        subject: 'Trial expirado',
-        template: 'trial-expired',
-        data: {
-          userName: admin.name,
-          organizationName: subscription.organization.name,
-          planName: subscription.plan.displayName,
-          actionUrl: `${process.env.FRONTEND_URL}/subscription`
-        }
+        subject: `Trial expirado — ${orgName}`,
+        html,
+        text: `O período de teste de ${orgName} expirou. Ative um plano em ${actionUrl}`,
       });
     }
 
-    logger.info(`📧 Email enviado: Trial expirado - ${subscription.organization.name}`);
+    logger.info(`📧 Email enviado: Trial expirado - ${orgName}`);
   } catch (error) {
     logger.error('❌ Erro ao enviar email de trial expirado:', error);
   }
@@ -346,22 +394,33 @@ const sendTrialExpiredEmail = async (subscription) => {
 const sendSubscriptionExpiredEmail = async (subscription) => {
   try {
     const admins = await getOrganizationAdmins(subscription.organizationId);
+    const actionUrl = `${getOrgPortalBaseUrl()}/subscription`;
+    const orgName = subscription.organization?.name || 'T-Desk';
 
     for (const admin of admins) {
-      await emailService.sendEmail({
+      const html = renderEnterpriseEmail({
+        preheader: `A subscrição de ${orgName} expirou — renove agora para manter o acesso.`,
+        organizationName: 'T-Desk',
+        badgeText: 'Subscrição Expirada',
+        badgeTone: 'danger',
+        title: 'A sua subscrição expirou',
+        subtitle: orgName,
+        greeting: `Olá <strong>${escapeHtml(admin.name || 'Administrador')}</strong>,`,
+        introHtml: `A subscrição da organização <strong>${escapeHtml(orgName)}</strong> atingiu o fim do ciclo. Renove agora para restabelecer o acesso completo da sua equipa.`,
+        ctaLabel: 'Renovar Subscrição',
+        ctaUrl: actionUrl,
+        footerReason: 'Aviso automático de estado da subscrição T-Desk.',
+      });
+
+      await sendEmail({
         to: admin.email,
-        subject: 'Subscrição expirada',
-        template: 'subscription-expired',
-        data: {
-          userName: admin.name,
-          organizationName: subscription.organization.name,
-          planName: subscription.plan.displayName,
-          actionUrl: `${process.env.FRONTEND_URL}/subscription`
-        }
+        subject: `Subscrição expirada — ${orgName}`,
+        html,
+        text: `A subscrição de ${orgName} expirou. Renove em ${actionUrl}`,
       });
     }
 
-    logger.info(`📧 Email enviado: Subscrição expirada - ${subscription.organization.name}`);
+    logger.info(`📧 Email enviado: Subscrição expirada - ${orgName}`);
   } catch (error) {
     logger.error('❌ Erro ao enviar email de subscrição expirada:', error);
   }

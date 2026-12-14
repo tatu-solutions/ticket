@@ -8,6 +8,8 @@ export const STATUS_META = {
   new: { label: 'Novo', bg: '#dbeafe', color: '#1d4ed8', border: '#bfdbfe' },
   aberto: { label: 'Aberto', bg: '#dbeafe', color: '#1d4ed8', border: '#bfdbfe' },
   open: { label: 'Aberto', bg: '#dbeafe', color: '#1d4ed8', border: '#bfdbfe' },
+  aguardando_aprovacao: { label: 'Aguardando Aprovação', bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
+  pending_approval: { label: 'Aguardando Aprovação', bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
   em_progresso: { label: 'Em Progresso', bg: '#e0e7ff', color: '#4338ca', border: '#c7d2fe' },
   em_andamento: { label: 'Em Progresso', bg: '#e0e7ff', color: '#4338ca', border: '#c7d2fe' },
   in_progress: { label: 'Em Progresso', bg: '#e0e7ff', color: '#4338ca', border: '#c7d2fe' },
@@ -147,6 +149,26 @@ export const formatDurationMinutes = (minutesInput) => {
   return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
 };
 
+/**
+ * Formata o tempo restante de SLA aceitando número (minutos), objeto { hours, minutes } ou string.
+ */
+export const formatSlaTimeRemaining = (timeRemaining) => {
+  if (timeRemaining === null || timeRemaining === undefined) return '';
+  if (typeof timeRemaining === 'number') {
+    return formatDurationMinutes(timeRemaining);
+  }
+  if (typeof timeRemaining === 'object') {
+    const hours = Number(timeRemaining.hours || 0);
+    const minutes = Number(timeRemaining.minutes || 0);
+    if (!Number.isFinite(hours) && !Number.isFinite(minutes)) return '';
+    return formatDurationMinutes(Math.max(0, hours) * 60 + Math.max(0, minutes));
+  }
+  if (typeof timeRemaining === 'string') {
+    return timeRemaining.trim();
+  }
+  return '';
+};
+
 export const formatFileSize = (bytes) => {
   const num = Number(bytes);
   if (!Number.isFinite(num) || num <= 0) return '';
@@ -190,7 +212,7 @@ export const buildTicketMetadataCardHtml = (ticket = {}, context = {}) => {
     context.sectionName || ticket.section?.name,
   ].filter(Boolean);
   const unitDisplay = context.unitName || unitParts.join(' › ');
-  const categoryName = context.categoryName || ticket.category?.name || '';
+  const categoryName = context.categoryName || ticket.catalogCategory?.name || ticket.category?.name || '';
 
   const createdAtStr = formatEmailDate(ticket.createdAt, timezone);
   const slaDeadline =
@@ -288,12 +310,7 @@ export const buildSlaHighlightHtml = ({
     const violatedAtStr = formatEmailDate(violatedAt || new Date(), timezone);
     detailLine = `O prazo de <strong>${escapeHtml(metricLabel)}</strong> foi ultrapassado${violatedAtStr ? ` em <strong>${escapeHtml(violatedAtStr)}</strong>` : ''}. Ação imediata recomendada.`;
   } else {
-    const remainingText =
-      typeof timeRemaining === 'number'
-        ? formatDurationMinutes(timeRemaining)
-        : typeof timeRemaining === 'string' && timeRemaining.trim()
-          ? timeRemaining.trim()
-          : '';
+    const remainingText = formatSlaTimeRemaining(timeRemaining);
     detailLine = remainingText
       ? `Foram consumidos <strong>${numericPct}%</strong> do prazo de <strong>${escapeHtml(metricLabel)}</strong>. Tempo restante estimado: <strong>${escapeHtml(remainingText)}</strong>.`
       : `Foram consumidos <strong>${numericPct}%</strong> do prazo de <strong>${escapeHtml(metricLabel)}</strong>. Priorize o atendimento para evitar violação de SLA.`;
@@ -577,7 +594,7 @@ export const loadTicketEmailContext = async (ticket, { organization = null } = {
     requesterName: ticket?.requester?.name || ticket?.requesterClientUser?.name || ticket?.requesterOrgUser?.name || '',
     clientCompanyName: ticket?.client?.name || '',
     assigneeName: ticket?.assignee?.name || '',
-    categoryName: ticket?.category?.name || '',
+    categoryName: ticket?.catalogCategory?.name || ticket?.category?.name || '',
     directionName: ticket?.direction?.name || '',
     departmentName: ticket?.department?.name || '',
     sectionName: ticket?.section?.name || '',
@@ -643,9 +660,10 @@ export const loadTicketEmailContext = async (ticket, { organization = null } = {
       );
     }
 
-    if (!ctx.categoryName && ticket.categoryId && models.CatalogCategory) {
+    const resolvedCategoryId = ticket.catalogCategoryId || ticket.categoryId;
+    if (!ctx.categoryName && resolvedCategoryId && models.CatalogCategory) {
       tasks.push(
-        models.CatalogCategory.findByPk(ticket.categoryId, { attributes: ['id', 'name'] }).then((cat) => {
+        models.CatalogCategory.findByPk(resolvedCategoryId, { attributes: ['id', 'name'] }).then((cat) => {
           if (cat?.name) ctx.categoryName = cat.name;
         })
       );
@@ -696,6 +714,7 @@ export default {
   renderBadgePill,
   formatEmailDate,
   formatDurationMinutes,
+  formatSlaTimeRemaining,
   formatFileSize,
   buildTicketMetadataCardHtml,
   buildSlaHighlightHtml,

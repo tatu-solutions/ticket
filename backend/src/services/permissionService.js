@@ -26,80 +26,93 @@ class PermissionService {
         return true;
       }
       
+      // Client-admin: equivalência read <-> view também no shortcut
       if (userLevel === 'client' && user.role === 'client-admin') {
-        // Client admin tem todas as permissões de client
-        // Mas precisa verificar se a permissão é aplicável a client
-        const permission = await Permission.findOne({
-          where: { resource, action }
+        const candidateActions = action === 'read'
+          ? ['read', 'view']
+          : action === 'view'
+            ? ['view', 'read']
+            : [action];
+        const perms = await Permission.findAll({
+          where: { resource, action: { [Op.in]: candidateActions } }
         });
-        
-        if (!permission) {
+        if (!perms || perms.length === 0) {
           return false;
         }
-        
-        // Verificar se permissão é aplicável a client
-        if (permission.applicableTo) {
+        return perms.some((perm) => {
+          if (!perm.applicableTo) return true;
           try {
-            const applicableTo = typeof permission.applicableTo === 'string' 
-              ? JSON.parse(permission.applicableTo) 
-              : permission.applicableTo;
-            
-            if (!applicableTo.includes('client')) {
-              return false; // Permissão não aplicável a client
-            }
-          } catch (error) {
-            logger.warn(`Erro ao parsear applicableTo: ${permission.id}`);
+            const applicableTo = typeof perm.applicableTo === 'string'
+              ? JSON.parse(perm.applicableTo)
+              : perm.applicableTo;
+            return applicableTo.includes('client');
+          } catch {
+            return true;
           }
-        }
-        
-        return true;
+        });
       }
 
       // 2.1 Permissões implícitas para clients (Knowledge Base é público para eles)
-      if (['client-user', 'client-manager'].includes(user.role) && resource === 'knowledge' && action === 'read') {
+      if (['client-user', 'client-manager', 'client-viewer'].includes(user.role) && resource === 'knowledge' && ['read', 'view'].includes(action)) {
         return true;
       }
 
-      // 3. Buscar a permissão
-      const permission = await Permission.findOne({
-        where: { resource, action }
+      // 3. Buscar a permissão (com equivalência bidirecional read <-> view entre seeds e rotas)
+      const candidateActions = action === 'read'
+        ? ['read', 'view']
+        : action === 'view'
+          ? ['view', 'read']
+          : [action];
+
+      const permissionsFound = await Permission.findAll({
+        where: {
+          resource,
+          action: { [Op.in]: candidateActions }
+        }
       });
 
-      if (!permission) {
+      if (!permissionsFound || permissionsFound.length === 0) {
         logger.warn(`Permissão não encontrada: ${resource}.${action}`);
         return false;
       }
-      
-      // 4. Verificar se permissão é aplicável ao nível do usuário
-      if (permission.applicableTo) {
-        try {
-          const applicableTo = typeof permission.applicableTo === 'string' 
-            ? JSON.parse(permission.applicableTo) 
-            : permission.applicableTo;
-          
-          if (!applicableTo.includes(userLevel)) {
-            logger.warn(`Permissão ${resource}.${action} não aplicável ao nível ${userLevel}`);
-            return false;
-          }
-        } catch (error) {
-          logger.warn(`Erro ao parsear applicableTo: ${permission.id}`);
-        }
-      }
 
-      // 5. Verificar permissões específicas do utilizador (override)
-      const userPermission = await UserPermission.findOne({
-        where: {
-          userId: user.id,
-          permissionId: permission.id
+      // Filtrar permissões aplicáveis ao nível do usuário
+      const applicablePermissions = permissionsFound.filter((perm) => {
+        if (!perm.applicableTo) return true;
+        try {
+          const applicableTo = typeof perm.applicableTo === 'string'
+            ? JSON.parse(perm.applicableTo)
+            : perm.applicableTo;
+          return applicableTo.includes(userLevel);
+        } catch {
+          logger.warn(`Erro ao parsear applicableTo: ${perm.id}`);
+          return true;
         }
       });
 
-      if (userPermission) {
-        // Verificar expiração
-        if (userPermission.expiresAt && new Date() > new Date(userPermission.expiresAt)) {
-          return false;
+      if (applicablePermissions.length === 0) {
+        logger.warn(`Permissão ${resource}.${action} não aplicável ao nível ${userLevel}`);
+        return false;
+      }
+
+      const permissionIds = applicablePermissions.map(p => p.id);
+
+      // 5. Verificar permissões específicas do utilizador (override — respeitando revogações e expiração)
+      const userPermissions = await UserPermission.findAll({
+        where: {
+          userId: user.id,
+          permissionId: { [Op.in]: permissionIds }
         }
-        return userPermission.granted;
+      });
+
+      const activeOverrides = userPermissions.filter(
+        (up) => !up.expiresAt || new Date() <= new Date(up.expiresAt)
+      );
+      if (activeOverrides.some((up) => up.granted === false)) {
+        return false;
+      }
+      if (activeOverrides.some((up) => up.granted === true)) {
+        return true;
       }
 
       // 6. Buscar role seguindo hierarquia (client → org → global)
@@ -114,8 +127,9 @@ class PermissionService {
         return false;
       }
 
-      // 7. Verificar se role tem a permissão
-      const hasRolePermission = role.permissions && role.permissions.some(p => p.id === permission.id);
+      // 7. Verificar se role tem alguma das permissões equivalentes
+      const hasRolePermission = role.permissions && role.permissions.some(p => permissionIds.includes(p.id));
+      const permission = applicablePermissions[0];
 
       if (!hasRolePermission) {
         return false;
@@ -373,35 +387,44 @@ class PermissionService {
         }
       });
       
-      // Adicionar permissões específicas do utilizador
-      const userPermissions = await UserPermission.findAll({
-        where: { userId, granted: true },
-        include: [{ 
-          model: Permission, 
+      // Carregar todos os overrides específicos do utilizador (concessões e revogações ativas)
+      const now = new Date();
+      const allUserOverrides = await UserPermission.findAll({
+        where: { userId },
+        include: [{
+          model: Permission,
           as: 'permission',
           required: false
         }]
       });
 
-      // Filtrar permissões específicas por applicable_to
-      const filteredUserPermissions = userPermissions
+      const activeOverrides = allUserOverrides.filter(
+        (up) => !up.expiresAt || now <= new Date(up.expiresAt)
+      );
+      const revokedIds = new Set(
+        activeOverrides.filter((up) => up.granted === false).map((up) => up.permissionId)
+      );
+
+      // Filtrar permissões específicas concedidas por applicable_to
+      const filteredUserPermissions = activeOverrides
+        .filter((up) => up.granted === true)
         .map(up => up.permission)
         .filter(p => {
           if (!p || !p.applicableTo) return true;
-          
+
           try {
-            const applicableTo = typeof p.applicableTo === 'string' 
-              ? JSON.parse(p.applicableTo) 
+            const applicableTo = typeof p.applicableTo === 'string'
+              ? JSON.parse(p.applicableTo)
               : p.applicableTo;
-            
+
             return applicableTo.includes(userLevel);
-          } catch (error) {
+          } catch {
             return true;
           }
         });
 
       const allPermissions = [
-        ...applicablePermissions,
+        ...applicablePermissions.filter((p) => p && !revokedIds.has(p.id)),
         ...filteredUserPermissions
       ];
 

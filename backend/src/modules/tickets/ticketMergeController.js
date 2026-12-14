@@ -1,6 +1,7 @@
 import { Ticket, Comment, Attachment, User, OrganizationUser } from '../models/index.js';
 import { TicketTag } from '../tags/tagModel.js';
 import { TimeTracking } from '../timeTracking/timeTrackingModel.js';
+import TimeEntry from './timeEntryModel.js';
 import { HoursTransaction } from '../hours/hoursBankModel.js';
 import logger from '../../config/logger.js';
 import { sequelize } from '../../config/database.js';
@@ -14,8 +15,9 @@ export const mergeTickets = async (req, res, next) => {
     const { targetTicketId, sourceTicketIds } = req.body;
 
     if (!targetTicketId || !sourceTicketIds || sourceTicketIds.length === 0) {
-      return res.status(400).json({ 
-        error: 'targetTicketId e sourceTicketIds são obrigatórios' 
+      await transaction.rollback();
+      return res.status(400).json({
+        error: 'targetTicketId e sourceTicketIds são obrigatórios'
       });
     }
 
@@ -111,7 +113,7 @@ export const mergeTickets = async (req, res, next) => {
         await sourceTag.destroy({ transaction });
       }
 
-      // Mover time tracking
+      // Mover time tracking (legado + TimeEntry atual)
       const timeTrackings = await TimeTracking.findAll({
         where: { ticketId: sourceTicket.id },
         transaction
@@ -120,6 +122,12 @@ export const mergeTickets = async (req, res, next) => {
         await tt.update({ ticketId: targetTicket.id }, { transaction });
         mergedInfo.movedTimeTracking++;
       }
+
+      const [movedEntriesCount] = await TimeEntry.update(
+        { ticketId: targetTicket.id },
+        { where: { ticketId: sourceTicket.id }, transaction }
+      );
+      mergedInfo.movedTimeTracking += movedEntriesCount || 0;
 
       // Mover transações de horas
       const hoursTransactions = await HoursTransaction.findAll({
@@ -198,13 +206,24 @@ export const findDuplicates = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
-    // Buscar tickets similares (mesmo cliente, categoria, período próximo)
+    // Buscar tickets similares (mesmo solicitante polimórfico, período próximo, apenas status válidos no ENUM)
+    const requesterFilter = {};
+    if (ticket.requesterClientUserId) {
+      requesterFilter.requesterClientUserId = ticket.requesterClientUserId;
+    } else if (ticket.requesterOrgUserId) {
+      requesterFilter.requesterOrgUserId = ticket.requesterOrgUserId;
+    } else if (ticket.requesterId) {
+      requesterFilter.requesterId = ticket.requesterId;
+    } else if (ticket.clientId) {
+      requesterFilter.clientId = ticket.clientId;
+    }
+
     const similarTickets = await Ticket.findAll({
       where: {
         organizationId: req.user.organizationId,
         id: { [Op.ne]: ticketId },
-        requesterId: ticket.requesterId,
-        status: { [Op.notIn]: ['fechado', 'cancelado'] },
+        ...requesterFilter,
+        status: { [Op.notIn]: ['fechado'] },
         createdAt: {
           [Op.gte]: new Date(ticket.createdAt.getTime() - 7 * 24 * 60 * 60 * 1000), // últimos 7 dias
           [Op.lte]: new Date(ticket.createdAt.getTime() + 7 * 24 * 60 * 60 * 1000)

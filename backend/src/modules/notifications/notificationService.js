@@ -6,12 +6,33 @@ import { sendEmail } from '../../config/email.js';
 import emailRouterService from '../../services/emailRouterService.js';
 import { escapeHtml, formatSafeHtmlText } from '../../utils/emailInboundUtils.js';
 import {
+  formatTicketStatus,
   buildTicketMetadataCardHtml,
   buildMessageBlockHtml,
   renderEnterpriseEmail,
   loadTicketEmailContext,
 } from '../../services/emailLayoutBuilder.js';
 import { emitNotification } from '../../socket/index.js';
+
+export const resolveTicketRequester = (ticket) => {
+  if (!ticket) return null;
+  if (ticket.requesterClientUserId) {
+    return { id: ticket.requesterClientUserId, type: 'client' };
+  }
+  if (ticket.requesterOrgUserId) {
+    return { id: ticket.requesterOrgUserId, type: 'organization' };
+  }
+  if (ticket.requesterId) {
+    const type =
+      ticket.requesterType === 'organization'
+        ? 'organization'
+        : ticket.requesterType === 'client'
+          ? 'client'
+          : 'client';
+    return { id: ticket.requesterId, type };
+  }
+  return null;
+};
 
 /**
  * Resolve a URL base correta do portal conforme o tipo de destinatário.
@@ -276,7 +297,7 @@ const sendNotificationEmail = async (notification) => {
           'requesterUserId',
           'requesterOrgUserId',
           'requesterClientUserId',
-          'categoryId',
+          'catalogCategoryId',
           'directionId',
           'departmentId',
           'sectionId',
@@ -302,9 +323,14 @@ const sendNotificationEmail = async (notification) => {
       ticket_created: { text: 'Novo Ticket', tone: 'info' },
       ticket_assigned: { text: 'Atribuição', tone: 'primary' },
       ticket_status_changed: { text: 'Estado Alterado', tone: 'warning' },
+      ticket_approved: { text: 'Aprovado', tone: 'success' },
+      ticket_rejected: { text: 'Rejeitado', tone: 'danger' },
       ticket_resolved: { text: 'Resolvido', tone: 'success' },
+      ticket_closed: { text: 'Fechado', tone: 'neutral' },
+      ticket_reopened: { text: 'Reaberto', tone: 'warning' },
       comment_added: { text: 'Novo Comentário', tone: 'primary' },
       sla_warning: { text: 'Aviso SLA', tone: 'warning' },
+      sla_breached: { text: 'SLA Violado', tone: 'danger' },
       sla_violated: { text: 'SLA Violado', tone: 'danger' },
       ticket_updated: { text: 'Atualização', tone: 'info' },
     };
@@ -529,31 +555,24 @@ export const notifyStatusChange = async (ticket, oldStatus, newStatus, changedBy
       });
     }
 
-    // Notificar cliente - Detectar tipo automaticamente
-    if (ticket.requesterId && ticket.requesterId !== changedById) {
-      // Tentar detectar tipo do requester
-      let recipientType = 'client'; // padrão
-      
-      if (ticket.requesterClientUserId) {
-        recipientType = 'client';
-      } else if (ticket.requesterOrgUserId || ticket.requesterType === 'organization') {
-        recipientType = 'organization';
-      } else if (ticket.requesterType) {
-        recipientType = ticket.requesterType === 'client' ? 'client' : 'organization';
-      }
-      
+    // Notificar solicitante (suportando tickets polimórficos com requesterId=null)
+    const requester = resolveTicketRequester(ticket);
+    if (requester && requester.id !== changedById) {
       recipients.push({
-        recipientId: ticket.requesterId,
-        recipientType
+        recipientId: requester.id,
+        recipientType: requester.type
       });
     }
+
+    const oldStatusLabel = formatTicketStatus(oldStatus).label;
+    const newStatusLabel = formatTicketStatus(newStatus).label;
 
     const notifications = recipients.map(recipient => ({
       ...recipient,
       organizationId: ticket.organizationId,
       type: 'ticket_status_changed',
-      title: 'Status do Ticket Alterado',
-      message: `Ticket #${ticket.ticketNumber}: ${oldStatus} → ${newStatus}`,
+      title: 'Estado do Ticket Alterado',
+      message: `Ticket #${ticket.ticketNumber}: ${oldStatusLabel} → ${newStatusLabel}`,
       ticketId: ticket.id,
       link: `/tickets/${ticket.id}`,
       priority: 'normal',
@@ -597,28 +616,18 @@ export const notifyNewComment = async (ticket, comment, authorId, authorType, au
       logger.info(`✅ [notifyNewComment] Adicionado assignee: ${ticket.assigneeId}`);
     }
 
-    // Notificar cliente (se não for comentário interno) - Detectar tipo automaticamente
-    if (!comment.isInternal && ticket.requesterId && ticket.requesterId !== authorId) {
-      // Tentar detectar tipo do requester
-      let recipientType = 'client'; // padrão
-      
-      if (ticket.requesterClientUserId) {
-        recipientType = 'client';
-      } else if (ticket.requesterOrgUserId || ticket.requesterType === 'organization') {
-        recipientType = 'organization';
-      } else if (ticket.requesterType) {
-        recipientType = ticket.requesterType === 'client' ? 'client' : 'organization';
-      }
-      
+    // Notificar solicitante (se não for comentário interno) - suportando requester polimórfico
+    const requester = resolveTicketRequester(ticket);
+    if (!comment.isInternal && requester && requester.id !== authorId) {
       recipients.push({
-        recipientId: ticket.requesterId,
-        recipientType,
+        recipientId: requester.id,
+        recipientType: requester.type,
         // Quando um agente responde publicamente, sendTicketPublicReplyEmail já envia o email completo com threading RFC 5322
         sendEmail: authorType === 'client',
       });
-      logger.info(`✅ [notifyNewComment] Adicionado requester: ${ticket.requesterId} (tipo: ${recipientType})`);
+      logger.info(`✅ [notifyNewComment] Adicionado requester: ${requester.id} (tipo: ${requester.type})`);
     } else {
-      logger.info(`⚠️ [notifyNewComment] Requester não notificado - interno: ${comment.isInternal}, requesterId: ${ticket.requesterId}, é autor: ${ticket.requesterId === authorId}`);
+      logger.info(`⚠️ [notifyNewComment] Requester não notificado - interno: ${comment.isInternal}, requesterId: ${requester?.id || null}, é autor: ${requester?.id === authorId}`);
     }
 
     logger.info(`📊 [notifyNewComment] Total de recipients: ${recipients.length}`);
@@ -661,27 +670,17 @@ export const notifyTicketApproved = async (ticket, approvedById, approvedByName)
   try {
     const recipients = [];
 
-    // Notificar criador - Detectar tipo automaticamente
-    if (ticket.requesterId) {
-      // Tentar detectar tipo do requester
-      let recipientType = 'client'; // padrão
-      
-      if (ticket.requesterClientUserId) {
-        recipientType = 'client';
-      } else if (ticket.requesterOrgUserId || ticket.requesterType === 'organization') {
-        recipientType = 'organization';
-      } else if (ticket.requesterType) {
-        recipientType = ticket.requesterType === 'client' ? 'client' : 'organization';
-      }
-      
+    // Notificar criador (suportando requester polimórfico)
+    const requester = resolveTicketRequester(ticket);
+    if (requester) {
       recipients.push({
-        recipientId: ticket.requesterId,
-        recipientType
+        recipientId: requester.id,
+        recipientType: requester.type
       });
     }
 
     // Notificar responsável se houver
-    if (ticket.assigneeId && ticket.assigneeId !== approvedById) {
+    if (ticket.assigneeId && ticket.assigneeId !== approvedById && ticket.assigneeId !== requester?.id) {
       recipients.push({
         recipientId: ticket.assigneeId,
         recipientType: 'organization'
@@ -692,14 +691,15 @@ export const notifyTicketApproved = async (ticket, approvedById, approvedByName)
       ...recipient,
       organizationId: ticket.organizationId,
       type: 'ticket_approved',
-      title: 'Ticket Aprovado',
-      message: `Ticket #${ticket.ticketNumber} foi aprovado`,
+      title: 'Solicitação Aprovada',
+      message: `O ticket #${ticket.ticketNumber} (${ticket.subject || 'Solicitação'}) foi aprovado${approvedByName ? ` por ${approvedByName}` : ''}.${ticket.approvalComments ? ` Comentário: ${ticket.approvalComments}` : ''}`,
       ticketId: ticket.id,
       link: `/tickets/${ticket.id}`,
       priority: 'high',
       data: {
         ticketNumber: ticket.ticketNumber,
-        subject: ticket.subject
+        subject: ticket.subject,
+        approvalComments: ticket.approvalComments || null
       },
       actorId: approvedById,
       actorType: 'organization',
@@ -715,28 +715,67 @@ export const notifyTicketApproved = async (ticket, approvedById, approvedByName)
 };
 
 /**
+ * Notificar quando ticket é rejeitado
+ */
+export const notifyTicketRejected = async (ticket, rejectedById, rejectedByName, reason = '') => {
+  try {
+    const recipients = [];
+
+    const requester = resolveTicketRequester(ticket);
+    if (requester) {
+      recipients.push({
+        recipientId: requester.id,
+        recipientType: requester.type
+      });
+    }
+
+    if (ticket.assigneeId && ticket.assigneeId !== rejectedById && ticket.assigneeId !== requester?.id) {
+      recipients.push({
+        recipientId: ticket.assigneeId,
+        recipientType: 'organization'
+      });
+    }
+
+    const reasonText = reason || ticket.rejectionReason || '';
+    const notifications = recipients.map(recipient => ({
+      ...recipient,
+      organizationId: ticket.organizationId,
+      type: 'ticket_rejected',
+      title: 'Solicitação Rejeitada',
+      message: `O ticket #${ticket.ticketNumber} (${ticket.subject || 'Solicitação'}) foi rejeitado${rejectedByName ? ` por ${rejectedByName}` : ''}.${reasonText ? ` Motivo: ${reasonText}` : ''}`,
+      ticketId: ticket.id,
+      link: `/tickets/${ticket.id}`,
+      priority: 'high',
+      data: {
+        ticketNumber: ticket.ticketNumber,
+        subject: ticket.subject,
+        rejectionReason: reasonText
+      },
+      actorId: rejectedById,
+      actorType: 'organization',
+      actorName: rejectedByName
+    }));
+
+    if (notifications.length > 0) {
+      await createBulkNotifications(notifications);
+    }
+  } catch (error) {
+    logger.error('Erro ao notificar rejeição de ticket:', error);
+  }
+};
+
+/**
  * Notificar quando ticket é resolvido
  */
 export const notifyTicketResolved = async (ticket, resolvedById, resolvedByName) => {
   try {
     const recipients = [];
 
-    // Notificar cliente - Detectar tipo automaticamente
-    if (ticket.requesterId) {
-      // Tentar detectar tipo do requester
-      let recipientType = 'client'; // padrão
-      
-      if (ticket.requesterClientUserId) {
-        recipientType = 'client';
-      } else if (ticket.requesterOrgUserId || ticket.requesterType === 'organization') {
-        recipientType = 'organization';
-      } else if (ticket.requesterType) {
-        recipientType = ticket.requesterType === 'client' ? 'client' : 'organization';
-      }
-      
+    const requester = resolveTicketRequester(ticket);
+    if (requester) {
       recipients.push({
-        recipientId: ticket.requesterId,
-        recipientType
+        recipientId: requester.id,
+        recipientType: requester.type
       });
     }
 
@@ -774,22 +813,11 @@ export const notifyTicketClosed = async (ticket, closedById, closedByName) => {
   try {
     const recipients = [];
 
-    // Notificar cliente - Detectar tipo automaticamente
-    if (ticket.requesterId) {
-      // Tentar detectar tipo do requester
-      let recipientType = 'client'; // padrão
-      
-      if (ticket.requesterClientUserId) {
-        recipientType = 'client';
-      } else if (ticket.requesterOrgUserId || ticket.requesterType === 'organization') {
-        recipientType = 'organization';
-      } else if (ticket.requesterType) {
-        recipientType = ticket.requesterType === 'client' ? 'client' : 'organization';
-      }
-      
+    const requester = resolveTicketRequester(ticket);
+    if (requester) {
       recipients.push({
-        recipientId: ticket.requesterId,
-        recipientType
+        recipientId: requester.id,
+        recipientType: requester.type
       });
     }
 
@@ -827,12 +855,14 @@ export default {
   markAllAsRead,
   deleteNotification,
   cleanOldNotifications,
+  resolveTicketRequester,
   // Helpers
   notifyTicketCreated,
   notifyTicketAssigned,
   notifyStatusChange,
   notifyNewComment,
   notifyTicketApproved,
+  notifyTicketRejected,
   notifyTicketResolved,
   notifyTicketClosed
 };

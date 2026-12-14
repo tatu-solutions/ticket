@@ -11,7 +11,9 @@
  */
 
 import { CatalogCategory, CatalogItem } from './catalogModel.js';
-import { Ticket } from '../models/index.js';
+import { Ticket, Attachment, OrganizationUser, ClientUser, User } from '../models/index.js';
+import notificationService from '../notifications/notificationService.js';
+import { notifyTicketWatchers } from '../../services/watcherNotificationService.js';
 import logger from '../../config/logger.js';
 import { Op } from 'sequelize';
 import { 
@@ -320,15 +322,51 @@ export const createTicketFromCatalogItem = async (req, res, next) => {
       estimatedCost: item.estimatedCost,
       estimatedDeliveryDays: item.estimatedDeliveryTime,
       status: item.requiresApproval ? 'aguardando_aprovacao' : 'novo',
-      // Requester polimórfico (organization user)
+      // Requester polimórfico + legado (organization user)
       requesterType: 'organization',
-      requesterOrgUserId: user.id
+      requesterOrgUserId: user.id,
+      requesterId: user.id
     };
-    
+
     const ticket = await Ticket.create(ticketData);
-    
+
+    // Salvar anexos enviados via multipart/form-data (upload.array('attachments', 10))
+    if (Array.isArray(req.files) && req.files.length > 0) {
+      await Promise.all(
+        req.files.map((file) =>
+          Attachment.create({
+            ticketId: ticket.id,
+            filename: file.filename,
+            originalName: file.originalname,
+            mimetype: file.mimetype,
+            size: file.size,
+            path: file.path,
+            uploadedById: user.id,
+            uploadedByType: 'organization',
+            uploadedByOrgUserId: user.id
+          })
+        )
+      );
+    }
+
     // Incrementar contador de popularidade
     await item.increment('requestCount');
+
+    // Disparar notificações (async, não bloqueante)
+    Ticket.findByPk(ticket.id, {
+      include: [
+        { model: User, as: 'requesterUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: OrganizationUser, as: 'requesterOrgUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: OrganizationUser, as: 'assignee', attributes: ['id', 'name', 'email'], required: false }
+      ]
+    })
+      .then(async (fullTicket) => {
+        if (!fullTicket) return;
+        await notificationService.notifyTicketCreated(fullTicket, user.id, 'organization');
+        await notifyTicketWatchers(fullTicket, 'created');
+      })
+      .catch((err) => logger.warn('Falha não-crítica ao notificar ticket de catálogo org:', err.message));
     
     logger.info(`Ticket criado via catálogo: ${ticket.ticketNumber} - Item: ${item.name} - Usuário: ${user.name}`);
     

@@ -10,6 +10,18 @@ const findAnyUserById = async (id) => {
   return User.findByPk(id, { attributes: ['id', 'name', 'email'] });
 };
 
+const serializeHistoryValue = (value) => {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+};
+
 /**
  * Registra uma mudança no histórico do ticket
  */
@@ -22,13 +34,16 @@ export const logTicketChange = async (ticketId, userId, changeData, transaction 
       userId,
       action,
       field,
-      oldValue: oldValue !== undefined ? String(oldValue) : null,
-      newValue: newValue !== undefined ? String(newValue) : null,
+      oldValue: serializeHistoryValue(oldValue),
+      newValue: serializeHistoryValue(newValue),
       description
     }, { transaction });
   } catch (error) {
     console.error('Erro ao registrar histórico:', error);
-    // Não falhar a operação principal se o log falhar
+    // Se estiver dentro de transação PostgreSQL, propagar para evitar 25P02 silencioso no commit
+    if (transaction) {
+      throw error;
+    }
   }
 };
 

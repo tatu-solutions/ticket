@@ -25,18 +25,28 @@ const notifyTaskAssignee = async (project, task, actor) => {
 
     const notification = await Notification.create({
       organizationId: project.organizationId,
-      userId: task.assignedTo,
-      type: 'project_task_assigned',
+      recipientId: task.assignedTo,
+      recipientType: 'organization',
+      type: 'ticket_assigned',
       title,
       message,
+      link: `/projects/${project.id}`,
+      priority: 'normal',
+      actorId: actor?.id || null,
+      actorType: 'organization',
+      actorName: actor?.name || null,
       data: {
+        category: 'project_task_assigned',
         projectId: project.id,
         projectCode: project.code,
         taskId: task.id,
         link: `/projects/${project.id}`
       },
       isRead: false
-    }).catch(() => null);
+    }).catch((err) => {
+      logger.warn('Falha ao persistir notificação de tarefa de projeto:', err.message);
+      return null;
+    });
 
     const io = getIO();
     if (io) {
