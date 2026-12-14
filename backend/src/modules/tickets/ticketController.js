@@ -714,6 +714,23 @@ export const createTicket = async (req, res, next) => {
         .catch(err => logger.error('Erro ao notificar atribuição:', err));
     }
 
+    // 📣 Disparo Omnichannel non-blocking (Slack / Teams / WhatsApp / Webhook)
+    import('../itsm/omnichannelService.js')
+      .then(({ dispatchOmnichannelEvent }) =>
+        dispatchOmnichannelEvent({
+          organizationId: req.user.organizationId,
+          event: 'ticket.created',
+          data: {
+            ticketNumber: fullTicket.ticketNumber,
+            Assunto: fullTicket.subject,
+            Prioridade: fullTicket.priority,
+            Solicitante: requester?.name || req.user.name,
+            Canal: fullTicket.source || 'portal'
+          }
+        })
+      )
+      .catch(() => {});
+
     res.status(201).json({
       message: 'Ticket criado com sucesso',
       ticket: ticketData

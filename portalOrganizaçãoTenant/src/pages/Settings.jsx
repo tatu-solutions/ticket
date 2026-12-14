@@ -20,6 +20,7 @@ import {
   Sparkles,
   Clock,
   Calendar,
+  MessageSquare,
 } from 'lucide-react';
 import api from '../services/api';
 import EmailUnitsTab from '../components/settings/EmailUnitsTab';
@@ -28,6 +29,7 @@ import EmailLogsDnsTab from '../components/settings/EmailLogsDnsTab';
 import EmailAutomationTab from '../components/settings/EmailAutomationTab';
 import BusinessHoursTab from '../components/settings/BusinessHoursTab';
 import ScheduledReportsTab from '../components/settings/ScheduledReportsTab';
+import OmnichannelTab from '../components/settings/OmnichannelTab';
 
 const DEFAULT_FORM = {
   usePlatformDefault: true,
@@ -268,6 +270,7 @@ const Settings = () => {
             { id: 'automation', label: 'Automação & CSAT', icon: Sparkles },
             { id: 'business-hours', label: 'Expediente & Feriados', icon: Clock },
             { id: 'scheduled-reports', label: 'Relatórios Agendados', icon: Calendar },
+            { id: 'omnichannel', label: 'Omnichannel', icon: MessageSquare },
             { id: 'logs', label: 'Logs & Diagnóstico DNS', icon: Activity },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -310,6 +313,8 @@ const Settings = () => {
       {activeTab === 'business-hours' && <BusinessHoursTab />}
 
       {activeTab === 'scheduled-reports' && <ScheduledReportsTab />}
+
+      {activeTab === 'omnichannel' && <OmnichannelTab />}
 
       {activeTab === 'logs' && (
         <EmailLogsDnsTab

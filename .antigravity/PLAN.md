@@ -1,32 +1,36 @@
-# Plano de Correção Urgente — Flood de Emails (Loop no SLA Monitor + Purga da Fila de Retry)
+# Plano de Implementação — Ondas 11 & 13: Performance (Code-Splitting), Atalho `/macros` & Integrações Omnichannel por Tenant
 
-## 1. Diagnóstico & Objetivo
-Após a abertura das portas SMTP/IMAP na VPS, duas causas provocaram envio contínuo de emails antigos/repetidos:
-1. **Bug crítico de loop infinito no `slaMonitor.js`:**
-   - O `slaMonitor` tentava ler/gravar `ticket.slaResponseStatus` e `ticket.slaResolutionStatus`, que **não existem** no `Ticket` model (`ticketModel.js`), fazendo o Sequelize descartar o `update` silenciosamente — e mesmo se existissem, a cadeia `if / else if` alternava `violated ↔ critical` a cada 5 minutos, disparando emails de violação/aviso de SLA em loop infinito para todos os tickets abertos com SLA vencido.
-2. **Fila de retry automático acumulada (`email_logs` + `emailRetryJob.js`):**
-   - Enquanto as portas SMTP estavam bloqueadas, dezenas/centenas de emails falhados ficaram em `email_logs` (`direction='outbound'`, `status='failed'`, `retry_count < 3`) das últimas 24h e começaram a ser descarregados em lotes de 10 a cada 5 minutos.
-
-Este plano corrige definitivamente o bug do `slaMonitor.js` (persistindo estado de SLA em `ticket.metadata.slaState` + `slaBreached` com progressão estritamente monotónica) e implementa a funcionalidade **"Limpar Fila de Reenvio"** no Backend, Portal Organização e Backoffice.
+## 1. Objetivo
+1. **Onda 11 — Performance & Produtividade:**
+   - Reduzir drasticamente o bundle inicial do **Portal Organização** (de `3,48 MB` para `<250 kB`) e do **Portal Backoffice** (de `569 kB` para `<200 kB`) aplicando `React.lazy` + `Suspense` em todas as rotas internas e `manualChunks` otimizados nos respectivos `vite.config.js`.
+   - Implementar atalho rápido **`/macros`** (`QuickMacroMenu.jsx`) no editor de resposta em `TicketDetail.jsx`, detetando `/comando` em tempo real, suportando navegação por teclado (`↑`/`↓`/`Enter`/`Esc`), interpolação de variáveis (`{{ticket_number}}`, `{{client_name}}`, `{{agent_name}}`, `{{subject}}`) e macros integradas + templates `/api/templates` da organização.
+2. **Onda 13 — Integrações Omnichannel por Tenant:**
+   - Permitir que cada organização configure canais **Slack**, **Microsoft Teams**, **WhatsApp Business / Webhook** e **Webhook Genérico (HMAC-SHA256)** em `Configurações → Omnichannel`, com encriptação AES-256-GCM de URLs/tokens/segredos, seleção granular de eventos (`ticket.created`, `sla.warning`, `sla.violated`, `problem.created`, `change.cab_review`), disparo automático assíncrono (non-blocking) e botão **"Testar Canal"**.
 
 ## 2. Ficheiros a Criar / Alterar
-- **Backend:**
-  - `backend/src/jobs/slaMonitor.js` — Exportar e usar `resolveNextSlaAlertStage(percentageElapsed, currentStatus)` (monotónico: `ok < attention < warning < critical < violated`), ler/persistir estado de SLA em `ticket.metadata.slaState` e `slaBreached` (com `silent: true`).
-  - `backend/src/services/emailLogService.js` — Adicionar `purgeFailedEmailRetryQueue({ organizationId, isProvider })` que marca emails `outbound` falhados como `status: 'cancelled'` e `retryCount: 99`, removendo-os imediatamente da fila automática.
-  - `backend/src/modules/settings/settingsController.js` — Adicionar `purgeProviderEmailQueue`, `purgeTenantEmailQueue` e `purgeOrganizationEmailQueue`.
-  - `backend/src/routes/index.js` & `backend/src/routes/providerRoutes.js` — Registar `POST /api/settings/email/logs/purge-queue`, `POST /api/provider/settings/email/logs/purge-queue` e `POST /api/provider/tenants/:id/email-logs/purge-queue`.
-- **Frontends:**
-  - `portalOrganizaçãoTenant/src/components/settings/EmailLogsDnsTab.jsx` — Botão **"Limpar Fila de Reenvio"** + badge `cancelled`.
-  - `portalBackofficeSis/src/services/dashboardService.js`, `EmailSettings.jsx`, `EmailConfigForm.jsx`, `EmailObservabilityPanel.jsx` — Botão **"Limpar Fila de Reenvio"** no Backoffice.
+- **Onda 11 — Performance & `/macros`:**
+  - `portalOrganizaçãoTenant/src/App.jsx` — Converter páginas protegidas para `React.lazy` + `<Suspense fallback={<PageLoader />}>`.
+  - `portalOrganizaçãoTenant/vite.config.js` — Expandir `manualChunks` (`vendor-react`, `vendor-ui`, `vendor-data`, `vendor-charts`, `vendor-editor`, `vendor-export`).
+  - `portalBackofficeSis/src/App.jsx` & `portalBackofficeSis/vite.config.js` — Converter páginas protegidas para `React.lazy` + `Suspense` e adicionar `manualChunks`.
+  - `portalOrganizaçãoTenant/src/components/QuickMacroMenu.jsx` (novo) — Deteção `/atalho`, interpolação `interpolateMacroVariables`, navegação por teclado + botão rápido `⚡ /Macros`.
+  - `portalOrganizaçãoTenant/src/pages/TicketDetail.jsx` — Integrar `QuickMacroMenu` no formulário de resposta.
+- **Onda 13 — Omnichannel Backend & UI:**
+  - `backend/src/modules/itsm/omnichannelService.js` (novo) — Encriptação/mascaramento de segredos, formatadores Slack Block Kit, Teams Adaptive/MessageCard, WhatsApp Business/Webhook, assinatura `X-TDesk-Signature` HMAC-SHA256 e `dispatchOmnichannelEvent` non-blocking (timeout 5s).
+  - `backend/src/modules/itsm/omnichannelController.js` (novo) — CRUD `/api/settings/omnichannel` + `POST /api/settings/omnichannel/:channelId/test`.
+  - `backend/src/routes/index.js` — Registar rotas `/settings/omnichannel*` com RBAC (`org-admin`/`org-manager`/provider).
+  - `backend/src/modules/tickets/ticketController.js`, `backend/src/jobs/slaMonitor.js`, `backend/src/modules/itsm/itsmEnterpriseController.js`, `backend/src/modules/itsm/changeController.js` — Disparar `dispatchOmnichannelEvent` nos eventos reais.
+  - `portalOrganizaçãoTenant/src/components/settings/OmnichannelTab.jsx` (novo) + integração em `portalOrganizaçãoTenant/src/pages/Settings.jsx`.
 - **Testes Automatizados:**
-  - `backend/tests/unit/emailQueueAndSlaFloodFix.test.js` + `backend/package.json` — Testes Mocha para `resolveNextSlaAlertStage` (sem regressão nem loop `violated ↔ critical`), elegibilidade de retry após purga (`cancelled`) e registo de rotas.
+  - `backend/tests/unit/wave11_13Omnichannel.test.js` + `backend/package.json` — Testes Mocha para formatadores Slack/Teams/WhatsApp, assinatura HMAC, encriptação/mascaramento de credenciais e rotas Omnichannel.
+  - `portalOrganizaçãoTenant/tests/wave11_13PerfMacroOmniUi.test.js` — Testes Vitest para `React.lazy` em Org/Backoffice, interpolação `/macros` e integração `OmnichannelTab`.
 
 ## 3. Estratégia de Testes
-- Executar `npm run check` (`lint:backend` + Vitest + Mocha `test:unit:fast` + Build dos 4 portais).
+- Executar `npm run check` (`lint:backend` + Vitest + Mocha `test:unit:fast` + Build dos 4 portais) e confirmar a redução do tamanho dos chunks iniciais no output do Vite.
 
 ## 4. Checklist Atômico de Implementação
-- [x] Corrigir `slaMonitor.js` (progressão monotónica + persistência real em `ticket.metadata.slaState` & `slaBreached`)
-- [x] Implementar `purgeFailedEmailRetryQueue` em `emailLogService.js`, controllers em `settingsController.js` e rotas em `routes/index.js` e `providerRoutes.js`
-- [x] Adicionar botão "Limpar Fila de Reenvio" no Portal Organização (`EmailLogsDnsTab.jsx`) e no Backoffice (`EmailObservabilityPanel.jsx`, `EmailConfigForm.jsx`, `EmailSettings.jsx`, `dashboardService.js`)
-- [x] Criar testes unitários (`emailQueueAndSlaFloodFix.test.js`) e validar `npm run check` com código `0`
-- [x] Versionar em `fix/email-queue-purge-and-sla-loop`, fazer merge em `QaS` e push
+- [x] Aplicar `React.lazy` + `Suspense` + `manualChunks` em `portalOrganizaçãoTenant` e `portalBackofficeSis`
+- [x] Criar `QuickMacroMenu.jsx` (`/macros` + interpolação de variáveis) e integrar em `TicketDetail.jsx`
+- [x] Criar `omnichannelService.js` e `omnichannelController.js`, montar rotas em `routes/index.js` e disparar eventos em `ticketController.js`, `slaMonitor.js`, `itsmEnterpriseController.js` e `changeController.js`
+- [x] Criar `OmnichannelTab.jsx` e integrar nova aba em `Settings.jsx`
+- [x] Criar testes (`wave11_13Omnichannel.test.js` e `wave11_13PerfMacroOmniUi.test.js`) e validar `npm run check` com código `0`
+- [x] Versionar em `feature/wave11-13-perf-macros-omnichannel`, fazer merge em `QaS` e push

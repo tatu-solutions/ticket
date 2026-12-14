@@ -495,6 +495,22 @@ class SLAMonitor {
         priority: ticket.priority
       });
     }
+
+    import('../modules/itsm/omnichannelService.js')
+      .then(({ dispatchOmnichannelEvent }) =>
+        dispatchOmnichannelEvent({
+          organizationId: ticket.organizationId,
+          event: 'sla.warning',
+          data: {
+            ticketNumber: ticket.ticketNumber,
+            Assunto: ticket.subject,
+            Tipo: type === 'response' ? '1ª Resposta' : 'Resolução',
+            Consumido: `${percentage}%`,
+            Prioridade: ticket.priority
+          }
+        })
+      )
+      .catch(() => {});
   }
 
   async sendViolationNotifications(ticket, type) {
@@ -530,6 +546,21 @@ class SLAMonitor {
         }
       }, email);
     }
+
+    import('../modules/itsm/omnichannelService.js')
+      .then(({ dispatchOmnichannelEvent }) =>
+        dispatchOmnichannelEvent({
+          organizationId: ticket.organizationId,
+          event: 'sla.violated',
+          data: {
+            ticketNumber: ticket.ticketNumber,
+            Assunto: ticket.subject,
+            Tipo: type === 'response' ? '1ª Resposta' : 'Resolução',
+            Prioridade: ticket.priority
+          }
+        })
+      )
+      .catch(() => {});
   }
 
   calculateBusinessHours(startDate, endDate, customBusinessHours = null) {

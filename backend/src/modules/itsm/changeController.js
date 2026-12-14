@@ -421,6 +421,22 @@ export const transitionChangeStatus = async (req, res, next) => {
     }
 
     await change.update(updates);
+    if (targetStatus === 'cab_review') {
+      import('./omnichannelService.js')
+        .then(({ dispatchOmnichannelEvent }) =>
+          dispatchOmnichannelEvent({
+            organizationId,
+            event: 'change.cab_review',
+            data: {
+              RFC: change.changeNumber,
+              title: change.title,
+              Tipo: change.changeType,
+              Risco: `${change.riskLevel} (${change.riskScore}/100)`
+            }
+          })
+        )
+        .catch(() => {});
+    }
     const reloaded = await ItilChange.findByPk(change.id, { include: changeIncludes });
     res.json({ success: true, change: reloaded || change });
   } catch (error) {

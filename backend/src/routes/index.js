@@ -33,6 +33,7 @@ import * as templateController from '../modules/templates/templateController.js'
 import * as ticketMergeController from '../modules/tickets/ticketMergeController.js';
 import * as itsmEnterpriseController from '../modules/itsm/itsmEnterpriseController.js';
 import * as changeController from '../modules/itsm/changeController.js';
+import * as omnichannelController from '../modules/itsm/omnichannelController.js';
 import * as catalogController from '../modules/catalog/catalogController.js';
 import * as notificationController from '../modules/notifications/notificationController.js';
 import * as inventoryController from '../modules/inventory/inventoryController.js';
@@ -636,6 +637,13 @@ router.post('/itsm/changes/:id/cab/members', authenticate, validateContext, inje
 router.post('/itsm/changes/:id/cab/vote', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('update', 'itil_change_cab_vote'), changeController.submitCabVote);
 router.post('/itsm/changes/:id/links', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('create', 'itil_change_link'), changeController.linkItemToChange);
 router.delete('/itsm/changes/:id/links/:linkId', authenticate, validateContext, injectContext, authorize(...itsmAgentRoles), auditLog('delete', 'itil_change_link'), changeController.unlinkItemFromChange);
+
+// ==================== OMNICHANNEL INTEGRATIONS PER TENANT (Onda 13: Slack, Teams, WhatsApp & Webhooks) ====================
+router.get('/settings/omnichannel', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), omnichannelController.getOmnichannelChannels);
+router.post('/settings/omnichannel', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('create', 'omnichannel_channel'), omnichannelController.createOmnichannelChannel);
+router.put('/settings/omnichannel/:channelId', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('update', 'omnichannel_channel'), omnichannelController.updateOmnichannelChannel);
+router.delete('/settings/omnichannel/:channelId', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), auditLog('delete', 'omnichannel_channel'), omnichannelController.deleteOmnichannelChannel);
+router.post('/settings/omnichannel/:channelId/test', authenticate, validateContext, injectContext, authorize(...itsmAdminRoles), omnichannelController.testOmnichannelChannel);
 
 // ==================== PLANS (Gestão de Planos e Features) ====================
 import * as planControllerCRUD from '../modules/plans/planController.js';

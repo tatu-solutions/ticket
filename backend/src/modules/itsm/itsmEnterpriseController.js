@@ -292,6 +292,21 @@ export const createProblem = async (req, res, next) => {
       }
     }
 
+    import('./omnichannelService.js')
+      .then(({ dispatchOmnichannelEvent }) =>
+        dispatchOmnichannelEvent({
+          organizationId,
+          event: 'problem.created',
+          data: {
+            Número: problem.problemNumber,
+            title: problem.title,
+            Prioridade: problem.priority,
+            Estado: problem.status
+          }
+        })
+      )
+      .catch(() => {});
+
     res.status(201).json({ success: true, problem });
   } catch (error) {
     logger.error('Erro ao criar problema ITIL:', error);

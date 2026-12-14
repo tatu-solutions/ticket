@@ -29,6 +29,7 @@ import RemoteAccessButton from '../components/RemoteAccessButton'
 import TicketWatchers from '../components/TicketWatchers'
 import AttachmentViewer from '../components/AttachmentViewer'
 import TicketProjectLinker from '../components/TicketProjectLinker'
+import QuickMacroMenu from '../components/QuickMacroMenu'
 import { confirmDelete } from '../utils/alerts'
 
 const TicketDetail = () => {
@@ -458,6 +459,12 @@ const TicketDetail = () => {
 
               <div>
                 <label className="block text-sm font-medium mb-2">Comentário</label>
+                <QuickMacroMenu
+                  commentHtml={comment}
+                  ticket={ticket}
+                  user={user}
+                  onInsert={(nextHtml) => setComment(nextHtml)}
+                />
                 <RichTextEditor
                   value={comment}
                   onChange={setComment}
