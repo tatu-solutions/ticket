@@ -15,10 +15,12 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../store/authStore';
+import { useThemeStore } from '../store/themeStore';
 import * as userService from '../services/userService';
 
 const Profile = () => {
   const { user: currentUser, updateUser } = useAuthStore();
+  const { setTheme } = useThemeStore();
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('personal');
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
@@ -158,7 +160,7 @@ const Profile = () => {
       toast.success('Password alterada com sucesso');
     } catch (error) {
       console.error('Erro ao alterar password:', error);
-      toast.error(error.response?.data?.message || 'Erro ao alterar password');
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao alterar password');
     } finally {
       setLoading(false);
     }
@@ -169,24 +171,29 @@ const Profile = () => {
     setLoading(true);
 
     try {
-      await userService.updatePreferences(preferences);
-      updateUser({ 
-        ...currentUser, 
-        settings: {
-          ...currentUser.settings,
-          ...preferences,
-          notifications: {
-            ticketAssigned: preferences.ticketAssigned,
-            ticketUpdated: preferences.ticketUpdated,
-            ticketCommented: preferences.ticketCommented,
-            slaWarning: preferences.slaWarning
-          }
+      const nextSettings = {
+        ...currentUser?.settings,
+        ...preferences,
+        notifications: {
+          ticketAssigned: preferences.ticketAssigned,
+          ticketUpdated: preferences.ticketUpdated,
+          ticketCommented: preferences.ticketCommented,
+          slaWarning: preferences.slaWarning
         }
+      };
+
+      await userService.updatePreferences({ settings: nextSettings });
+      if (preferences.theme && ['light', 'dark', 'system'].includes(preferences.theme)) {
+        setTheme(preferences.theme);
+      }
+      updateUser({
+        ...currentUser,
+        settings: nextSettings
       });
       toast.success('Preferências atualizadas com sucesso');
     } catch (error) {
       console.error('Erro ao atualizar preferências:', error);
-      toast.error('Erro ao atualizar preferências');
+      toast.error(error.response?.data?.error || 'Erro ao atualizar preferências');
     } finally {
       setLoading(false);
     }

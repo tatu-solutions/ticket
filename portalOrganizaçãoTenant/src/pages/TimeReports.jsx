@@ -82,12 +82,16 @@ const TimeReports = () => {
   };
 
   const handleExport = () => {
-    if (!reportData || !reportData.data) {
+    if (!reportData || !reportData.data || reportData.data.length === 0) {
       showError('Nenhum dado para exportar');
       return;
     }
-    reportsService.exportToCSV(activeTab, filters, reportData.data);
-    showSuccess('Relatório exportado com sucesso!');
+    const ok = reportsService.exportToCSV(activeTab, filters, reportData.data);
+    if (ok) {
+      showSuccess('Relatório exportado com sucesso!');
+    } else {
+      showError('Tipo de relatório não suportado para exportação');
+    }
   };
 
   const handleExportPDF = async () => {
@@ -459,6 +463,48 @@ const TimeReports = () => {
     );
   };
 
+  const renderTableSummary = () => {
+    if (!reportData?.data?.length) {
+      return <p className="text-center text-gray-500 py-8">Nenhum resumo disponível</p>;
+    }
+
+    return (
+      <div className="overflow-x-auto">
+        <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+          <thead className="bg-gray-50 dark:bg-gray-700">
+            <tr>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Cliente</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Total Tickets</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Abertos</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Em Progresso</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Fechados</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Equipa</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Tempo Total</th>
+            </tr>
+          </thead>
+          <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+            {reportData.data.map((item, idx) => (
+              <tr key={item.client?.id || idx} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <td className="px-6 py-4 whitespace-nowrap">
+                  <div className="text-sm font-medium text-gray-900 dark:text-white">{item.client?.name || 'N/A'}</div>
+                  <div className="text-xs text-gray-500 dark:text-gray-400">{item.client?.email || ''}</div>
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold">{item.tickets?.total ?? 0}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-blue-600 dark:text-blue-400">{item.tickets?.open ?? 0}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-amber-600 dark:text-amber-400">{item.tickets?.inProgress ?? 0}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600 dark:text-green-400">{item.tickets?.closed ?? 0}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm">{item.timeTracking?.totalUsersInvolved ?? 0}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-primary-600 dark:text-primary-400">
+                  {item.timeTracking?.formattedTime || '0h 0m'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
   const renderContent = () => {
     switch (activeTab) {
       case 'by-ticket':
@@ -470,7 +516,7 @@ const TimeReports = () => {
       case 'daily':
         return renderTableDaily();
       case 'summary':
-        return renderTableByClient(); // Usa mesma tabela
+        return renderTableSummary();
       default:
         return null;
     }

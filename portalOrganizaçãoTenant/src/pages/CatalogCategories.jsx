@@ -281,6 +281,9 @@ const CatalogCategories = () => {
                   Nível
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
+                  Descrição
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
                   Roteamento Padrão
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
@@ -297,7 +300,7 @@ const CatalogCategories = () => {
             <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
               {hierarchicalCategories.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-6 py-12 text-center">
+                  <td colSpan="7" className="px-6 py-12 text-center">
                     <FolderTree className="w-16 h-16 mx-auto text-gray-300 dark:text-gray-600 mb-4" />
                     <p className="text-lg font-semibold text-gray-700 dark:text-gray-300 mb-2">
                       Nenhuma categoria criada ainda
@@ -579,7 +582,7 @@ const CatalogCategories = () => {
                         value={formData.icon}
                         onChange={(e) => setFormData({ ...formData, icon: e.target.value })}
                         className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 text-center text-2xl focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
-                        maxLength={2}
+                        maxLength={8}
                       />
                       <div className="flex flex-wrap gap-2 mt-3 justify-center">
                         {iconSuggestions.slice(0, 6).map((icon) => (
@@ -659,7 +662,12 @@ const CatalogCategories = () => {
                       </label>
                       <select
                         value={formData.defaultDirectionId}
-                        onChange={(e) => setFormData({ ...formData, defaultDirectionId: e.target.value })}
+                        onChange={(e) => setFormData({
+                          ...formData,
+                          defaultDirectionId: e.target.value,
+                          defaultDepartmentId: '',
+                          defaultSectionId: ''
+                        })}
                         className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
                       >
                         <option value="">Nenhuma</option>
@@ -678,15 +686,21 @@ const CatalogCategories = () => {
                       </label>
                       <select
                         value={formData.defaultDepartmentId}
-                        onChange={(e) => setFormData({ ...formData, defaultDepartmentId: e.target.value })}
+                        onChange={(e) => setFormData({
+                          ...formData,
+                          defaultDepartmentId: e.target.value,
+                          defaultSectionId: ''
+                        })}
                         className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
                       >
                         <option value="">Nenhum</option>
-                        {departments.map((dept) => (
-                          <option key={dept.id} value={dept.id}>
-                            {dept.name}
-                          </option>
-                        ))}
+                        {departments
+                          .filter((dept) => !formData.defaultDirectionId || dept.directionId === formData.defaultDirectionId)
+                          .map((dept) => (
+                            <option key={dept.id} value={dept.id}>
+                              {dept.name}
+                            </option>
+                          ))}
                       </select>
                     </div>
 
@@ -701,11 +715,13 @@ const CatalogCategories = () => {
                         className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
                       >
                         <option value="">Nenhuma</option>
-                        {sections.map((sec) => (
-                          <option key={sec.id} value={sec.id}>
-                            {sec.name}
-                          </option>
-                        ))}
+                        {sections
+                          .filter((sec) => !formData.defaultDepartmentId || sec.departmentId === formData.defaultDepartmentId)
+                          .map((sec) => (
+                            <option key={sec.id} value={sec.id}>
+                              {sec.name}
+                            </option>
+                          ))}
                       </select>
                     </div>
                   </div>

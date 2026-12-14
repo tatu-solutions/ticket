@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Plus, Edit2, Trash2, FolderOpen, X, Save, FileText, Palette, Smile } from 'lucide-react'
+import { Plus, Edit2, Trash2, FolderOpen, X, Save, FileText, Palette, Smile, Tag } from 'lucide-react'
 import api from '../services/api'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
 import Modal from '../components/Modal'

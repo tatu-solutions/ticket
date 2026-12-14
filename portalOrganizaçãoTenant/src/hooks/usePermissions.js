@@ -268,12 +268,13 @@ const PERMISSION_ALIASES = {
   'sections.update': ['sections.update'],
   'sections.delete': ['sections.delete'],
   
-  // Catalog - mapear view para read
-  'catalog.view': ['catalog.read'],
-  'catalog.create': ['catalog.manage'],
-  'catalog.update': ['catalog.manage'],
+  // Catalog - mapear view para read e approve para approve/manage
+  'catalog.view': ['catalog.read', 'catalog.view'],
+  'catalog.create': ['catalog.create', 'catalog.manage'],
+  'catalog.update': ['catalog.update', 'catalog.manage'],
+  'catalog.delete': ['catalog.delete', 'catalog.manage'],
   'catalog.manage': ['catalog.manage'],
-  'catalog.approve': ['catalog.manage'],
+  'catalog.approve': ['catalog.approve', 'catalog.manage'],
   
   // Assets - mapear view para read
   'assets.view': ['assets.read', 'assets.read_all'],
@@ -288,8 +289,9 @@ const PERMISSION_ALIASES = {
   'hours_bank.view': ['hours_bank.view'],
   'hours_bank.manage': ['hours_bank.manage'],
   
-  // Reports - mapear view para view (já existe no backend)
-  'reports.view': ['reports.view'],
+  // Reports - suportar tanto reports.view quanto reports.read
+  'reports.view': ['reports.view', 'reports.read'],
+  'reports.read': ['reports.view', 'reports.read'],
   
   // Roles/RBAC - mapear para settings
   'roles.view': ['settings.manage_roles'],

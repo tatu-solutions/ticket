@@ -14,7 +14,8 @@ export const createPayment = async (req, res, next) => {
       customerEmail,
       customerPhone,
       description,
-      subscriptionId
+      subscriptionId,
+      newPlanId
     } = req.body;
 
     const organizationId = req.user.organizationId;
@@ -52,7 +53,8 @@ export const createPayment = async (req, res, next) => {
           email: customerEmail,
           phone: customerPhone
         },
-        description: description || 'Pagamento de subscrição'
+        description: description || 'Pagamento de subscrição',
+        newPlanId: newPlanId || undefined
       }
     );
 
@@ -63,11 +65,13 @@ export const createPayment = async (req, res, next) => {
         transactionId: result.transaction.id,
         paymentId: result.transaction.paymentId,
         referenceCode: result.transaction.referenceCode,
+        reference: result.transaction.referenceCode,
         amount: result.transaction.amount,
         currency: result.transaction.currency,
         paymentMethod: result.transaction.paymentMethod,
         status: result.transaction.status,
         expiresAt: result.transaction.expiresAt,
+        newPlanId: newPlanId || null,
         instructions: result.paymentData
       }
     });

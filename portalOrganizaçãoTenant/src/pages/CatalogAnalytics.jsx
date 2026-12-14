@@ -184,7 +184,10 @@ const CatalogAnalytics = () => {
                       <div
                         className="h-2 rounded-full"
                         style={{
-                          width: `${(category.requestCount / stats.totalRequests) * 100}%`,
+                          width: `${(() => {
+                            const denom = Number(stats.summary?.totalRequests || stats.totalRequests || 0);
+                            return denom > 0 ? Math.min(100, (Number(category.requestCount || 0) / denom) * 100) : 0;
+                          })()}%`,
                           backgroundColor: category.color
                         }}
                       />
@@ -279,32 +282,35 @@ const CatalogAnalytics = () => {
       </div>
 
       {/* Rejeições */}
-      {stats.rejectedRequests > 0 && (
-        <div className="bg-red-50 dark:bg-red-900/20 rounded-lg border border-red-200 dark:border-red-800 p-6">
-          <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
-            <XCircle className="w-5 h-5 text-red-600" />
-            Análise de Rejeições
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <div className="text-sm text-gray-600 dark:text-gray-400">Total Rejeitadas</div>
-              <div className="text-2xl font-bold text-red-600">{stats.rejectedRequests}</div>
-            </div>
-            <div>
-              <div className="text-sm text-gray-600 dark:text-gray-400">Taxa de Rejeição</div>
-              <div className="text-2xl font-bold text-red-600">
-                {((stats.rejectedRequests / stats.totalRequests) * 100).toFixed(1)}%
+      {(() => {
+        const rejectedTotal = Number(stats.requestsByStatus?.rejected ?? stats.rejectedRequests ?? 0);
+        const totalAll = Number(stats.summary?.totalRequests ?? stats.totalRequests ?? 0);
+        const rejectionRate = totalAll > 0 ? ((rejectedTotal / totalAll) * 100).toFixed(1) : '0.0';
+        return rejectedTotal > 0 ? (
+          <div className="bg-red-50 dark:bg-red-900/20 rounded-lg border border-red-200 dark:border-red-800 p-6">
+            <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
+              <XCircle className="w-5 h-5 text-red-600" />
+              Análise de Rejeições
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <div className="text-sm text-gray-600 dark:text-gray-400">Total Rejeitadas</div>
+                <div className="text-2xl font-bold text-red-600">{rejectedTotal}</div>
               </div>
-            </div>
-            <div>
-              <div className="text-sm text-gray-600 dark:text-gray-400">Motivo Principal</div>
-              <div className="font-medium text-red-600">
-                {stats.topRejectionReason || 'N/A'}
+              <div>
+                <div className="text-sm text-gray-600 dark:text-gray-400">Taxa de Rejeição</div>
+                <div className="text-2xl font-bold text-red-600">{rejectionRate}%</div>
+              </div>
+              <div>
+                <div className="text-sm text-gray-600 dark:text-gray-400">Motivo Principal</div>
+                <div className="font-medium text-red-600">
+                  {stats.topRejectionReason || 'N/A'}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        ) : null;
+      })()}
     </div>
   );
 };

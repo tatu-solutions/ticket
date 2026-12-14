@@ -646,10 +646,10 @@ export const getProfile = async (req, res, next) => {
   }
 };
 
-// Atualizar perfil
+// Atualizar perfil e preferências (suporta provider, organization e client)
 export const updateProfile = async (req, res, next) => {
   try {
-    const { name, phone, settings } = req.body;
+    const { name, phone, avatar, settings, ...rest } = req.body;
     const { id, userType } = req.user;
 
     // Seleciona a tabela correta para atualização de perfil
@@ -662,14 +662,27 @@ export const updateProfile = async (req, res, next) => {
       return res.status(404).json({ error: 'Usuário não encontrado' });
     }
 
-    // Monta os dados de atualização; somente provider tem settings aqui
-    const updateData = {
-      name: typeof name === 'string' && name.trim() ? name : user.name,
-      phone: typeof phone === 'string' && phone.trim() ? phone : user.phone
-    };
+    const updateData = {};
+    if (typeof name === 'string' && name.trim()) {
+      updateData.name = name.trim();
+    }
+    if (phone !== undefined) {
+      updateData.phone = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
+    }
+    if (avatar !== undefined) {
+      updateData.avatar = typeof avatar === 'string' && avatar.trim() ? avatar.trim() : null;
+    }
 
-    if (userType === 'provider' && settings && typeof settings === 'object') {
-      updateData.settings = user.settings ? { ...user.settings, ...settings } : settings;
+    // Suporta tanto { settings: {...} } quanto chaves diretas vindas de PUT /users/preferences
+    const incomingSettings =
+      settings && typeof settings === 'object'
+        ? settings
+        : Object.keys(rest).length > 0 && req.path?.includes('preferences')
+          ? rest
+          : null;
+
+    if (incomingSettings) {
+      updateData.settings = user.settings ? { ...user.settings, ...incomingSettings } : incomingSettings;
     }
 
     await user.update(updateData);
@@ -701,10 +714,10 @@ export const changePassword = async (req, res, next) => {
       return res.status(404).json({ error: 'Usuário não encontrado' });
     }
 
-    // Verifica a senha atual
+    // Verifica a senha atual (retorna 400 em vez de 401 para não disparar logout forçado de sessão)
     const isPasswordValid = await user.comparePassword(currentPassword);
     if (!isPasswordValid) {
-      return res.status(401).json({ error: 'Senha atual incorreta' });
+      return res.status(400).json({ error: 'Senha atual incorreta', message: 'Senha atual incorreta' });
     }
 
     // Atualiza a senha (hash aplicado via hooks do modelo)

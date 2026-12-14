@@ -65,8 +65,12 @@ const Reports = () => {
 
   const STATUS_COLORS = {
     novo: COLORS.info,
+    aguardando_aprovacao: '#D97706',
+    aguardandoAprovacao: '#D97706',
     em_progresso: COLORS.warning,
+    emProgresso: COLORS.warning,
     aguardando_cliente: COLORS.purple,
+    aguardandoCliente: COLORS.purple,
     resolvido: COLORS.secondary,
     fechado: COLORS.gray
   };
@@ -237,19 +241,27 @@ const Reports = () => {
   const prepareHoursData = () => {
     if (!hoursStats?.banks) return [];
 
-    return hoursStats.banks.map(bank => ({
-      client: bank.client?.name || 'Cliente',
-      totalHours: parseInt(bank.dataValues?.totalHours || 0),
-      usedHours: parseInt(bank.dataValues?.usedHours || 0),
-      remainingHours: parseInt(bank.dataValues?.totalHours || 0) - parseInt(bank.dataValues?.usedHours || 0)
-    }));
+    return hoursStats.banks.map(bank => {
+      const total = Number(bank.totalHours ?? bank.dataValues?.totalHours ?? 0);
+      const used = Number(bank.usedHours ?? bank.dataValues?.usedHours ?? 0);
+      return {
+        client: bank.client?.name || 'Cliente',
+        totalHours: Math.round(total * 100) / 100,
+        usedHours: Math.round(used * 100) / 100,
+        remainingHours: Math.round((total - used) * 100) / 100
+      };
+    });
   };
 
   const getStatusLabel = (status) => {
     const labels = {
       novo: 'Novo',
+      aguardando_aprovacao: 'Aguardando Aprovação',
+      aguardandoAprovacao: 'Aguardando Aprovação',
       em_progresso: 'Em Progresso',
+      emProgresso: 'Em Progresso',
       aguardando_cliente: 'Aguardando Cliente',
+      aguardandoCliente: 'Aguardando Cliente',
       resolvido: 'Resolvido',
       fechado: 'Fechado'
     };
@@ -289,13 +301,17 @@ const Reports = () => {
   const exportHoursReport = () => {
     if (!hoursStats?.banks) return;
 
-    const reportData = hoursStats.banks.map(bank => ({
-      clientName: bank.client?.name || 'Cliente',
-      totalHours: parseInt(bank.dataValues?.totalHours || 0),
-      usedHours: parseInt(bank.dataValues?.usedHours || 0),
-      balance: parseInt(bank.dataValues?.totalHours || 0) - parseInt(bank.dataValues?.usedHours || 0),
-      status: parseInt(bank.dataValues?.totalHours || 0) > parseInt(bank.dataValues?.usedHours || 0) ? 'Ativo' : 'Esgotado'
-    }));
+    const reportData = hoursStats.banks.map(bank => {
+      const total = Number(bank.totalHours ?? bank.dataValues?.totalHours ?? 0);
+      const used = Number(bank.usedHours ?? bank.dataValues?.usedHours ?? 0);
+      return {
+        clientName: bank.client?.name || 'Cliente',
+        totalHours: total,
+        usedHours: used,
+        balance: total - used,
+        status: total > used ? 'Ativo' : 'Esgotado'
+      };
+    });
 
     exportHoursReportToPDF(reportData, `relatorio-horas-${dateRange.startDate}-${dateRange.endDate}.pdf`);
     toast.success('Relatório de horas exportado');
@@ -446,7 +462,7 @@ const Reports = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Em Progresso</p>
-                  <p className="text-2xl font-bold">{ticketStats?.byStatus?.em_progresso || 0}</p>
+                  <p className="text-2xl font-bold">{ticketStats?.byStatus?.emProgresso ?? ticketStats?.byStatus?.em_progresso ?? 0}</p>
                 </div>
                 <div className="p-3 bg-yellow-100 dark:bg-yellow-900 rounded-lg">
                   <Clock className="w-6 h-6 text-yellow-600 dark:text-yellow-400" />

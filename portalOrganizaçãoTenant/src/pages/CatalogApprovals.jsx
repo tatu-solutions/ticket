@@ -428,7 +428,7 @@ const CatalogApprovals = () => {
       )}
 
       {/* Approval Modal */}
-      <Modal isOpen={showApprovalModal} onClose={() => { setShowApprovalModal(false); setSelectedRequest(null); setApprovalAction(null); setApprovalComment(''); }}>
+      <Modal isOpen={showApprovalModal} onClose={() => { setShowApprovalModal(false); setSelectedRequest(null); setApprovalAction(null); setApprovalComments(''); }}>
           <div className="bg-white dark:bg-gray-800 rounded-lg max-w-xl w-full overflow-hidden">
             {selectedRequest && (
               <>

@@ -82,8 +82,13 @@ const RemoteAccessButton = ({ ticket }) => {
     }
   };
 
-  // O botão só aparece para quem tem permissão e o ticket é de cliente
-  const isClientRequester = ticket?.requester?.role === 'cliente-org';
+  // O botão aparece para clientes B2B (requesterType === 'client' ou roles client-*) e cliente legado (cliente-org)
+  const requesterRole = String(ticket?.requester?.role || ticket?.requesterClientUser?.role || '');
+  const isClientRequester =
+    ticket?.requesterType === 'client' ||
+    Boolean(ticket?.requesterClientUserId) ||
+    requesterRole.startsWith('client-') ||
+    requesterRole === 'cliente-org';
 
   if (!canRequestRemoteAccess || !isClientRequester) {
     return null;

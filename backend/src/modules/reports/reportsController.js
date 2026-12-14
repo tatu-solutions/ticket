@@ -3,6 +3,16 @@ import { sequelize } from '../../config/database.js';
 import TimeTracking from '../timeTracking/timeTrackingModel.js';
 import { Ticket, OrganizationUser, Client } from '../models/index.js';
 
+const parseEndDateInclusive = (endDate) => {
+  if (!endDate) return null;
+  const str = String(endDate).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return new Date(`${str}T23:59:59.999Z`);
+  }
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
 /**
  * Relatório de horas por ticket
  * Mostra quantas horas foram consumidas em cada ticket e quantas pessoas foram envolvidas
@@ -21,7 +31,8 @@ export const getHoursByTicket = async (req, res, next) => {
     if (startDate || endDate) {
       whereClause.startTime = {};
       if (startDate) whereClause.startTime[Op.gte] = new Date(startDate);
-      if (endDate) whereClause.startTime[Op.lte] = new Date(endDate);
+      const parsedEnd = parseEndDateInclusive(endDate);
+      if (parsedEnd) whereClause.startTime[Op.lte] = parsedEnd;
     }
 
     const ticketWhere = {};
@@ -81,13 +92,19 @@ export const getHoursByTicket = async (req, res, next) => {
       };
     });
 
+    const distinctUsers = await TimeTracking.count({
+      where: whereClause,
+      distinct: true,
+      col: 'user_id'
+    });
+
     res.json({
       success: true,
       data: formattedReport,
       summary: {
         totalTickets: formattedReport.length,
         totalHours: formattedReport.reduce((sum, item) => sum + item.totalHours, 0),
-        totalUsers: new Set(formattedReport.map(item => item.totalUsers)).size
+        totalUsers: distinctUsers
       }
     });
   } catch (error) {
@@ -521,13 +538,21 @@ export const getClientSummary = async (req, res, next) => {
 export const getTicketDetailedReport = async (req, res, next) => {
   try {
     const { organizationId } = req.user;
-    const { ticketId } = req.params;
+    const { ticketId, userId } = req.params;
+    const { startDate, endDate } = req.query;
+
+    const where = { organizationId };
+    if (ticketId) where.ticketId = ticketId;
+    if (userId) where.userId = userId;
+    if (startDate || endDate) {
+      where.startTime = {};
+      if (startDate) where.startTime[Op.gte] = new Date(startDate);
+      const parsedEnd = parseEndDateInclusive(endDate);
+      if (parsedEnd) where.startTime[Op.lte] = parsedEnd;
+    }
 
     const sessions = await TimeTracking.findAll({
-      where: {
-        organizationId,
-        ticketId
-      },
+      where,
       include: [
         {
           model: OrganizationUser,

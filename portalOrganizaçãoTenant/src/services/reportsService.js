@@ -103,41 +103,52 @@ export const getUserDetailedReport = async (userId, filters = {}) => {
 export const exportToCSV = (reportType, filters, data) => {
   let csv = '';
   let filename = `relatorio-${reportType}-${new Date().toISOString().split('T')[0]}.csv`;
-  
+  const esc = (v) => String(v ?? '').replace(/"/g, '""');
+
   switch (reportType) {
+    case 'by-ticket':
     case 'hours-by-ticket':
       csv = 'Ticket,Assunto,Cliente,Usuários,Sessões,Horas,Minutos\n';
       data.forEach(item => {
-        csv += `"${item.ticket.ticketNumber}","${item.ticket.subject}","${item.ticket.client?.name || 'N/A'}",${item.totalUsers},${item.totalSessions},${item.totalHours},${item.totalMinutes}\n`;
+        csv += `"${esc(item.ticket?.ticketNumber)}","${esc(item.ticket?.subject)}","${esc(item.ticket?.client?.name || 'N/A')}",${item.totalUsers || 0},${item.totalSessions || 0},${item.totalHours || 0},${item.totalMinutes || 0}\n`;
       });
       break;
-      
+
+    case 'by-user':
     case 'hours-by-user':
       csv = 'Usuário,Email,Tickets,Sessões,Horas,Minutos\n';
       data.forEach(item => {
-        csv += `"${item.user.name}","${item.user.email}",${item.totalTickets},${item.totalSessions},${item.totalHours},${item.totalMinutes}\n`;
+        csv += `"${esc(item.user?.name || 'N/A')}","${esc(item.user?.email || '')}",${item.totalTickets || 0},${item.totalSessions || 0},${item.totalHours || 0},${item.totalMinutes || 0}\n`;
       });
       break;
-      
+
+    case 'by-client':
     case 'hours-by-client':
       csv = 'Cliente,Email,Tickets,Usuários,Sessões,Horas,Minutos\n';
       data.forEach(item => {
-        csv += `"${item.client.name}","${item.client.email}",${item.totalTickets},${item.totalUsers},${item.totalSessions},${item.totalHours},${item.totalMinutes}\n`;
+        csv += `"${esc(item.client?.name || 'N/A')}","${esc(item.client?.email || '')}",${item.totalTickets || 0},${item.totalUsers || 0},${item.totalSessions || 0},${item.totalHours || 0},${item.totalMinutes || 0}\n`;
       });
       break;
-      
+
     case 'daily':
       csv = 'Data,Tickets,Usuários,Sessões,Horas,Minutos\n';
       data.forEach(item => {
-        csv += `"${item.date}",${item.totalTickets},${item.totalUsers},${item.totalSessions},${item.totalHours},${item.totalMinutes}\n`;
+        csv += `"${esc(item.date)}",${item.totalTickets || 0},${item.totalUsers || 0},${item.totalSessions || 0},${item.totalHours || 0},${item.totalMinutes || 0}\n`;
       });
       break;
-      
+
+    case 'summary':
+      csv = 'Cliente,Email,Total Tickets,Abertos,Em Progresso,Fechados,Usuários Envolvidos,Sessões,Tempo\n';
+      data.forEach(item => {
+        csv += `"${esc(item.client?.name || 'N/A')}","${esc(item.client?.email || '')}",${item.tickets?.total || 0},${item.tickets?.open || 0},${item.tickets?.inProgress || 0},${item.tickets?.closed || 0},${item.timeTracking?.totalUsersInvolved || 0},${item.timeTracking?.totalSessions || 0},"${esc(item.timeTracking?.formattedTime || '0h 0m')}"\n`;
+      });
+      break;
+
     default:
-      console.error('Tipo de relatório não suportado');
-      return;
+      console.error('Tipo de relatório não suportado:', reportType);
+      return false;
   }
-  
+
   // Criar blob e fazer download
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
@@ -148,6 +159,8 @@ export const exportToCSV = (reportType, filters, data) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  return true;
 };
 
 /**
@@ -247,11 +260,24 @@ export const exportToPDF = async (reportType, filters, data, summary) => {
     case 'daily':
       columns = ['Data', 'Tickets', 'Usuários', 'Sessões', 'Tempo'];
       rows = data.map(item => [
-        new Date(item.date).toLocaleDateString('pt-BR'),
+        new Date(item.date).toLocaleDateString('pt-PT'),
         item.totalTickets,
         item.totalUsers,
         item.totalSessions,
         item.formattedTime
+      ]);
+      break;
+
+    case 'summary':
+      columns = ['Cliente', 'Tickets', 'Abertos', 'Em Progresso', 'Fechados', 'Utilizadores', 'Tempo'];
+      rows = data.map(item => [
+        item.client?.name || 'N/A',
+        item.tickets?.total ?? 0,
+        item.tickets?.open ?? 0,
+        item.tickets?.inProgress ?? 0,
+        item.tickets?.closed ?? 0,
+        item.timeTracking?.totalUsersInvolved ?? 0,
+        item.timeTracking?.formattedTime || '0h 0m'
       ]);
       break;
   }

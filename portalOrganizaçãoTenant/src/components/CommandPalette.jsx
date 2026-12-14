@@ -17,29 +17,33 @@ import {
   CheckSquare,
   Bug,
   GitPullRequest,
+  ThumbsUp,
   X,
 } from 'lucide-react';
+import { usePermissions } from '../hooks/usePermissions';
 
 const COMMANDS = [
-  { id: 'dashboard', label: 'Ir para Dashboard', keywords: 'inicio home painel', path: '/', icon: Home },
-  { id: 'tickets', label: 'Listar Tickets', keywords: 'chamados suporte fila', path: '/tickets', icon: Ticket },
-  { id: 'problems', label: 'Gestão de Problemas (ITIL v4)', keywords: 'problemas causa raiz rca kedb workaround', path: '/problems', icon: Bug },
-  { id: 'changes', label: 'Gestão de Mudanças / RFC (CAB)', keywords: 'mudancas rfc cab rollback manutencao fsc itil', path: '/changes', icon: GitPullRequest },
-  { id: 'new-ticket', label: 'Criar Novo Ticket', keywords: 'abrir chamado novo', path: '/tickets/new', icon: PlusCircle },
-  { id: 'clients', label: 'Empresas Clientes', keywords: 'clientes empresas contas', path: '/clients', icon: Building2 },
-  { id: 'users', label: 'Equipa & Utilizadores', keywords: 'agentes usuarios equipa', path: '/users', icon: Users },
-  { id: 'catalog', label: 'Catálogo de Serviços', keywords: 'servicos categorias itens', path: '/service-catalog', icon: ShoppingCart },
-  { id: 'projects', label: 'Projetos', keywords: 'gantt kanban fases tarefas', path: '/projects', icon: FolderKanban },
+  { id: 'dashboard', label: 'Ir para Dashboard', keywords: 'inicio home painel', path: '/', icon: Home, permission: 'dashboard.view' },
+  { id: 'tickets', label: 'Listar Tickets', keywords: 'chamados suporte fila', path: '/tickets', icon: Ticket, permission: 'tickets.view' },
+  { id: 'problems', label: 'Gestão de Problemas (ITIL v4)', keywords: 'problemas causa raiz rca kedb workaround', path: '/problems', icon: Bug, permission: 'tickets.view' },
+  { id: 'changes', label: 'Gestão de Mudanças / RFC (CAB)', keywords: 'mudancas rfc cab rollback manutencao fsc itil', path: '/changes', icon: GitPullRequest, permission: 'tickets.view' },
+  { id: 'new-ticket', label: 'Criar Novo Ticket', keywords: 'abrir chamado novo', path: '/tickets/new', icon: PlusCircle, permission: 'tickets.create' },
+  { id: 'clients', label: 'Empresas Clientes', keywords: 'clientes empresas contas', path: '/clients', icon: Building2, permission: 'clients.view' },
+  { id: 'users', label: 'Equipa & Utilizadores', keywords: 'agentes usuarios equipa', path: '/users', icon: Users, permission: 'users.view' },
+  { id: 'catalog', label: 'Catálogo de Serviços', keywords: 'servicos categorias itens', path: '/catalog', icon: ShoppingCart, permission: 'catalog.view' },
+  { id: 'catalog-approvals', label: 'Aprovações de Solicitações', keywords: 'aprovar aprovacoes pendentes catalogo', path: '/catalog/approvals', icon: ThumbsUp, permission: 'catalog.approve' },
+  { id: 'projects', label: 'Projetos', keywords: 'gantt kanban fases tarefas', path: '/projects', icon: FolderKanban, permission: 'projects.view' },
   { id: 'todos', label: 'Minhas Tarefas', keywords: 'todo tarefas lista', path: '/todos', icon: CheckSquare },
-  { id: 'hours', label: 'Bolsa de Horas', keywords: 'horas banco tempo', path: '/hours-bank', icon: Timer },
-  { id: 'knowledge', label: 'Base de Conhecimento', keywords: 'artigos kb faq', path: '/knowledge', icon: BookOpen },
-  { id: 'reports', label: 'Relatórios & Analytics', keywords: 'relatorios graficos sla', path: '/reports', icon: BarChart3 },
-  { id: 'settings', label: 'Configurações (Email, CSAT, Triagem, DNS)', keywords: 'smtp imap email csat triagem dns', path: '/settings', icon: Settings },
-  { id: 'subscription', label: 'Subscrição & Plano', keywords: 'plano faturacao pagamento upgrade', path: '/subscription', icon: CreditCard },
+  { id: 'hours', label: 'Bolsa de Horas', keywords: 'horas banco tempo', path: '/hours-bank', icon: Timer, permission: 'hours_bank.view' },
+  { id: 'knowledge', label: 'Base de Conhecimento', keywords: 'artigos kb faq', path: '/knowledge', icon: BookOpen, permission: 'knowledge.view' },
+  { id: 'reports', label: 'Relatórios & Analytics', keywords: 'relatorios graficos sla', path: '/reports', icon: BarChart3, permission: 'reports.view' },
+  { id: 'settings', label: 'Configurações (Email, CSAT, Triagem, DNS)', keywords: 'smtp imap email csat triagem dns', path: '/settings', icon: Settings, permission: 'settings.view' },
+  { id: 'subscription', label: 'Subscrição & Plano', keywords: 'plano faturacao pagamento upgrade', path: '/subscription', icon: CreditCard, permission: 'settings.view' },
 ];
 
 const CommandPalette = () => {
   const navigate = useNavigate();
+  const { hasPermission } = usePermissions();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -59,15 +63,16 @@ const CommandPalette = () => {
   }, []);
 
   const filtered = useMemo(() => {
+    const allowed = COMMANDS.filter((cmd) => !cmd.permission || hasPermission(cmd.permission));
     const q = query.trim().toLowerCase();
-    if (!q) return COMMANDS;
-    return COMMANDS.filter(
+    if (!q) return allowed;
+    return allowed.filter(
       (cmd) =>
         cmd.label.toLowerCase().includes(q) ||
         cmd.keywords.toLowerCase().includes(q) ||
         cmd.path.toLowerCase().includes(q)
     );
-  }, [query]);
+  }, [query, hasPermission]);
 
   useEffect(() => {
     setSelectedIndex(0);

@@ -63,8 +63,10 @@ const ProjectReports = () => {
       // Period filter - check if project dates overlap with filter period
       let matchesPeriod = true
       if (filters.startDate || filters.endDate) {
-        const projectStart = project.start_date ? new Date(project.start_date) : null
-        const projectEnd = project.end_date ? new Date(project.end_date) : null
+        const rawStart = project.startDate || project.start_date
+        const rawEnd = project.endDate || project.end_date
+        const projectStart = rawStart ? new Date(rawStart) : null
+        const projectEnd = rawEnd ? new Date(rawEnd) : null
         const filterStart = filters.startDate ? new Date(filters.startDate) : null
         const filterEnd = filters.endDate ? new Date(filters.endDate) : null
         
@@ -316,7 +318,7 @@ const ProjectReports = () => {
                 className={`p-4 rounded-xl border-2 transition-all text-left ${colors.bg} ${colors.border} ${colors.hover} ${
                   !selectedProject ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                 } ${
-                  selectedReportType?.id === reportType.id ? 'ring-2 ring-primary-500' : ''
+                  selectedReportType === reportType.id ? 'ring-2 ring-primary-500' : ''
                 }`}
               >
                 <div className="flex items-start gap-3">

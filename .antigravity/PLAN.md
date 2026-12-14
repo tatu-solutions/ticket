@@ -1,50 +1,41 @@
-# Plano de Implementação — Onda A (Backend Core: Emails, Notificações, Tickets, Segurança, RBAC & Catálogo)
+# Plano de Implementação — Onda B (Portal da Organização P0: Aprovações no Ticket, Crashes, Perfil, Pagamentos, Catálogo & Relatórios)
 
 ## 1. Objetivo
-Corrigir todos os bugs críticos (P0) e de alto impacto (P1) no backend que degradam silenciosamente a experiência do utilizador no Portal da Organização e no Portal do Cliente, desbloqueando emails/notificações, aprovações, RBAC, edição/visibilidade de tickets, segurança e anexos/estado do Catálogo V2.
+Corrigir todos os problemas P0 críticos do Portal da Organização identificados na auditoria consolidada, incluindo o fluxo direto de aprovação/rejeição dentro da página de detalhes do ticket, os 2 crashes de ecrã branco, sessão/perfil, pagamentos, encaminhamento no catálogo, `Ctrl+K` e contratos quebrados de relatórios/analytics.
 
 ## 2. Ficheiros a Alterar / Criar
-### Bloco A1 — Emails, Notificações & SLA
-- `backend/src/modules/notifications/notificationService.js` — Trocar `'categoryId'` por `'catalogCategoryId'` (restaurando 100% dos cartões/reply-to nos emails); criar helper `resolveTicketRequester(ticket)` para tickets polimórficos sem `requesterId`; implementar `notifyTicketRejected` e corrigir `notifyTicketApproved`; mapear status legíveis em `notifyStatusChange`; adicionar badges `ticket_approved`/`ticket_rejected`/`ticket_closed`/`sla_breached`.
-- `backend/src/services/emailLayoutBuilder.js` — Adicionar `aguardando_aprovacao` em `STATUS_META`; ler `ticket.catalogCategory?.name` e `ticket.catalogCategoryId`; suportar objeto `{ hours, minutes }` em `buildSlaHighlightHtml`.
-- `backend/src/services/emailProcessor.js` — Formatar `{ hours, minutes }` de `updates.slaWarning.timeRemaining` (eliminando `"[object Object]"` nos emails de SLA).
-- `backend/src/jobs/slaMonitor.js` — Pausar contagem de SLA em `aguardando_aprovacao`; corrigir `findSupervisor` para consultar `OrganizationUser` com `organizationId`; ler `metadata->'slaState'` em `getStatistics`.
-- `backend/src/services/watcherNotificationService.js` — Incluir `ticketId` e `link` em `createOrgWatcherNotification`; resolver email do solicitante polimórfico (`requesterClientUser || requesterOrgUser || requester`); aceitar `authorName || author`; bloquear `'time_added_manually'` para watchers externos; mapear eventos de timer para ENUM válido `'ticket_updated'`.
-- `backend/src/services/subscriptionNotificationService.js` — Usar `sendEmail` de `../config/email.js` (em vez de `emailService.sendEmail` inexistente) e `Notification` com `recipientId`/`recipientType`/`priority: 'normal'|'high'` e ENUM válido.
-- `backend/src/modules/todos/todoControllerV2.js` e `backend/src/modules/projects/projectController.js` — Isolar notificações com `try/catch` e campos/ENUMs válidos (eliminando HTTP 500 ao adicionar colaborador).
+### Bloco B1 — Aprovação no TicketDetail + Crashes + RBAC/RemoteAccess
+- `portalOrganizaçãoTenant/src/pages/TicketDetail.jsx` — Adicionar banner destacado com ações **Aprovar** (comentário opcional) e **Rejeitar** (motivo obrigatório) diretamente no detalhe do ticket quando `status === 'aguardando_aprovacao'`, além do histórico visual de decisão (`Aprovado por` / `Rejeitado por`); corrigir permissões RBAC (`tickets.assign`, `tickets.update`, `catalog.approve`/`catalog.manage`); corrigir typo `'admin-org'` -> `'org-admin'` (+ `agent`, `org-manager`, `supervisor`, `technician`, `org-technician`); desacoplar `RemoteAccessButton` de `canAssignTicket`; sanitizar HTML de `ticket.description` contra XSS.
+- `portalOrganizaçãoTenant/src/components/StatusManager.jsx` — Adicionar `'aguardando_aprovacao'`, sincronizar `selectedStatus` com `useEffect([currentStatus])`, bloquear alteração manual quando pendente de aprovação orientando para o banner acima, e substituir classes Tailwind dinâmicas purgadas por mapa estático.
+- `portalOrganizaçãoTenant/src/components/RemoteAccessButton.jsx` — Exibir botão para todos os clientes B2B (`requesterType === 'client'`, roles `client-*` e `cliente-org`).
+- `portalOrganizaçãoTenant/src/pages/CatalogApprovals.jsx` — Corrigir crash `setApprovalComment('')` -> `setApprovalComments('')` na linha 431.
+- `portalOrganizaçãoTenant/src/pages/Categories.jsx` — Importar ícone `Tag` de `lucide-react` (corrigindo `ReferenceError: Tag is not defined`).
+- `portalOrganizaçãoTenant/src/hooks/usePermissions.js` — Adicionar alias `reports.read` -> `reports.view`, `catalog.approve` -> `catalog.approve`/`catalog.manage`, `tickets.assign` -> `tickets.assign`/`tickets.assign_all` e equivalências `read <-> view`.
 
-### Bloco A2 — Integridade de Tickets, Anexos, Comentários, Tempo & Segurança
-- `backend/src/middleware/validate.js` — Completar `schemas.updateTicket` com os 7 campos descartados silenciosamente (`catalogCategoryId`, `categoryId`, `type`, `directionId`, `sectionId`, `internalPriority`, `resolutionStatus`, `""`/`null`); aceitar `'telefone'` no `source`; permitir `phone: '' | null` em `updateProfile`; tornar `directionId` opcional em `updateDepartment`.
-- `backend/src/services/globalSearchService.js` — Corrigir SQL Injection + HTTP 500 usando `plainto_tsquery('portuguese', :query)` parametrizado.
-- `backend/src/modules/tickets/ticketController.js` — Corrigir chamadas `notifyTicketApproved`/`notifyTicketRejected`; corrigir `getMyTickets` (`Op.and` na busca); impedir bypass de `aguardando_aprovacao` enquanto `approvalStatus === 'pending'`; incluir `catalogItem`, `approvedByUser` e `rejectedByUser` em `getTickets`/`getTicketById`; corrigir `addComment` (todos `client-*`, `canViewTicketAsync`, `org-technician`/`technician`/`tecnico`); preencher `uploadedById`/`uploadedByType`/polimórfico em `uploadAttachments`; filtrar anexos de comentários internos para clientes e incluir `requesterClientUser` em `getAttachments`/`downloadAttachment`/`viewAttachment`; corrigir `'update'` -> `'updated'` em `updateTicketWatchers`; incluir `aguardando_aprovacao` e `parseEndOfDay` em `getStatistics`; normalizar `source` (`phone -> telefone`, `in_person -> portal`).
-- `backend/src/modules/tickets/ticketHistoryHelper.js` — Serializar objetos com `JSON.stringify` (eliminando `"[object Object]"` no histórico).
-- `backend/src/services/ticketVisibilityService.js` — Permitir `requesterOrgUserId === user.id` e `super-admin`/`provider-admin` em `canViewTicket`.
-- `backend/src/services/clientTicketVisibilityService.js` — Comparar `clientUser.email` (lowercase) contra `ticket.clientWatchers`.
-- `backend/src/modules/comments/commentController.js` — Usar `commentData.author*` (corrigindo corrupção de `author`) e validar `content` antes de `.trim()`.
-- `backend/src/modules/tickets/ticketMergeController.js` — Remover `'cancelado'` inexistente do ENUM (HTTP 500), transferir `TimeEntry`, adicionar `rollback()` e corrigir agrupamento com `requesterId: null`.
-- `backend/src/modules/timeTracking/timeTrackingController.js` — Remover auto-stop que mata timers pausados >50%; garantir idempotência em `autoConsumeOnTicketComplete`; permitir que clientes visualizem o timer ativo do técnico no ticket (sem filtrar `userId: req.user.id`).
-- `backend/src/modules/hours/hoursController.js` — Isolar `/api/hours-banks*` por `clientId` quando chamado por utilizadores cliente.
-- `backend/src/modules/clients/clientUserManagementController.js` — Permitir `'org-admin'` em `changePassword`.
+### Bloco B2 — Perfil/Sessão, Pagamentos, Catálogo & Command Palette
+- `backend/src/modules/auth/authController.js` — Retornar HTTP `400` para senha atual incorreta (evitando logout forçado pelo interceptor `401`); persistir `avatar` e `settings` também em `OrganizationUser` e `ClientUser` (não só `provider`).
+- `portalOrganizaçãoTenant/src/services/api.js` — Não forçar logout em `401` vindos de `/users/password` ou `/auth/change-password`.
+- `portalOrganizaçãoTenant/src/pages/Profile.jsx` — Enviar `{ settings: preferences }` ao atualizar preferências, aplicar tema no `useThemeStore`, e mostrar erro real (`error.response?.data?.error || error.response?.data?.message`).
+- `backend/src/modules/payments/paymentController.js` — Aceitar e encaminhar `newPlanId` nos metadados de criação de pagamento e devolver tanto `referenceCode` quanto `reference` (alias retrocompatível).
+- `portalOrganizaçãoTenant/src/components/subscription/UpgradeModal.jsx` e `RenewModal.jsx` — Ler `transaction.referenceCode || transaction.reference`; enviar `newPlanId: selectedPlan.id` no upgrade; usar nome/email do utilizador autenticado em vez de hardcoded `'Cliente'`/`'cliente@example.com'`; remover IBAN fictício `AO06.0000...`.
+- `portalOrganizaçãoTenant/src/pages/ServiceCatalog.jsx` — Preservar `defaultDirectionId`, `defaultDepartmentId` e `defaultSectionId` em `handleCreateItem` e `handleEditItem` (evitando apagar o encaminhamento ao editar!).
+- `portalOrganizaçãoTenant/src/pages/CatalogCategories.jsx` — Alinhar tabela (adicionar `<th>Descrição</th>` e `colSpan="7"`), remover `maxLength={2}` no emoji e filtrar Departamento/Secção em cascata.
+- `portalOrganizaçãoTenant/src/components/CommandPalette.jsx` — Corrigir `/service-catalog` -> `/catalog` e filtrar comandos com `usePermissions()`.
 
-### Bloco A3 — RBAC Unificado & Catálogo V2 Split-Brain + Anexos
-- `backend/src/middleware/validateHierarchy.js` — Aceitar `tickets.assign` em `checkAssignmentPermission`.
-- `backend/src/services/permissionService.js` e `backend/src/middleware/smartPermission.js` — Equivalência bidirecional `read <-> view`, `manage` em `create/update/delete/approve`, respeitar revogações `granted: false` e `expiresAt` em `getUserPermissions`.
-- `backend/src/routes/index.js`, `backend/src/modules/catalog/catalogRoutes.js`, `backend/src/modules/reports/reportsRoutes.js` — Usar `requireSmartPermission('tickets', 'update')`, aceitar `catalog.approve`/`catalog.manage`/`tickets.update` em aprovações, `catalog.manage` no CRUD de catálogo e `reports.view` nas rotas de relatórios.
-- `backend/src/services/catalogService.js`, `backend/src/modules/catalog/catalogControllerV2.js`, `backend/src/modules/catalog/catalogOrganizationController.js` — Preservar `.data` base64 até `saveAttachmentsFromBase64`; processar `req.files` + notificações em `catalogOrganizationController`; corrigir `requesterType = 'organization'` para org users; corrigir `createServiceRequest` (`requiresApproval`/`autoCreated`), `getServiceRequests` (`approvalStatus`/`formData`), `getServiceRequestById`, `approveServiceRequest` e `getCatalogStatistics`.
+### Bloco B3 — Relatórios & Analytics
+- `portalOrganizaçãoTenant/src/pages/Reports.jsx` — Mapear chaves camelCase (`emProgresso`, `aguardandoCliente`, `aguardandoAprovacao`) e ler `bank.totalHours`/`bank.usedHours` sem `.dataValues`.
+- `portalOrganizaçãoTenant/src/services/reportsService.js` e `portalOrganizaçãoTenant/src/pages/TimeReports.jsx` — Aceitar chaves `by-ticket`, `by-user`, `by-client`, `daily` e `summary` no CSV e PDF; renderizar tabela dedicada para `client-summary` (estruturas aninhadas `tickets.*` e `timeTracking.*`).
+- `backend/src/modules/reports/reportsController.js` — Corrigir `getTicketDetailedReport` para suportar `:userId` (além de `:ticketId`) e corrigir cálculo de `totalUsers` + `endDate` inclusivo.
+- `portalOrganizaçãoTenant/src/pages/CatalogAnalytics.jsx` — Usar `stats.summary?.totalRequests` com guarda contra divisão por zero (`NaN%`).
+- `portalOrganizaçãoTenant/src/pages/ProjectReports.jsx` — Ler `project.startDate || project.start_date` e `project.endDate || project.end_date`; corrigir destaque do cartão selecionado (`selectedReportType === reportType.id`).
 
-### Testes Unitários
-- **Criar:** `backend/tests/unit/waveAUxCoreFixes.test.js`
-- **Alterar:** `backend/package.json` (incluir no `test:unit:fast`)
+### Testes
+- **Criar:** `portalOrganizaçãoTenant/tests/waveBOrgPortalFixes.test.js` (Vitest)
+- **Executar:** `npm run check` (ESLint + Vitest + Mocha + 4 builds) com exit code `0`.
 
-## 3. Estratégia de Testes
-- `npm --prefix backend run test:unit:fast` (Mocha + Chai)
-- `npm run lint:backend` (ESLint)
-- `npm run check` na raiz (ESLint + Vitest + Mocha + 4 builds dos portais) com exit code `0`.
-
-## 4. Checklist Atómico
-- [x] Aplicar Bloco A1 (emails, notificações, SLA, watchers, subscrição, todos/projetos).
-- [x] Aplicar Bloco A2 (validação, SQLi search, tickets, visibilidade, comentários, merge, timers, isolamento hours-banks).
-- [x] Aplicar Bloco A3 (RBAC unificado + Catálogo V2 split-brain + anexos).
-- [x] Criar `backend/tests/unit/waveAUxCoreFixes.test.js` e registar no `backend/package.json`.
-- [x] Executar `npm run check` até 100% verde (exit code `0`).
-- [x] Commit na branch `fix/wave-a-backend-core-rbac-emails`, push, merge em `QaS` e push em `QaS`.
+## 3. Checklist Atómico
+- [x] Aplicar Bloco B1 (`TicketDetail`, `StatusManager`, `RemoteAccessButton`, `CatalogApprovals`, `Categories`, `usePermissions`).
+- [x] Aplicar Bloco B2 (`authController`, `api.js`, `Profile`, `paymentController`, `UpgradeModal`, `RenewModal`, `ServiceCatalog`, `CatalogCategories`, `CommandPalette`).
+- [x] Aplicar Bloco B3 (`Reports`, `TimeReports`, `reportsService`, `reportsController`, `CatalogAnalytics`, `ProjectReports`).
+- [x] Criar testes Vitest `waveBOrgPortalFixes.test.js` e executar `npm run check` até 100% verde.
+- [x] Commit na branch `fix/wave-b-org-portal-p0`, push, merge em `QaS` e push em `QaS`.

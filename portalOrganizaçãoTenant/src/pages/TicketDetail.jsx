@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { ticketService } from '../services/api'
 import api from '../services/api'
-import { ArrowLeft, Clock, User, Building2, Tag, UserPlus, Paperclip, Download, Trash2, FileText, Mail, Phone, GitMerge, ArrowRightLeft, FolderKanban, CheckSquare, ExternalLink, Eye } from 'lucide-react'
+import { ArrowLeft, Clock, User, Building2, Tag, UserPlus, Paperclip, Download, Trash2, FileText, Mail, Phone, GitMerge, ArrowRightLeft, FolderKanban, CheckSquare, ExternalLink, Eye, CheckCircle2, XCircle, ThumbsUp, ThumbsDown, ShieldAlert } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
@@ -30,7 +30,19 @@ import TicketWatchers from '../components/TicketWatchers'
 import AttachmentViewer from '../components/AttachmentViewer'
 import TicketProjectLinker from '../components/TicketProjectLinker'
 import QuickMacroMenu from '../components/QuickMacroMenu'
+import Modal from '../components/Modal'
 import { confirmDelete } from '../utils/alerts'
+
+const ORG_STAFF_ROLES = ['org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'supervisor', 'gerente', 'agente', 'tecnico', 'admin-org']
+
+const sanitizeTicketHtml = (html) => {
+  if (!html || typeof html !== 'string') return ''
+  return html
+    .replace(/<(script|iframe|object|embed|style|link|meta)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|iframe|object|embed|style|link|meta)[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*(['"])\s*javascript:[^'"]*\2/gi, '$1="#"')
+}
 
 const TicketDetail = () => {
   const { id } = useParams()
@@ -51,17 +63,19 @@ const TicketDetail = () => {
   const [showTransferModal, setShowTransferModal] = useState(false)
   const [showAssignModal, setShowAssignModal] = useState(false)
   const [viewingAttachment, setViewingAttachment] = useState(null)
+  const [approvalModal, setApprovalModal] = useState({ open: false, action: 'approve', comments: '', submitting: false })
   const fileUploadRef = useRef(null)
   
-  // Permissões baseadas em RBAC
-  const canAssignTicket = hasPermission('tickets.assign_all') || hasPermission('tickets.assign_team') || hasPermission('tickets.assign_self')
-  const canTransferTicket = hasPermission('tickets.transfer')
-  const canMergeTickets = hasPermission('tickets.merge')
-  const canTrackTime = hasPermission('time_tracking.create')
-  const canManageTags = hasPermission('tags.manage')
+  // Permissões baseadas em RBAC (alinhadas com permissões reais dos seeds e aliases)
+  const canAssignTicket = hasPermission('tickets.assign') || hasPermission('tickets.assign_all') || hasPermission('tickets.assign_team') || hasPermission('tickets.assign_self') || hasPermission('tickets.update')
+  const canTransferTicket = hasPermission('tickets.transfer') || hasPermission('tickets.assign') || hasPermission('tickets.update')
+  const canMergeTickets = hasPermission('tickets.merge') || hasPermission('tickets.update')
+  const canApproveTicket = hasPermission('catalog.approve') || hasPermission('catalog.manage') || hasPermission('tickets.update')
+  const canTrackTime = hasPermission('time_tracking.create') || hasPermission('time_tracking.log') || hasPermission('tickets.update')
+  const canManageTags = hasPermission('tags.manage') || hasPermission('tickets.update')
   const canManageStatus = hasPermission('tickets.update')
-  const canUseTemplates = hasPermission('templates.use')
-  const canViewClientHistory = hasPermission('tickets.view')
+  const canUseTemplates = hasPermission('templates.use') || hasPermission('tickets.update')
+  const canViewClientHistory = hasPermission('tickets.view') || hasPermission('tickets.read')
 
   useEffect(() => {
     loadTicket()
@@ -132,8 +146,8 @@ const TicketDetail = () => {
       return;
     }
 
-    // Validar se ticket está atribuído (apenas para agentes E apenas se for adicionar comentário)
-    const isAgent = ['admin-org', 'agente'].includes(user.role);
+    // Validar se ticket está atribuído (apenas para staff da organização E apenas se for adicionar comentário)
+    const isAgent = ORG_STAFF_ROLES.includes(user?.role);
     const isTicketAssigned = ticket.assigneeId !== null && ticket.assigneeId !== undefined;
     
     // ✅ CORREÇÃO: Só exigir atribuição se for adicionar COMENTÁRIO (não apenas anexo)
@@ -234,6 +248,37 @@ const TicketDetail = () => {
     )
   }
 
+  const openApprovalModal = (action) => {
+    setApprovalModal({ open: true, action, comments: '', submitting: false })
+  }
+
+  const handleSubmitApproval = async () => {
+    if (approvalModal.action === 'reject' && !approvalModal.comments.trim()) {
+      toast.error('Por favor, informe o motivo da rejeição')
+      return
+    }
+    setApprovalModal((prev) => ({ ...prev, submitting: true }))
+    try {
+      const endpoint = approvalModal.action === 'approve'
+        ? `/tickets/${id}/approve`
+        : `/tickets/${id}/reject`
+      await api.patch(endpoint, {
+        comments: approvalModal.comments.trim(),
+        reason: approvalModal.comments.trim()
+      })
+      toast.success(
+        approvalModal.action === 'approve'
+          ? 'Solicitação aprovada! Ticket movido para "Novo".'
+          : 'Solicitação rejeitada e ticket encerrado.'
+      )
+      setApprovalModal({ open: false, action: 'approve', comments: '', submitting: false })
+      await loadTicket()
+    } catch (error) {
+      toast.error(error.response?.data?.message || error.response?.data?.error || 'Erro ao processar aprovação')
+      setApprovalModal((prev) => ({ ...prev, submitting: false }))
+    }
+  }
+
   if (!ticket) {
     return <div>Ticket não encontrado</div>
   }
@@ -241,7 +286,7 @@ const TicketDetail = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <button
             onClick={() => navigate(-1)}
@@ -255,16 +300,16 @@ const TicketDetail = () => {
             <p className="text-gray-600 dark:text-gray-400">{ticket.subject}</p>
           </div>
         </div>
-        {canAssignTicket && (() => {
+        {(() => {
           const isTicketClosed = ['fechado', 'resolvido'].includes(ticket.status);
           return (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <RemoteAccessButton ticket={ticket} />
               {canAssignTicket && (
                 <button
                   onClick={() => setShowAssignModal(true)}
                   disabled={isTicketClosed}
-                  className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                   title={isTicketClosed ? 'Não é possível atribuir ticket concluído' : 'Atribuir ticket'}
                 >
                   <UserPlus className="w-4 h-4" />
@@ -275,7 +320,7 @@ const TicketDetail = () => {
                 <button
                   onClick={() => setShowTransferModal(true)}
                   disabled={isTicketClosed}
-                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                   title={isTicketClosed ? 'Não é possível transferir ticket concluído' : 'Transferir ticket'}
                 >
                   <ArrowRightLeft className="w-4 h-4" />
@@ -286,7 +331,7 @@ const TicketDetail = () => {
                 <button
                   onClick={() => setShowMergeModal(true)}
                   disabled={isTicketClosed}
-                  className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                   title={isTicketClosed ? 'Não é possível mesclar ticket concluído' : 'Mesclar tickets'}
                 >
                   <GitMerge className="w-4 h-4" />
@@ -297,6 +342,68 @@ const TicketDetail = () => {
           );
         })()}
       </div>
+
+      {/* Banner de Aprovação Direta (quando status === aguardando_aprovacao) */}
+      {ticket.status === 'aguardando_aprovacao' && (
+        <div className="bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-300 dark:border-amber-700 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="w-6 h-6 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="font-semibold text-amber-900 dark:text-amber-200">
+                Solicitação Aguardando Aprovação
+              </h3>
+              <p className="text-sm text-amber-800 dark:text-amber-300 mt-0.5">
+                Esta solicitação de serviço precisa de ser aprovada antes de iniciar o atendimento. Ao aprovar, o estado muda automaticamente para <strong>Novo</strong>.
+              </p>
+            </div>
+          </div>
+          {canApproveTicket && (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openApprovalModal('approve')}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <ThumbsUp className="w-4 h-4" />
+                Aprovar
+              </button>
+              <button
+                type="button"
+                onClick={() => openApprovalModal('reject')}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <ThumbsDown className="w-4 h-4" />
+                Rejeitar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Histórico de Decisão de Aprovação/Rejeição */}
+      {ticket.approvalStatus === 'approved' && (
+        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3 flex items-start gap-3 text-sm">
+          <CheckCircle2 className="w-5 h-5 text-green-600 dark:text-green-400 shrink-0 mt-0.5" />
+          <div className="text-green-900 dark:text-green-200">
+            <strong>Solicitação Aprovada</strong>
+            {ticket.approvedByUser?.name && <> por <strong>{ticket.approvedByUser.name}</strong></>}
+            {ticket.approvedAt && <> em {format(new Date(ticket.approvedAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}</>}
+            {ticket.approvalComments && <p className="mt-1 text-green-800 dark:text-green-300">Comentário: {ticket.approvalComments}</p>}
+          </div>
+        </div>
+      )}
+
+      {ticket.approvalStatus === 'rejected' && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 flex items-start gap-3 text-sm">
+          <XCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+          <div className="text-red-900 dark:text-red-200">
+            <strong>Solicitação Rejeitada</strong>
+            {ticket.rejectedByUser?.name && <> por <strong>{ticket.rejectedByUser.name}</strong></>}
+            {ticket.rejectedAt && <> em {format(new Date(ticket.rejectedAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}</>}
+            {ticket.rejectionReason && <p className="mt-1 text-red-800 dark:text-red-300">Motivo: {ticket.rejectionReason}</p>}
+          </div>
+        </div>
+      )}
 
       {/* Banner de Deteção de Colisão de Agentes (Onda 10) */}
       {activeViewers.length > 0 && (
@@ -321,7 +428,7 @@ const TicketDetail = () => {
             <h2 className="font-semibold mb-4">Descrição</h2>
             <div
               className="ticket-description-view text-gray-700 dark:text-gray-300"
-              dangerouslySetInnerHTML={{ __html: ticket.description }}
+              dangerouslySetInnerHTML={{ __html: sanitizeTicketHtml(ticket.description) }}
             />
           </div>
 
@@ -425,7 +532,7 @@ const TicketDetail = () => {
             <form onSubmit={handleAddComment} className="space-y-4">
               {/* Alerta se ticket não está atribuído */}
               {(() => {
-                const isAgent = ['admin-org', 'agente'].includes(user.role);
+                const isAgent = ORG_STAFF_ROLES.includes(user?.role);
                 const isTicketAssigned = ticket.assigneeId !== null && ticket.assigneeId !== undefined;
                 const isTicketClosed = ['fechado', 'resolvido'].includes(ticket.status);
 
@@ -686,7 +793,7 @@ Você pode usar formatação para destacar informações importantes:
             departmentId: ticket.departmentId,
             sectionId: ticket.sectionId,
             assigneeId: ticket.assigneeId,
-            categoryId: ticket.categoryId,
+            categoryId: ticket.catalogCategoryId || ticket.categoryId,
             type: ticket.type
           }}
           onClose={() => setShowTransferModal(false)}
@@ -696,6 +803,62 @@ Você pode usar formatação para destacar informações importantes:
           }}
         />
       )}
+
+      {/* Modal de Aprovação / Rejeição Direta */}
+      <Modal
+        isOpen={approvalModal.open}
+        onClose={() => !approvalModal.submitting && setApprovalModal({ open: false, action: 'approve', comments: '', submitting: false })}
+      >
+        <div className="bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full overflow-hidden shadow-xl">
+          <div className={`${approvalModal.action === 'approve' ? 'bg-green-600' : 'bg-red-600'} px-6 py-4 text-white flex items-center gap-3`}>
+            {approvalModal.action === 'approve' ? <ThumbsUp className="w-5 h-5" /> : <ThumbsDown className="w-5 h-5" />}
+            <div>
+              <h3 className="text-lg font-bold">
+                {approvalModal.action === 'approve' ? 'Aprovar Solicitação' : 'Rejeitar Solicitação'}
+              </h3>
+              <p className="text-xs opacity-90">{ticket.ticketNumber} — {ticket.subject}</p>
+            </div>
+          </div>
+          <div className="p-6 space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                {approvalModal.action === 'approve' ? 'Comentário de aprovação (opcional)' : 'Motivo da rejeição *'}
+              </label>
+              <textarea
+                rows={4}
+                value={approvalModal.comments}
+                onChange={(e) => setApprovalModal((prev) => ({ ...prev, comments: e.target.value }))}
+                placeholder={approvalModal.action === 'approve' ? 'Adicione observações para a equipa ou solicitante...' : 'Explique claramente o motivo da rejeição...'}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={approvalModal.submitting}
+                onClick={() => setApprovalModal({ open: false, action: 'approve', comments: '', submitting: false })}
+                className="px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={approvalModal.submitting}
+                onClick={handleSubmitApproval}
+                className={`px-4 py-2 rounded-lg text-white font-semibold disabled:opacity-50 ${
+                  approvalModal.action === 'approve' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'
+                }`}
+              >
+                {approvalModal.submitting
+                  ? 'A processar...'
+                  : approvalModal.action === 'approve'
+                    ? 'Confirmar Aprovação'
+                    : 'Confirmar Rejeição'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
 
       {/* Attachment Viewer */}
       {viewingAttachment && (

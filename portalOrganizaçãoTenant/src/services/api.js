@@ -33,8 +33,12 @@ api.interceptors.response.use(
     const message = error.response?.data?.error || error.message || 'Erro desconhecido'
     const details = error.response?.data?.message || error.response?.data?.details
 
-    // Se token expirou ou sessão inválida, fazer logout
-    if (error.response?.status === 401) {
+    // Se token expirou ou sessão inválida, fazer logout (exceto erros de senha atual incorreta)
+    const requestUrl = String(error.config?.url || '')
+    const isPasswordChangeRequest =
+      requestUrl.includes('/users/password') || requestUrl.includes('/auth/change-password')
+
+    if (error.response?.status === 401 && !isPasswordChangeRequest) {
       // Só fazer logout e redirecionar se não estiver na página de login
       const isLoginPage = window.location.pathname === '/login'
 

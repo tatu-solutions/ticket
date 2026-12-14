@@ -348,19 +348,19 @@ const Tickets = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold">Tickets</h1>
           <p className="text-gray-600 dark:text-gray-400 mt-1">
             Gerencie todos os tickets e solicitações
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Origin Filter Toggle */}
           <div className="flex items-center bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
             <button
               onClick={() => handleOriginFilterChange('all')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
                 ticketOriginFilter === 'all'
                   ? 'bg-white dark:bg-gray-600 text-primary-600 dark:text-primary-400 shadow-sm'
                   : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
@@ -371,7 +371,7 @@ const Tickets = () => {
             </button>
             <button
               onClick={() => handleOriginFilterChange('catalog')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
                 ticketOriginFilter === 'catalog'
                   ? 'bg-white dark:bg-gray-600 text-primary-600 dark:text-primary-400 shadow-sm'
                   : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
@@ -382,7 +382,7 @@ const Tickets = () => {
             </button>
             <button
               onClick={() => handleOriginFilterChange('assigned')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
                 ticketOriginFilter === 'assigned'
                   ? 'bg-white dark:bg-gray-600 text-primary-600 dark:text-primary-400 shadow-sm'
                   : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
@@ -394,13 +394,13 @@ const Tickets = () => {
           </div>
 
           <button
-            onClick={() => setShowMyTickets(!showMyTickets)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${showMyTickets
+            onClick={() => { setShowMyTickets(!showMyTickets); setCurrentPage(1); }}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${showMyTickets
               ? 'bg-primary-600 text-white hover:bg-primary-700'
               : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
               }`}
           >
-            <User className="w-5 h-5" />
+            <User className="w-4 h-4 shrink-0" />
             Meus Tickets
           </button>
 
@@ -408,10 +408,10 @@ const Tickets = () => {
           <div className="relative">
             <button
               onClick={() => setShowExportMenu(!showExportMenu)}
-              className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+              className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
               title="Exportar Tickets"
             >
-              <FileDown className="w-5 h-5" />
+              <FileDown className="w-4 h-4 shrink-0" />
               Exportar
             </button>
             {showExportMenu && (
@@ -436,28 +436,28 @@ const Tickets = () => {
 
           <button
             onClick={() => navigate('/tickets/kanban')}
-            className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+            className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
             title="Visualização Kanban"
           >
-            <LayoutGrid className="w-5 h-5" />
+            <LayoutGrid className="w-4 h-4 shrink-0" />
             Kanban
           </button>
           <PermissionGate permission="tickets.create">
             <button
               onClick={() => setShowAssistedModal(true)}
-              className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+              className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
               title="Abrir ticket em nome de um utilizador cliente (telefone/presencial)"
             >
-              <PhoneCall className="w-5 h-5" />
+              <PhoneCall className="w-4 h-4 shrink-0" />
               Em Nome de Cliente
             </button>
           </PermissionGate>
           <PermissionGate permission="tickets.create">
             <button
               onClick={() => navigate('/tickets/new')}
-              className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+              className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
             >
-              <Plus className="w-5 h-5" />
+              <Plus className="w-4 h-4 shrink-0" />
               Novo Ticket
             </button>
           </PermissionGate>

@@ -3,9 +3,11 @@ import { X, Check, TrendingUp, Loader, ArrowRight, CreditCard, Building2 } from 
 import Modal from '../Modal';
 import subscriptionService from '../../services/subscriptionService';
 import paymentService from '../../services/paymentService';
+import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 
 const UpgradeModal = ({ isOpen, currentPlan, subscription, onClose, onUpgradeComplete }) => {
+  const { user } = useAuthStore();
   const [plans, setPlans] = useState([]);
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [selectedMethod, setSelectedMethod] = useState(null);
@@ -96,10 +98,11 @@ const UpgradeModal = ({ isOpen, currentPlan, subscription, onClose, onUpgradeCom
     try {
       const paymentData = {
         subscriptionId: subscription?.id,
+        newPlanId: selectedPlan?.id,
         amount: calculation?.amountToPay || selectedPlan.priceValue,
         paymentMethod: selectedMethod,
-        customerName: selectedMethod === 'ekwanza' ? 'Cliente' : customerName,
-        customerEmail: selectedMethod === 'ekwanza' ? 'cliente@example.com' : customerEmail,
+        customerName: selectedMethod === 'ekwanza' ? (customerName || user?.name || 'Cliente') : customerName,
+        customerEmail: selectedMethod === 'ekwanza' ? (customerEmail || user?.email || '') : customerEmail,
         customerPhone: selectedMethod === 'ekwanza' ? phoneNumber : customerPhone,
         description: `Upgrade para ${selectedPlan.name}`
       };
@@ -461,7 +464,7 @@ const UpgradeModal = ({ isOpen, currentPlan, subscription, onClose, onUpgradeCom
                     <div>
                       <h3 className="font-semibold text-green-900 dark:text-green-100 text-lg">Pagamento Criado com Sucesso!</h3>
                       <p className="text-green-800 dark:text-green-200 mt-1">
-                        Referência: <span className="font-mono font-bold text-lg">{transaction.reference}</span>
+                        Referência: <span className="font-mono font-bold text-lg">{transaction.referenceCode || transaction.reference || transaction.paymentId || '—'}</span>
                       </p>
                     </div>
                   </div>
@@ -473,7 +476,7 @@ const UpgradeModal = ({ isOpen, currentPlan, subscription, onClose, onUpgradeCom
                       <ol className="list-decimal list-inside space-y-2 text-sm text-gray-700 dark:text-gray-300 ml-2">
                         <li>Abra o app E-Kwanza</li>
                         <li>Selecione "Pagamentos"</li>
-                        <li>Insira a referência: <span className="font-mono font-bold">{transaction.reference}</span></li>
+                        <li>Insira a referência: <span className="font-mono font-bold">{transaction.referenceCode || transaction.reference || '—'}</span></li>
                         <li>Confirme o pagamento</li>
                       </ol>
                     </div>
@@ -488,7 +491,7 @@ const UpgradeModal = ({ isOpen, currentPlan, subscription, onClose, onUpgradeCom
                         </p>
                       </div>
                       <div className="text-sm text-gray-700 dark:text-gray-300 space-y-1">
-                        <p><strong>Referência:</strong> <span className="font-mono">{transaction.reference}</span></p>
+                        <p><strong>Referência:</strong> <span className="font-mono">{transaction.referenceCode || transaction.reference || '—'}</span></p>
                         <p><strong>Valor:</strong> Kz {transaction.amount}</p>
                       </div>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
@@ -499,19 +502,17 @@ const UpgradeModal = ({ isOpen, currentPlan, subscription, onClose, onUpgradeCom
                   
                   {selectedMethod === 'ref' && (
                     <div className="bg-white dark:bg-gray-800 rounded-lg p-4">
-                      <p className="font-medium text-gray-900 dark:text-white mb-3">Dados para transferência:</p>
+                      <p className="font-medium text-gray-900 dark:text-white mb-3">Dados para pagamento por referência (Multicaixa / ATM / Homebanking):</p>
                       <div className="space-y-2 text-sm">
-                        <div className="flex justify-between py-2 border-b border-gray-200 dark:border-gray-700">
-                          <span className="font-semibold text-gray-700 dark:text-gray-300">Banco:</span>
-                          <span className="text-gray-900 dark:text-white">BAI</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b border-gray-200 dark:border-gray-700">
-                          <span className="font-semibold text-gray-700 dark:text-gray-300">IBAN:</span>
-                          <span className="text-gray-900 dark:text-white font-mono">AO06.0000.0000.0000.0000.0000.0</span>
-                        </div>
+                        {transaction.instructions?.entity && (
+                          <div className="flex justify-between py-2 border-b border-gray-200 dark:border-gray-700">
+                            <span className="font-semibold text-gray-700 dark:text-gray-300">Entidade:</span>
+                            <span className="text-gray-900 dark:text-white font-mono font-bold">{transaction.instructions.entity}</span>
+                          </div>
+                        )}
                         <div className="flex justify-between py-2 border-b border-gray-200 dark:border-gray-700">
                           <span className="font-semibold text-gray-700 dark:text-gray-300">Referência:</span>
-                          <span className="text-gray-900 dark:text-white font-mono font-bold">{transaction.reference}</span>
+                          <span className="text-gray-900 dark:text-white font-mono font-bold">{transaction.referenceCode || transaction.reference || '—'}</span>
                         </div>
                         <div className="flex justify-between py-2">
                           <span className="font-semibold text-gray-700 dark:text-gray-300">Valor:</span>
