@@ -252,7 +252,7 @@ const Directions = () => {
                       value={formData.name} 
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })} 
                       required 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                       placeholder="Ex: Direção de Tecnologia"
                     />
                   </div>
@@ -263,7 +263,7 @@ const Directions = () => {
                       type="text" 
                       value={formData.code} 
                       onChange={(e) => setFormData({ ...formData, code: e.target.value })} 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
                       placeholder="Ex: DIR-TI" 
                     />
                   </div>
@@ -274,7 +274,7 @@ const Directions = () => {
                       value={formData.description} 
                       onChange={(e) => setFormData({ ...formData, description: e.target.value })} 
                       rows={4} 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all resize-none text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all resize-none text-base"
                       placeholder="Descreva o propósito e responsabilidades desta direção..."
                     />
                   </div>
@@ -288,7 +288,7 @@ const Directions = () => {
                       type="email" 
                       value={formData.email} 
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })} 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                       placeholder="direcao@exemplo.com"
                     />
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
@@ -312,7 +312,7 @@ const Directions = () => {
                     <select 
                       value={formData.managerId} 
                       onChange={(e) => setFormData({ ...formData, managerId: e.target.value })} 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                     >
                       <option value="">Nenhum responsável</option>
                       {users.filter(u => u.role !== 'cliente-org').map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}

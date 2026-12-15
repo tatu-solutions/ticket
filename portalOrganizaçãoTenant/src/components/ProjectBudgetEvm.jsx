@@ -11,6 +11,7 @@ import {
   CheckCircle2
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { confirmDelete } from '../utils/alerts'
 import {
   getProjectBudget,
   updateProjectBudget,
@@ -117,7 +118,8 @@ const ProjectBudgetEvm = ({ projectId }) => {
   }
 
   const handleDeleteExpense = async (expenseId) => {
-    if (!window.confirm('Remover esta despesa?')) return
+    const confirmed = await confirmDelete('Remover despesa?', 'Esta ação não pode ser revertida.')
+    if (!confirmed) return
     try {
       await deleteProjectExpense(projectId, expenseId)
       toast.success('Despesa removida')

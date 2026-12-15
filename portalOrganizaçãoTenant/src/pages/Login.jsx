@@ -24,34 +24,40 @@ const Login = () => {
   const [availableContexts, setAvailableContexts] = useState([])
   const [loginCredentials, setLoginCredentials] = useState(null)
   
-  console.log('🔄 Login component renderizado, token:', token ? 'presente' : 'ausente')
-  
   // Se já estiver logado, redirecionar (apenas uma vez)
   useEffect(() => {
-    console.log('🔍 useEffect verificando token:', token ? 'presente' : 'ausente')
     if (token) {
-      console.log('✅ Já está logado, redirecionando para dashboard...')
       navigate('/', { replace: true })
     }
   }, [token, navigate])
 
+  const mergeContextIntoUser = (userData, contextData) => {
+    if (!userData) return userData
+    if (!contextData) return userData
+    return {
+      ...userData,
+      organizationId: userData.organizationId || contextData.organizationId,
+      organizationName: userData.organizationName || contextData.organizationName,
+      contextId: contextData.contextId || userData.contextId,
+      contextType: contextData.contextType || contextData.type || userData.contextType,
+      organization: userData.organization || (contextData.organizationName
+        ? { id: contextData.organizationId, name: contextData.organizationName }
+        : undefined),
+    }
+  }
+
   const onSubmit = async (data) => {
     if (loading) {
-      console.log('⏸️  Submit bloqueado - já está processando')
       return // Prevenir múltiplos submits
     }
     
     setLoading(true)
-    console.log('🔐 Iniciando processo de login com:', data.email)
     
     try {
-      console.log('📡 Chamando API de login...')
       const response = await authService.login(data.email, data.password)
-      console.log('✅ Resposta da API:', response)
       
       // Check if multiple contexts are available
       if (response.requiresContextSelection && response.contexts) {
-        console.log('🔀 Múltiplos contextos disponíveis, mostrando seletor')
         setAvailableContexts(response.contexts)
         setLoginCredentials({ email: data.email, password: data.password })
         setShowContextSelector(true)
@@ -64,19 +70,10 @@ const Login = () => {
         throw new Error('Resposta inválida do servidor')
       }
       
-      console.log('💾 Salvando autenticação...')
-      setAuth(response.user, response.token)
-      console.log('✅ Autenticação salva com sucesso!')
-      
+      setAuth(mergeContextIntoUser(response.user, response.context), response.token)
       toast.success('Login realizado com sucesso!')
-      
-      console.log('🚀 Navegando para dashboard...')
       navigate('/', { replace: true })
     } catch (error) {
-      console.error('❌ Erro completo no login:', error)
-      console.error('❌ Resposta do erro:', error.response?.data)
-      console.error('❌ Status do erro:', error.response?.status)
-      
       const errorMessage = error.response?.data?.error || 
                           error.response?.data?.message || 
                           error.message || 
@@ -145,7 +142,6 @@ const Login = () => {
     }
 
     setLoading(true)
-    console.log('🔀 Selecionando contexto:', context)
 
     try {
       const response = await authService.selectContext(
@@ -155,31 +151,23 @@ const Login = () => {
         context.contextType
       )
 
-      console.log('✅ Contexto selecionado:', response)
-
       if (!response || !response.user || !response.token) {
         throw new Error('Resposta inválida do servidor')
       }
 
-      console.log('💾 Salvando autenticação com contexto...')
-      setAuth(response.user, response.token)
-      console.log('✅ Autenticação salva com sucesso!')
+      setAuth(mergeContextIntoUser(response.user, response.context || context), response.token)
 
       toast.success(`Acesso a ${context.organizationName || context.clientName} realizado com sucesso!`)
 
       // Redirect to appropriate portal based on context type
-      if (context.type === 'client') {
-        // Redirect to Portal Client Empresa
+      const ctxType = context.contextType || context.type
+      if (ctxType === 'client') {
         const clientPortalUrl = import.meta.env.VITE_CLIENT_PORTAL_URL || 'http://localhost:5174'
-        console.log('🚀 Redirecionando para Portal Cliente:', clientPortalUrl)
         window.location.href = clientPortalUrl
       } else {
-        // Stay in Portal Organização
-        console.log('🚀 Navegando para dashboard da organização...')
         navigate('/', { replace: true })
       }
     } catch (error) {
-      console.error('❌ Erro ao selecionar contexto:', error)
       const errorMessage = error.response?.data?.error || 
                           error.response?.data?.message || 
                           error.message || 

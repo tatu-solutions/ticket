@@ -52,28 +52,16 @@ const Sections = () => {
     }
 
     try {
-      // Construir payload apenas com campos preenchidos
+      // Construir payload preservando limpeza de campos opcionais na edição
       const payload = {
-        name: formData.name,
+        name: formData.name.trim(),
         departmentId: formData.departmentId,
-        isActive: formData.isActive
+        isActive: formData.isActive,
+        description: formData.description?.trim() || (editingSection ? null : undefined),
+        code: formData.code?.trim() || (editingSection ? null : undefined),
+        managerId: formData.managerId?.trim() || (editingSection ? null : undefined),
+        email: formData.email?.trim() || (editingSection ? null : undefined),
       }
-      
-      // Adicionar campos opcionais apenas se preenchidos
-      if (formData.description && formData.description.trim()) {
-        payload.description = formData.description
-      }
-      if (formData.code && formData.code.trim()) {
-        payload.code = formData.code
-      }
-      if (formData.managerId && formData.managerId.trim()) {
-        payload.managerId = formData.managerId
-      }
-      if (formData.email && formData.email.trim()) {
-        payload.email = formData.email
-      }
-
-      console.log('📤 Enviando payload:', payload)
 
       if (editingSection) {
         await api.put(`/sections/${editingSection.id}`, payload)
@@ -160,18 +148,18 @@ const Sections = () => {
       {/* Sections Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {sections.map((section) => (
-          <div key={section.id} className="bg-white dark:bg-gray-800 rounded-xl border p-6 hover:shadow-lg transition-shadow">
+          <div key={section.id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg transition-shadow">
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
                 <div className="p-3 bg-purple-100 dark:bg-purple-900/20 rounded-lg">
-                  <FolderTree className="w-6 h-6 text-purple-600" />
+                  <FolderTree className="w-6 h-6 text-purple-600 dark:text-purple-400" />
                 </div>
                 <div>
                   <h3 className="font-semibold text-lg">{section.name}</h3>
-                  {section.code && <span className="text-xs text-gray-500">#{section.code}</span>}
+                  {section.code && <span className="text-xs text-gray-500 dark:text-gray-400">#{section.code}</span>}
                 </div>
               </div>
-              <span className={`px-2 py-1 text-xs rounded-full ${section.isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+              <span className={`px-2 py-1 text-xs rounded-full ${section.isActive ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'}`}>
                 {section.isActive ? 'Ativo' : 'Inativo'}
               </span>
             </div>
@@ -195,24 +183,24 @@ const Sections = () => {
 
             <div className="space-y-2 mb-4 text-sm">
               {section.department && (
-                <div className="flex items-center gap-2 text-gray-600">
+                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
                   <FolderTree className="w-4 h-4" />
                   <span>{section.department.name}</span>
                 </div>
               )}
               {section.manager && (
-                <div className="flex items-center gap-2 text-gray-600">
+                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
                   <Users className="w-4 h-4" />
                   <span>{section.manager.name}</span>
                 </div>
               )}
             </div>
 
-            <div className="flex gap-2 pt-4 border-t">
+            <div className="flex gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
               <PermissionGate permission="sections.update">
                 <button
                   onClick={() => handleEdit(section)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700"
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700"
                 >
                   <Edit2 className="w-4 h-4" />
                   Editar
@@ -221,7 +209,7 @@ const Sections = () => {
               <PermissionGate permission="sections.delete">
                 <button
                   onClick={() => handleDelete(section.id)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-red-200 text-red-600 rounded-lg hover:bg-red-50"
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
                 >
                   <Trash2 className="w-4 h-4" />
                   Eliminar

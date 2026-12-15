@@ -199,13 +199,8 @@ const Users = () => {
       // Check if this is a client user (role starts with 'client-')
       if (resetPasswordUser.role && resetPasswordUser.role.startsWith('client-')) {
         // For client users, we need to use the client user API endpoint
-        let clientId = resetPasswordUser.clientId || resetPasswordUser.client_id
-        
-        // Temporary fix: if this is the specific user we know about, use the known client ID
-        if (resetPasswordUser.email === 'gegad90630@cucadas.com' && !clientId) {
-          clientId = '1063d7bc-8b90-4bef-a629-0b01487f57a2'
-        }
-        
+        const clientId = resetPasswordUser.clientId || resetPasswordUser.client_id
+
         if (!clientId) {
           showError('Erro', 'Informações do cliente não encontradas. Contacte o administrador do sistema.')
           return
@@ -234,7 +229,7 @@ const Users = () => {
       email: '',
       phone: '',
       password: '',
-      role: 'user-org',
+      role: 'agent',
       directionId: '',
       departmentId: '',
       sectionId: '',
@@ -247,10 +242,21 @@ const Users = () => {
     const roleObj = roles.find(r => r.value === role)
     return roleObj?.label || role
   }
-  
-  const getRoleColorFromState = (role) => {
+
+  const ROLE_BADGE_CLASSES = {
+    red: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
+    orange: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300',
+    blue: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
+    green: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+    purple: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
+    yellow: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
+    gray: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
+  }
+
+  const getRoleBadgeClass = (role) => {
     const roleObj = roles.find(r => r.value === role)
-    return roleObj?.color || 'gray'
+    const color = roleObj?.color || getRoleColor(role) || 'gray'
+    return ROLE_BADGE_CLASSES[color] || ROLE_BADGE_CLASSES.gray
   }
 
   const filteredUsers = users.filter(user => {
@@ -309,7 +315,8 @@ const Users = () => {
       </div>
 
       {/* Users Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-xl border overflow-hidden">
+      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50 dark:bg-gray-700">
             <tr>
@@ -344,7 +351,7 @@ const Users = () => {
                   </div>
                 </td>
                 <td className="px-6 py-4">
-                  <span className={`px-2 py-1 text-xs rounded-full bg-${getRoleColorFromState(user.role)}-100 text-${getRoleColorFromState(user.role)}-800`}>
+                  <span className={`px-2 py-1 text-xs rounded-full ${getRoleBadgeClass(user.role)}`}>
                     {getRoleLabel(user.role)}
                   </span>
                 </td>
@@ -416,6 +423,7 @@ const Users = () => {
             ))}
           </tbody>
         </table>
+        </div>
 
         {filteredUsers.length === 0 && (
           <div className="text-center py-12 text-gray-500">
@@ -472,7 +480,7 @@ const Users = () => {
                         value={formData.name}
                         onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                         required
-                        className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                        className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                         placeholder="Ex: João Silva"
                       />
                     </div>
@@ -489,7 +497,7 @@ const Users = () => {
                         value={formData.email}
                         onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                         required
-                        className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                        className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                         placeholder="joao.silva@empresa.com"
                       />
                     </div>
@@ -505,7 +513,7 @@ const Users = () => {
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                       placeholder="+244 9XX XXX XXX"
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                     />
                   </div>
                 </div>
@@ -523,7 +531,7 @@ const Users = () => {
                       value={formData.role}
                       onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                       required
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                     >
                       {roles.map(role => (
                         <option key={role.value} value={role.value}>{role.label}</option>
@@ -550,7 +558,7 @@ const Users = () => {
                         required
                         minLength={6}
                         placeholder="Mínimo 6 caracteres"
-                        className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                        className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                       />
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Use uma password forte com letras, números e caracteres especiais</p>
                     </div>
@@ -574,7 +582,7 @@ const Users = () => {
                         departmentId: '',
                         sectionId: ''
                       })}
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                     >
                       <option value="">Nenhuma</option>
                       {directions.map((dir) => (
@@ -720,7 +728,7 @@ const Users = () => {
                     <p className="font-semibold text-gray-900 dark:text-white text-lg">{resetPasswordUser?.name}</p>
                     <p className="text-gray-500 text-base">{resetPasswordUser?.email}</p>
                     {resetPasswordUser?.role && (
-                      <span className={`inline-block mt-2 px-2 py-1 text-xs rounded-full bg-${getRoleColorFromState(resetPasswordUser.role)}-100 text-${getRoleColorFromState(resetPasswordUser.role)}-800`}>
+                      <span className={`inline-block mt-2 px-2 py-1 text-xs rounded-full ${getRoleBadgeClass(resetPasswordUser.role)}`}>
                         {getRoleLabel(resetPasswordUser.role)}
                       </span>
                     )}
@@ -744,7 +752,7 @@ const Users = () => {
                       onChange={(e) => setNewPassword(e.target.value)}
                       required
                       minLength={6}
-                      className="w-full min-w-[400px] px-4 py-3 pr-12 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 pr-12 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all text-base"
                       placeholder="Mínimo 6 caracteres"
                     />
                     <button

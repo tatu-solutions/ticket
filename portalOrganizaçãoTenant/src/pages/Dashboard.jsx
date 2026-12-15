@@ -3,9 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import { ticketService } from '../services/api'
 import { Ticket, Clock, CheckCircle, XCircle, TrendingUp } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { useThemeStore } from '../store/themeStore'
 
 const Dashboard = () => {
   const navigate = useNavigate()
+  const { theme } = useThemeStore()
+  const isDark = theme === 'dark'
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
 
@@ -121,10 +124,13 @@ const Dashboard = () => {
             <YAxis tick={{ fill: 'currentColor' }} />
             <Tooltip
               contentStyle={{
-                backgroundColor: 'var(--tw-bg-opacity)',
-                border: '1px solid #e5e7eb',
+                backgroundColor: isDark ? '#1f2937' : '#ffffff',
+                border: `1px solid ${isDark ? '#374151' : '#e5e7eb'}`,
                 borderRadius: '0.5rem',
+                color: isDark ? '#f3f4f6' : '#111827',
               }}
+              itemStyle={{ color: isDark ? '#e5e7eb' : '#111827' }}
+              labelStyle={{ color: isDark ? '#f9fafb' : '#111827', fontWeight: 600 }}
             />
             <Bar dataKey="valor" fill="#3b82f6" radius={[8, 8, 0, 0]} />
           </BarChart>

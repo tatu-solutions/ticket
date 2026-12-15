@@ -99,6 +99,37 @@ export const showToast = (message, icon = 'success') => {
   })
 }
 
+// Prompt de texto com suporte a dark mode (retorna string ou null se cancelado)
+export const promptInput = async ({
+  title = 'Introduza um valor',
+  text = '',
+  inputPlaceholder = '',
+  inputValue = '',
+  confirmText = 'Confirmar',
+  cancelText = 'Cancelar',
+  required = false,
+  requiredMessage = 'Este campo é obrigatório',
+} = {}) => {
+  const result = await Swal.fire({
+    title,
+    text,
+    input: 'text',
+    inputPlaceholder,
+    inputValue,
+    showCancelButton: true,
+    confirmButtonText: confirmText,
+    cancelButtonText: cancelText,
+    reverseButtons: true,
+    inputValidator: required
+      ? (value) => (!value || !value.trim() ? requiredMessage : null)
+      : undefined,
+    ...getSwalConfig()
+  })
+
+  if (!result.isConfirmed) return null
+  return typeof result.value === 'string' ? result.value.trim() : ''
+}
+
 // Alerta de loading
 export const showLoading = (title = 'A processar...') => {
   Swal.fire({

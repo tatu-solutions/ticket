@@ -721,7 +721,7 @@ const HoursBank = () => {
                       value={formData.clientId}
                       onChange={(e) => setFormData({ ...formData, clientId: e.target.value })}
                       required
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                     >
                       <option value="">Selecione um cliente</option>
                       {clients.map(client => (
@@ -739,7 +739,7 @@ const HoursBank = () => {
                       value={formData.totalHours}
                       onChange={(e) => setFormData({ ...formData, totalHours: e.target.value })}
                       required
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                       placeholder="Ex: 40"
                     />
                   </div>
@@ -750,7 +750,7 @@ const HoursBank = () => {
                       type="text"
                       value={formData.packageType}
                       onChange={(e) => setFormData({ ...formData, packageType: e.target.value })}
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                       placeholder="Ex: Premium 50h"
                     />
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Identificação do tipo de pacote contratado</p>

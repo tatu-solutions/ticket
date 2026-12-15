@@ -3,6 +3,7 @@ import { Plus, Edit2, Trash2, BookOpen, Eye, Search, X, Save, FileText, FolderOp
 import api from '../services/api'
 import toast from 'react-hot-toast'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
+import { sanitizeHtml, stripHtmlSafe } from '../utils/sanitizeHtml'
 import Modal from '../components/Modal'
 import RichTextEditor from '../components/RichTextEditor'
 import PermissionGate from '../components/PermissionGate'
@@ -14,6 +15,7 @@ const Knowledge = () => {
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingArticle, setEditingArticle] = useState(null)
+  const [viewingArticle, setViewingArticle] = useState(null)
   const [search, setSearch] = useState('')
   const [formData, setFormData] = useState({
     title: '',
@@ -84,13 +86,8 @@ const Knowledge = () => {
     setEditingArticle(null)
   }
 
-  // Função para extrair texto limpo do HTML
-  const stripHtml = (html) => {
-    if (!html) return '';
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    return tmp.textContent || tmp.innerText || '';
-  };
+  // Função segura para extrair texto limpo do HTML via DOMParser
+  const stripHtml = (html) => stripHtmlSafe(html)
 
   // Função para obter excerpt do artigo
   const getExcerpt = (article) => {
@@ -156,8 +153,22 @@ const Knowledge = () => {
               {/* Header do Card */}
               <div className="p-5">
                 <div className="flex items-start justify-between gap-3 mb-3">
-                  <h3 className="font-semibold text-lg line-clamp-2 flex-1">{article.title}</h3>
+                  <button
+                    type="button"
+                    onClick={() => setViewingArticle(article)}
+                    className="font-semibold text-lg line-clamp-2 flex-1 text-left hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                  >
+                    {article.title}
+                  </button>
                   <div className="flex gap-1 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewingArticle(article)}
+                      className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+                      title="Ler artigo"
+                    >
+                      <Eye className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                    </button>
                     <PermissionGate permission="knowledge.update">
                       <button 
                         onClick={() => { 
@@ -464,6 +475,67 @@ const Knowledge = () => {
             </div>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal de Leitura do Artigo (somente leitura para qualquer utilizador com knowledge.view) */}
+      <Modal isOpen={Boolean(viewingArticle)} onClose={() => setViewingArticle(null)}>
+        {viewingArticle && (
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="bg-gradient-to-r from-primary-500 to-primary-600 text-white px-6 py-4 flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <BookOpen className="w-5 h-5 shrink-0" />
+                  <span className="break-words">{viewingArticle.title}</span>
+                </h2>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-primary-100 mt-1.5">
+                  {viewingArticle.catalogCategory?.name && (
+                    <span>Categoria: {viewingArticle.catalogCategory.name}</span>
+                  )}
+                  <span>Autor: {viewingArticle.author?.name || viewingArticle.authorOrgUser?.name || 'Anónimo'}</span>
+                  <span>{viewingArticle.viewCount || 0} visualizações</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingArticle(null)}
+                className="p-2 hover:bg-white/20 rounded-lg transition-colors shrink-0"
+                title="Fechar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-6 space-y-4">
+              {viewingArticle.tags && viewingArticle.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {viewingArticle.tags.map((tag, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-0.5 text-xs bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 rounded"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div
+                className="prose prose-sm sm:prose dark:prose-invert max-w-none text-gray-800 dark:text-gray-200 break-words"
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(viewingArticle.content) }}
+              />
+            </div>
+
+            <div className="bg-gray-50 dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 px-6 py-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingArticle(null)}
+                className="px-5 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 font-medium transition-colors"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   )

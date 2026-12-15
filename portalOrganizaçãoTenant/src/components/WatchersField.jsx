@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X, Plus, Mail } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 const WatchersField = ({ watchers = [], onChange, placeholder = "Digite emails para notificar..." }) => {
   const [inputValue, setInputValue] = useState('');
@@ -10,14 +11,14 @@ const WatchersField = ({ watchers = [], onChange, placeholder = "Digite emails p
     
     // Validar email simples
     if (!email || !email.includes('@') || !email.includes('.')) {
-      alert('Digite um email válido');
+      toast.error('Digite um email válido');
       return;
     }
 
     // Evitar duplicatas
     const existingEmails = watchers.map(w => typeof w === 'string' ? w : w.email);
     if (existingEmails.includes(email)) {
-      alert('Este email já foi adicionado');
+      toast.error('Este email já foi adicionado');
       return;
     }
 

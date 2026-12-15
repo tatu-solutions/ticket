@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import api from '../../services/api';
+import { confirmAction } from '../../utils/alerts';
 
 const STATUS_BADGES = {
   sent: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
@@ -104,9 +105,12 @@ const EmailLogsDnsTab = ({ defaultDomain = '' }) => {
   };
 
   const handlePurgeQueue = async () => {
-    if (!window.confirm('Cancelar todos os emails falhados na fila de reenvio automático? Eles não voltarão a ser enviados.')) {
-      return;
-    }
+    const confirmed = await confirmAction(
+      'Limpar fila de reenvio?',
+      'Cancelar todos os emails falhados na fila de reenvio automático? Eles não voltarão a ser enviados.',
+      'Sim, cancelar fila'
+    );
+    if (!confirmed) return;
     try {
       setPurgingQueue(true);
       const { data } = await api.post('/settings/email/logs/purge-queue');
@@ -179,23 +183,7 @@ const EmailLogsDnsTab = ({ defaultDomain = '' }) => {
                 const badge = DNS_BADGES[item.status] || DNS_BADGES.missing;
                 const Icon = badge.icon;
 
-                const handlePurgeQueue = async () => {
-    if (!window.confirm('Cancelar todos os emails falhados na fila de reenvio automático? Eles não voltarão a ser enviados.')) {
-      return;
-    }
-    try {
-      setPurgingQueue(true);
-      const { data } = await api.post('/settings/email/logs/purge-queue');
-      toast.success(data.message || 'Fila de reenvio limpa com sucesso!');
-      await loadLogs();
-    } catch (error) {
-      toast.error(error?.response?.data?.error || 'Erro ao limpar fila de reenvio');
-    } finally {
-      setPurgingQueue(false);
-    }
-  };
-
-  return (
+                return (
                   <div
                     key={key}
                     className="p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30 space-y-1.5"

@@ -141,6 +141,7 @@ const Licenses = () => {
 
       {/* Licenses List */}
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50 dark:bg-gray-700">
             <tr>
@@ -258,6 +259,7 @@ const Licenses = () => {
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

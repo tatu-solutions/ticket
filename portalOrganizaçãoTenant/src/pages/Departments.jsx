@@ -53,28 +53,16 @@ const Departments = () => {
     }
     
     try {
-      // Construir payload apenas com campos preenchidos
+      // Construir payload preservando limpeza de campos opcionais na edição
       const payload = {
-        name: formData.name,
+        name: formData.name.trim(),
         directionId: formData.directionId,
-        isActive: formData.isActive
+        isActive: formData.isActive,
+        description: formData.description?.trim() || (editingDepartment ? null : undefined),
+        code: formData.code?.trim() || (editingDepartment ? null : undefined),
+        email: formData.email?.trim() || (editingDepartment ? null : undefined),
+        managerId: formData.managerId?.trim() || (editingDepartment ? null : undefined),
       }
-      
-      // Adicionar campos opcionais apenas se preenchidos
-      if (formData.description && formData.description.trim()) {
-        payload.description = formData.description
-      }
-      if (formData.code && formData.code.trim()) {
-        payload.code = formData.code
-      }
-      if (formData.email && formData.email.trim()) {
-        payload.email = formData.email
-      }
-      if (formData.managerId && formData.managerId.trim()) {
-        payload.managerId = formData.managerId
-      }
-
-      console.log('📤 Enviando payload:', payload)
 
       if (editingDepartment) {
         await api.put(`/departments/${editingDepartment.id}`, payload)
@@ -179,18 +167,18 @@ const Departments = () => {
       {/* Departments Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {departments.map((dept) => (
-          <div key={dept.id} className="bg-white dark:bg-gray-800 rounded-xl border p-6 hover:shadow-lg transition-shadow">
+          <div key={dept.id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg transition-shadow">
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
                 <div className="p-3 bg-primary-100 dark:bg-primary-900/20 rounded-lg">
-                  <Building2 className="w-6 h-6 text-primary-600" />
+                  <Building2 className="w-6 h-6 text-primary-600 dark:text-primary-400" />
                 </div>
                 <div>
                   <h3 className="font-semibold text-lg">{dept.name}</h3>
-                  {dept.code && <span className="text-xs text-gray-500">#{dept.code}</span>}
+                  {dept.code && <span className="text-xs text-gray-500 dark:text-gray-400">#{dept.code}</span>}
                 </div>
               </div>
-              <span className={`px-2 py-1 text-xs rounded-full ${dept.isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+              <span className={`px-2 py-1 text-xs rounded-full ${dept.isActive ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'}`}>
                 {dept.isActive ? 'Ativo' : 'Inativo'}
               </span>
             </div>
@@ -201,29 +189,29 @@ const Departments = () => {
 
             <div className="space-y-2 mb-4 text-sm">
               {dept.direction && (
-                <div className="flex items-center gap-2 text-gray-600">
+                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
                   <Building2 className="w-4 h-4" />
                   <span>{dept.direction.name}</span>
                 </div>
               )}
               {dept.manager && (
-                <div className="flex items-center gap-2 text-gray-600">
+                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
                   <Users className="w-4 h-4" />
                   <span>{dept.manager.name}</span>
                 </div>
               )}
               {dept.sectionsCount > 0 && (
-                <div className="text-primary-600 font-medium">
+                <div className="text-primary-600 dark:text-primary-400 font-medium">
                   {dept.sectionsCount} secç{dept.sectionsCount === 1 ? 'ão' : 'ões'}
                 </div>
               )}
             </div>
 
-            <div className="flex gap-2 pt-4 border-t">
+            <div className="flex gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
               <PermissionGate permission="departments.update">
                 <button
                   onClick={() => handleEdit(dept)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700"
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700"
                 >
                   <Edit2 className="w-4 h-4" />
                   Editar
@@ -232,7 +220,7 @@ const Departments = () => {
               <PermissionGate permission="departments.delete">
                 <button
                   onClick={() => handleDelete(dept.id)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-red-200 text-red-600 rounded-lg hover:bg-red-50"
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
                 >
                   <Trash2 className="w-4 h-4" />
                   Eliminar

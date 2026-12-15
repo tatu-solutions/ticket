@@ -82,6 +82,16 @@ const colorClasses = {
   indigo: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300'
 }
 
+const iconColorClasses = {
+  blue: 'text-blue-600 dark:text-blue-400',
+  green: 'text-green-600 dark:text-green-400',
+  orange: 'text-orange-600 dark:text-orange-400',
+  purple: 'text-purple-600 dark:text-purple-400',
+  cyan: 'text-cyan-600 dark:text-cyan-400',
+  pink: 'text-pink-600 dark:text-pink-400',
+  indigo: 'text-indigo-600 dark:text-indigo-400'
+}
+
 /**
  * Format file size for display
  */
@@ -435,7 +445,7 @@ const ReportHistory = () => {
                   >
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center gap-2">
-                        <Icon className={`w-4 h-4 ${expired ? 'text-gray-400' : `text-${typeInfo.color}-600`}`} />
+                        <Icon className={`w-4 h-4 ${expired ? 'text-gray-400' : (iconColorClasses[typeInfo.color] || 'text-gray-600 dark:text-gray-400')}`} />
                         <span className={`px-2 py-1 text-xs font-medium rounded-full ${colorClasses[typeInfo.color]}`}>
                           {typeInfo.name}
                         </span>

@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { 
+  ConfigProvider,
+  theme as antdTheme,
   Card, 
   Table, 
   Button, 
@@ -31,7 +33,8 @@ import {
   ShopOutlined
 } from '@ant-design/icons';
 import rbacService from '../../services/rbacService';
-import clientService from '../../services/clientService'; // Assumindo que existe
+import clientService from '../../services/clientService';
+import { useThemeStore } from '../../store/themeStore';
 
 const { Title, Text } = Typography;
 const { Panel } = Collapse;
@@ -42,6 +45,8 @@ const { Option } = Select;
  * Gerente/Supervisor pode gerir roles da ORGANIZAÇÃO + roles dos CLIENTES
  */
 const RoleManagement = () => {
+  const { theme } = useThemeStore();
+  const isDark = theme === 'dark';
   const [loading, setLoading] = useState(false);
   const [roles, setRoles] = useState([]);
   const [clients, setClients] = useState([]);
@@ -330,6 +335,11 @@ const RoleManagement = () => {
   ];
 
   return (
+    <ConfigProvider
+      theme={{
+        algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+      }}
+    >
     <div style={{ padding: '24px' }}>
       <Card>
         <Space direction="vertical" style={{ width: '100%' }} size="large">
@@ -610,6 +620,7 @@ const RoleManagement = () => {
         )}
       </Modal>
     </div>
+    </ConfigProvider>
   );
 };
 

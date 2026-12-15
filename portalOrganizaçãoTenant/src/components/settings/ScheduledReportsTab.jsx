@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Mail, Plus, Trash2, Play, Clock } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import { confirmDelete } from '../../utils/alerts'
 
 const REPORT_TYPES = [
   { value: 'tickets_summary', label: 'Resumo Executivo de Tickets' },
@@ -98,7 +99,8 @@ const ScheduledReportsTab = () => {
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Remover este agendamento de relatório?')) return
+    const confirmed = await confirmDelete('Remover agendamento?', 'Este relatório deixará de ser enviado automaticamente.')
+    if (!confirmed) return
     try {
       await api.delete(`/itsm/scheduled-reports/${id}`)
       toast.success('Agendamento removido')

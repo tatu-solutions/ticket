@@ -25,6 +25,7 @@ const Inventory = () => {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterSource, setFilterSource] = useState(''); // 'agent' ou 'web'
@@ -33,8 +34,15 @@ const Inventory = () => {
   const [pagination, setPagination] = useState(null);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
     loadData();
-  }, [page, filterType, filterStatus, filterSource, searchTerm, selectedClient]);
+  }, [page, filterType, filterStatus, filterSource, debouncedSearch, selectedClient]);
 
   const loadData = async () => {
     setLoading(true);
@@ -47,7 +55,7 @@ const Inventory = () => {
           type: filterType || undefined,
           status: filterStatus || undefined,
           source: filterSource || undefined,
-          search: searchTerm || undefined,
+          search: debouncedSearch || undefined,
           clientId: selectedClient || undefined
         })
       ]);
@@ -83,6 +91,20 @@ const Inventory = () => {
       case 'retired': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
       default: return 'bg-gray-100 text-gray-800';
     }
+  };
+
+  const getTypeLabel = (type) => {
+    const labels = {
+      desktop: 'Desktop',
+      laptop: 'Laptop',
+      server: 'Servidor',
+      tablet: 'Tablet',
+      smartphone: 'Smartphone',
+      printer: 'Impressora',
+      network_device: 'Dispositivo de Rede',
+      other: 'Outro'
+    };
+    return labels[type] || type || '-';
   };
 
   const getStatusLabel = (status) => {
@@ -249,7 +271,7 @@ const Inventory = () => {
               <input
                 type="text"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
                 placeholder="Nome, hostname, série..."
                 className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700"
               />
@@ -260,7 +282,7 @@ const Inventory = () => {
             <label className="block text-sm font-medium mb-2">Tipo</label>
             <select
               value={filterType}
-              onChange={(e) => setFilterType(e.target.value)}
+              onChange={(e) => { setFilterType(e.target.value); setPage(1); }}
               className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700"
             >
               <option value="">Todos</option>
@@ -278,7 +300,7 @@ const Inventory = () => {
             <label className="block text-sm font-medium mb-2">Status</label>
             <select
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
+              onChange={(e) => { setFilterStatus(e.target.value); setPage(1); }}
               className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700"
             >
               <option value="">Todos</option>
@@ -293,7 +315,7 @@ const Inventory = () => {
             <label className="block text-sm font-medium mb-2">Fonte</label>
             <select
               value={filterSource}
-              onChange={(e) => setFilterSource(e.target.value)}
+              onChange={(e) => { setFilterSource(e.target.value); setPage(1); }}
               className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700"
             >
               <option value="">Todas</option>
@@ -310,6 +332,7 @@ const Inventory = () => {
                 setFilterStatus('');
                 setFilterSource('');
                 setSelectedClient('');
+                setPage(1);
               }}
               className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-lg font-medium transition-colors"
             >
@@ -321,6 +344,7 @@ const Inventory = () => {
 
       {/* Assets List */}
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50 dark:bg-gray-700">
             <tr>
@@ -331,7 +355,7 @@ const Inventory = () => {
                 Asset
               </th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                Tipo
+                Tipo / Modelo
               </th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 Especificações
@@ -340,7 +364,7 @@ const Inventory = () => {
                 Status
               </th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                Última Visto
+                Último Acesso
               </th>
               <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 Ações
@@ -396,8 +420,12 @@ const Inventory = () => {
                     </div>
                   </td>
                   <td className="px-6 py-4 text-sm">
-                    {asset.manufacturer && <p className="font-medium">{asset.manufacturer}</p>}
-                    <p className="text-gray-500 dark:text-gray-400">{asset.model}</p>
+                    <p className="font-medium text-gray-900 dark:text-gray-100">{getTypeLabel(asset.type)}</p>
+                    {(asset.manufacturer || asset.model) && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {[asset.manufacturer, asset.model].filter(Boolean).join(' • ')}
+                      </p>
+                    )}
                   </td>
                   <td className="px-6 py-4 text-sm">
                     <div className="space-y-1">
@@ -437,6 +465,7 @@ const Inventory = () => {
             )}
           </tbody>
         </table>
+        </div>
 
         {/* Pagination */}
         {pagination && pagination.pages > 1 && (

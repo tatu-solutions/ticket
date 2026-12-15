@@ -74,12 +74,23 @@ const Header = ({ toggleSidebar }) => {
 
                   const roleLabels = {
                     'super-admin': 'Super Admin',
+                    'provider-admin': 'Admin Provider',
+                    'admin': 'Admin Org',
                     'org-admin': 'Admin Org',
+                    'org-manager': 'Gestor',
+                    'org-technician': 'Técnico',
+                    'supervisor': 'Supervisor',
+                    'gerente': 'Gestor',
+                    'technician': 'Técnico',
+                    'tecnico': 'Técnico',
+                    'agent': 'Agente',
+                    'agente': 'Agente',
                     'client-admin': 'Admin Cliente',
-                    'agent': 'Agente'
+                    'client-manager': 'Gestor Cliente',
+                    'client-user': 'Utilizador Cliente'
                   }
 
-                  return roleLabels[user.role] || 'Utilizador'
+                  return roleLabels[user.role] || user.role || 'Utilizador'
                 })()}
               </p>
             </div>

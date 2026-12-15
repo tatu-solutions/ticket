@@ -21,6 +21,7 @@ import {
 import { format, isPast, isToday } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
+import { promptInput } from '../utils/alerts'
 import { 
   getTasks,
   getPhases,
@@ -198,9 +199,17 @@ const ProjectKanban = () => {
   const handleToggleBlocked = async (e, task) => {
     e.stopPropagation()
     const nextBlocked = !task.isBlocked
-    const blockedReason = nextBlocked
-      ? window.prompt('Motivo do bloqueio (opcional):', task.blockedReason || '') || 'Bloqueada'
-      : null
+    let blockedReason = null
+    if (nextBlocked) {
+      const reason = await promptInput({
+        title: 'Sinalizar tarefa como bloqueada',
+        inputPlaceholder: 'Motivo do bloqueio (opcional)',
+        inputValue: task.blockedReason || '',
+        confirmText: 'Bloquear tarefa',
+      })
+      if (reason === null) return
+      blockedReason = reason || 'Bloqueada'
+    }
     try {
       await updateTaskMethodology(projectId, task.id, { isBlocked: nextBlocked, blockedReason })
       toast.success(nextBlocked ? 'Tarefa sinalizada como bloqueada' : 'Bloqueio removido')

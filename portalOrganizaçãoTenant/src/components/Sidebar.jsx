@@ -129,9 +129,9 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
 
   // Submenu de Relatórios
   const reportsSubmenu = [
-    { path: '/reports/dashboard', icon: LayoutDashboard, label: 'Dashboard', permission: 'reports.read' },
-    { path: '/reports/analytics', icon: TrendingUp, label: 'Análises Avançadas', permission: 'reports.read' },
-    { path: '/reports/time', icon: Clock, label: 'Relatórios de Horas', permission: 'reports.read' },
+    { path: '/reports/dashboard', icon: LayoutDashboard, label: 'Dashboard', permission: 'reports.view' },
+    { path: '/reports/analytics', icon: TrendingUp, label: 'Análises Avançadas', permission: 'reports.view' },
+    { path: '/reports/time', icon: Clock, label: 'Relatórios de Horas', permission: 'reports.view' },
     { path: '/reports', icon: BarChart3, label: 'Relatórios Avançados', permission: 'reports.view' },
   ]
 
@@ -159,7 +159,18 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
   const filteredStructureSubmenu = useMemo(() => filterByPermission(structureSubmenu), [filterByPermission])
   const filteredSystemSubmenu = useMemo(() => filterByPermission(systemSubmenu), [filterByPermission])
   const filteredOtherMenuItems = useMemo(() => filterByPermission(otherMenuItems), [filterByPermission])
+  const filteredBottomMenuItems = useMemo(() => filterByPermission(bottomMenuItems), [filterByPermission])
   const canViewClients = useMemo(() => hasPermission(clientsMenuItem.permission), [hasPermission])
+
+  // Ao clicar num grupo quando a sidebar desktop está recolhida, expande e abre o grupo
+  const toggleGroup = (isGroupOpen, setGroupOpen) => {
+    if (!isOpen && !isMobile) {
+      setIsOpen(true)
+      setGroupOpen(true)
+      return
+    }
+    setGroupOpen(!isGroupOpen)
+  }
 
   const isActive = (path) => {
     if (path === '/') return location.pathname === '/'
@@ -248,7 +259,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           {filteredProjectsSubmenu.length > 0 && (
           <div className="space-y-1">
             <button
-              onClick={() => setProjectsOpen(!projectsOpen)}
+              onClick={() => toggleGroup(projectsOpen, setProjectsOpen)}
+              title={!isOpen && !isMobile ? 'Projetos' : ''}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 location.pathname.startsWith('/projects')
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -290,7 +302,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           {filteredReportsSubmenu.length > 0 && (
           <div className="space-y-1">
             <button
-              onClick={() => setReportsOpen(!reportsOpen)}
+              onClick={() => toggleGroup(reportsOpen, setReportsOpen)}
+              title={!isOpen && !isMobile ? 'Relatórios' : ''}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 location.pathname.startsWith('/reports')
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -332,7 +345,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           {filteredCatalogSubmenu.length > 0 && (
           <div className="space-y-1">
             <button
-              onClick={() => setCatalogOpen(!catalogOpen)}
+              onClick={() => toggleGroup(catalogOpen, setCatalogOpen)}
+              title={!isOpen && !isMobile ? 'Catálogo de Serviços' : ''}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 isGroupActive(filteredCatalogSubmenu)
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -374,7 +388,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           {filteredInventorySubmenu.length > 0 && (
           <div className="space-y-1">
             <button
-              onClick={() => setInventoryOpen(!inventoryOpen)}
+              onClick={() => toggleGroup(inventoryOpen, setInventoryOpen)}
+              title={!isOpen && !isMobile ? 'Inventário' : ''}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 isGroupActive(filteredInventorySubmenu)
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -416,6 +431,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           {canViewClients && (
             <Link
               to={clientsMenuItem.path}
+              onClick={handleLinkClick}
+              title={!isOpen && !isMobile ? clientsMenuItem.label : ''}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 isActive(clientsMenuItem.path)
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -423,7 +440,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
               }`}
             >
               <clientsMenuItem.icon className="w-5 h-5 flex-shrink-0" />
-              {isOpen && <span className="font-medium">{clientsMenuItem.label}</span>}
+              {(isOpen || isMobile) && <span className="font-medium">{clientsMenuItem.label}</span>}
             </Link>
           )}
 
@@ -431,7 +448,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           {filteredStructureSubmenu.length > 0 && (
           <div className="space-y-1">
             <button
-              onClick={() => setStructureOpen(!structureOpen)}
+              onClick={() => toggleGroup(structureOpen, setStructureOpen)}
+              title={!isOpen && !isMobile ? 'Estrutura Organizacional' : ''}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 isGroupActive(filteredStructureSubmenu)
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -477,7 +495,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
             <Link
               key={item.path}
               to={item.path}
-                    onClick={handleLinkClick}
+              onClick={handleLinkClick}
+              title={!isOpen && !isMobile ? item.label : ''}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 isActive(item.path)
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -485,7 +504,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
               }`}
             >
               <item.icon className="w-5 h-5 flex-shrink-0" />
-              {isOpen && <span className="font-medium">{item.label}</span>}
+              {(isOpen || isMobile) && <span className="font-medium">{item.label}</span>}
             </Link>
           ))}
 
@@ -516,7 +535,8 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           {filteredSystemSubmenu.length > 0 && (
           <div className="space-y-1">
             <button
-              onClick={() => setSystemOpen(!systemOpen)}
+              onClick={() => toggleGroup(systemOpen, setSystemOpen)}
+              title={!isOpen && !isMobile ? 'Sistema' : ''}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 isGroupActive(filteredSystemSubmenu)
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -555,11 +575,12 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           )}
 
           {/* Menu Inferior (Configurações) */}
-          {bottomMenuItems.map((item) => (
+          {filteredBottomMenuItems.map((item) => (
             <Link
               key={item.path}
               to={item.path}
-                    onClick={handleLinkClick}
+              onClick={handleLinkClick}
+              title={!isOpen && !isMobile ? item.label : ''}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
                 isActive(item.path)
                   ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
@@ -567,7 +588,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
               }`}
             >
               <item.icon className="w-5 h-5 flex-shrink-0" />
-              {isOpen && <span className="font-medium">{item.label}</span>}
+              {(isOpen || isMobile) && <span className="font-medium">{item.label}</span>}
             </Link>
           ))}
         </nav>

@@ -246,7 +246,7 @@ const SLAs = () => {
                       value={formData.name} 
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })} 
                       required 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
                       placeholder="Ex: SLA Prioridade Média" 
                     />
                   </div>
@@ -260,7 +260,7 @@ const SLAs = () => {
                       value={formData.priority} 
                       onChange={(e) => setFormData({ ...formData, priority: e.target.value })} 
                       required 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
                     >
                       {priorities.length === 0 ? (
                         <option value="">Nenhuma prioridade disponível</option>
@@ -290,7 +290,7 @@ const SLAs = () => {
                       onChange={(e) => setFormData({ ...formData, responseTimeMinutes: parseInt(e.target.value) })} 
                       required 
                       min="1" 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
                       placeholder="60"
                     />
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">Tempo máximo para a primeira resposta ao ticket</p>
@@ -304,7 +304,7 @@ const SLAs = () => {
                       onChange={(e) => setFormData({ ...formData, resolutionTimeMinutes: parseInt(e.target.value) })} 
                       required 
                       min="1" 
-                      className="w-full min-w-[500px] px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
+                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base" 
                       placeholder="480"
                     />
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">Tempo máximo para resolver completamente o ticket</p>

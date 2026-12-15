@@ -275,22 +275,50 @@ const Tickets = () => {
   }
 
   const getPriorityBadge = (priorityName) => {
-    // Buscar prioridade dinâmica
+    if (!priorityName) return null
+    const normalizeKey = (value) =>
+      String(value)
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+
+    const normalized = normalizeKey(priorityName)
+
+    // Buscar prioridade dinâmica (ignorando acentos/capitalização)
     const priority = priorities.find(p =>
-      p.name.toLowerCase() === priorityName.toLowerCase()
+      normalizeKey(p.name) === normalized
     )
 
-    // Cores padrão para compatibilidade
+    // Cores e rótulos padrão para compatibilidade
     const defaultColors = {
-      'baixa': '#10B981',
-      'media': '#3B82F6',
-      'média': '#3B82F6',
-      'alta': '#F59E0B',
-      'urgente': '#EF4444'
+      baixa: '#10B981',
+      low: '#10B981',
+      media: '#3B82F6',
+      medium: '#3B82F6',
+      alta: '#F59E0B',
+      high: '#F59E0B',
+      urgente: '#EF4444',
+      urgent: '#EF4444',
+      critica: '#DC2626',
+      critical: '#DC2626'
     }
 
-    const color = priority?.color || defaultColors[priorityName.toLowerCase()] || '#6B7280'
-    const displayName = priority?.name || priorityName
+    const defaultLabels = {
+      baixa: 'Baixa',
+      low: 'Baixa',
+      media: 'Média',
+      medium: 'Média',
+      alta: 'Alta',
+      high: 'Alta',
+      urgente: 'Urgente',
+      urgent: 'Urgente',
+      critica: 'Crítica',
+      critical: 'Crítica'
+    }
+
+    const color = priority?.color || defaultColors[normalized] || '#6B7280'
+    const displayName = priority?.name || defaultLabels[normalized] || priorityName
 
     return (
       <span
@@ -474,23 +502,28 @@ const Tickets = () => {
       {savedSearches.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {savedSearches.map((saved) => (
-            <button
+            <div
               key={saved.id}
-              onClick={() => handleLoadSavedSearch(saved.filters)}
-              className="group flex items-center gap-2 px-3 py-1.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-300 rounded-lg hover:bg-primary-100 dark:hover:bg-primary-900/30 transition-colors"
+              className="group inline-flex items-center gap-1 px-3 py-1.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-300 rounded-lg hover:bg-primary-100 dark:hover:bg-primary-900/30 transition-colors"
             >
-              <Search className="w-3 h-3" />
-              <span className="text-sm font-medium">{saved.name}</span>
               <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDeleteSavedSearch(saved.id);
-                }}
-                className="opacity-0 group-hover:opacity-100 ml-1"
+                type="button"
+                onClick={() => handleLoadSavedSearch(saved.filters)}
+                className="flex items-center gap-2 text-sm font-medium"
+              >
+                <Search className="w-3 h-3" />
+                <span>{saved.name}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteSavedSearch(saved.id)}
+                className="opacity-70 group-hover:opacity-100 ml-1 p-0.5 rounded hover:bg-primary-200 dark:hover:bg-primary-800/50"
+                title="Remover pesquisa guardada"
+                aria-label={`Remover pesquisa ${saved.name}`}
               >
                 <X className="w-3 h-3" />
               </button>
-            </button>
+            </div>
           ))}
         </div>
       )}

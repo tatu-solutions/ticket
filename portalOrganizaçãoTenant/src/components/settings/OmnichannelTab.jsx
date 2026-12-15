@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import { confirmDelete } from '../../utils/alerts'
 
 const CHANNEL_TYPES = [
   { value: 'slack', label: 'Slack (Incoming Webhook)', hint: 'https://hooks.slack.com/services/...' },
@@ -119,7 +120,8 @@ const OmnichannelTab = () => {
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Remover este canal Omnichannel?')) return
+    const confirmed = await confirmDelete('Remover canal Omnichannel?', 'Este canal deixará de receber notificações.')
+    if (!confirmed) return
     try {
       await api.delete(`/settings/omnichannel/${id}`)
       toast.success('Canal removido')

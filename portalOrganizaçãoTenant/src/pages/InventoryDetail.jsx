@@ -110,6 +110,18 @@ const InventoryDetail = () => {
     }
   };
 
+  const getStatusLabel = (status) => {
+    const labels = {
+      active: 'Ativo',
+      inactive: 'Inativo',
+      maintenance: 'Manutenção',
+      retired: 'Retirado',
+      lost: 'Perdido',
+      stolen: 'Roubado'
+    };
+    return labels[status] || status;
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -149,7 +161,7 @@ const InventoryDetail = () => {
       {/* Status Badge */}
       <div className="flex items-center gap-3">
         <span className={`px-4 py-2 rounded-full text-sm font-medium ${getStatusColor(asset.status)}`}>
-          {asset.status}
+          {getStatusLabel(asset.status)}
         </span>
         {asset.assetTag && (
           <span className="px-4 py-2 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 rounded-full text-sm font-medium">
@@ -215,7 +227,7 @@ const InventoryDetail = () => {
                     <p className="font-medium mt-1">{asset.osArchitecture || '-'}</p>
                   </div>
                   <div>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">Última Visto</p>
+                    <p className="text-sm text-gray-600 dark:text-gray-400">Último Acesso</p>
                     <p className="font-medium mt-1">
                       {asset.lastSeen
                         ? new Date(asset.lastSeen).toLocaleString('pt-PT')

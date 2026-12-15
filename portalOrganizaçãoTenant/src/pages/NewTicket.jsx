@@ -24,6 +24,7 @@ const NewTicket = () => {
   const [selectedItem, setSelectedItem] = useState(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
   const [showRequestModal, setShowRequestModal] = useState(false)
   const [formData, setFormData] = useState({})
   
@@ -74,12 +75,22 @@ const NewTicket = () => {
   }, [currentCategory, categoryTree])
 
   /**
-   * Reload items when search changes
+   * Reload items when search changes (with debounce and restore on clear)
    */
   useEffect(() => {
-    if (effectiveAccess !== null && !hasNoAccess && searchTerm) {
-      loadItems(currentCategory?.id)
-    }
+    if (effectiveAccess === null || hasNoAccess) return
+
+    const timer = setTimeout(() => {
+      if (searchTerm.trim()) {
+        loadItems(currentCategory?.id)
+      } else if (currentCategory) {
+        loadItems(currentCategory.id)
+      } else {
+        setItems([])
+      }
+    }, 250)
+
+    return () => clearTimeout(timer)
   }, [searchTerm])
 
   /**
@@ -253,7 +264,9 @@ const NewTicket = () => {
    */
   const handleSubmitRequest = async (e) => {
     e.preventDefault()
+    if (submitting || !selectedItem) return
 
+    setSubmitting(true)
     try {
       // Preparar dados completos
       const requestData = {
@@ -302,6 +315,8 @@ const NewTicket = () => {
           confirmButtonColor: '#6366f1'
         })
       }
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -977,10 +992,15 @@ const NewTicket = () => {
                 </button>
                 <button
                   type="submit"
+                  disabled={submitting}
                   onClick={handleSubmitRequest}
-                  className="flex-1 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors font-medium"
+                  className="flex-1 px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors font-medium"
                 >
-                  {selectedItem.requiresApproval ? 'Enviar para Aprovação' : 'Criar Ticket'}
+                  {submitting
+                    ? 'A enviar...'
+                    : selectedItem.requiresApproval
+                      ? 'Enviar para Aprovação'
+                      : 'Criar Ticket'}
                 </button>
               </div>
             </div>

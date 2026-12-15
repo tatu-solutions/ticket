@@ -14,6 +14,14 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import { confirmDelete } from '../utils/alerts'
+
+const PRIORITY_META = {
+  low: { label: 'Baixa', cls: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' },
+  medium: { label: 'Média', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' },
+  high: { label: 'Alta', cls: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300' },
+  critical: { label: 'Crítica', cls: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
+}
 
 const STATUS_META = {
   open: { label: 'Aberto', cls: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
@@ -115,7 +123,8 @@ const Problems = () => {
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Remover este registo de problema?')) return
+    const confirmed = await confirmDelete('Remover problema?', 'Este registo de problema ITIL será eliminado.')
+    if (!confirmed) return
     try {
       await api.delete(`/itsm/problems/${id}`)
       toast.success('Problema removido')
@@ -244,6 +253,10 @@ const Problems = () => {
           <div className="divide-y divide-gray-200 dark:divide-gray-700">
             {problems.map((p) => {
               const st = STATUS_META[p.status] || STATUS_META.open
+              const pr = PRIORITY_META[String(p.priority || '').toLowerCase()] || {
+                label: p.priority || '-',
+                cls: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
+              }
               return (
                 <div key={p.id} className="p-5 space-y-3">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
@@ -251,7 +264,7 @@ const Problems = () => {
                       <div className="flex flex-wrap items-center gap-2 mb-1">
                         <span className="text-xs font-bold text-primary-600">{p.problemNumber}</span>
                         <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${st.cls}`}>{st.label}</span>
-                        <span className="px-2 py-0.5 text-xs rounded bg-gray-100 dark:bg-gray-700 uppercase">{p.priority}</span>
+                        <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${pr.cls}`}>{pr.label}</span>
                         {p.category && <span className="text-xs text-gray-500">{p.category}</span>}
                       </div>
                       <h3 className="text-base font-semibold">{p.title}</h3>

@@ -11,6 +11,7 @@ import {
   CheckCircle2
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { confirmDelete } from '../utils/alerts'
 import {
   getProjectRaid,
   createProjectRaidItem,
@@ -130,7 +131,8 @@ const ProjectRaidLog = ({ projectId }) => {
   }
 
   const handleDelete = async (raidId) => {
-    if (!window.confirm('Remover este item do RAID Log?')) return
+    const confirmed = await confirmDelete('Remover item RAID?', 'Este registo será removido permanentemente do RAID Log.')
+    if (!confirmed) return
     try {
       await deleteProjectRaidItem(projectId, raidId)
       toast.success('Item RAID removido')

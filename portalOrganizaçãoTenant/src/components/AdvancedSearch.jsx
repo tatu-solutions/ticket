@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Search, Filter, X, Save, BookmarkPlus } from 'lucide-react';
 import api from '../services/api';
 import CategoryTreeSelect from './CategoryTreeSelect';
+import { promptInput } from '../utils/alerts';
 
 const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -68,14 +69,14 @@ const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
       categoryId: '',
       departmentId: '',
       assigneeId: '',
-      requesterId: '',
+      clientId: '',
       dateFrom: '',
       dateTo: ''
     });
     onSearch({});
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const activeFilters = Object.entries(filters).reduce((acc, [key, value]) => {
       if (value) acc[key] = value;
       return acc;
@@ -85,7 +86,13 @@ const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
       return;
     }
 
-    const name = prompt('Nome da pesquisa:');
+    const name = await promptInput({
+      title: 'Guardar Pesquisa',
+      inputPlaceholder: 'Ex: Tickets urgentes em aberto',
+      confirmText: 'Guardar',
+      required: true,
+      requiredMessage: 'Informe um nome para a pesquisa'
+    });
     if (name) {
       onSaveSearch?.({ name, filters: activeFilters });
     }

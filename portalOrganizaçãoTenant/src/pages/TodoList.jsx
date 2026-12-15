@@ -16,6 +16,7 @@ import {
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import Swal from 'sweetalert2'
+import toast from 'react-hot-toast'
 import todoService from '../services/todoService'
 import TodoModal from '../components/TodoModal'
 import CollaboratorModal from '../components/CollaboratorModal'
@@ -172,21 +173,10 @@ export default function TodoList() {
 
     try {
       await todoService.update(todo.id, { status: newStatus })
-      Swal.fire({
-        icon: 'success',
-        title: 'Atualizado!',
-        text: 'Status atualizado com sucesso',
-        timer: 1500,
-        showConfirmButton: false
-      })
+      toast.success('Estado da tarefa atualizado')
     } catch (error) {
       console.error('Erro ao atualizar status:', error)
-      Swal.fire({
-        icon: 'error',
-        title: 'Erro',
-        text: 'Erro ao atualizar status',
-        confirmButtonColor: '#6366f1'
-      })
+      toast.error('Erro ao atualizar estado da tarefa')
       // Reverter em caso de erro
       setTodos(prevTodos => 
         prevTodos.map(t => 
@@ -259,21 +249,10 @@ export default function TodoList() {
 
     try {
       await todoService.move(todoId, { status: newStatus, order: 0 })
-      Swal.fire({
-        icon: 'success',
-        title: 'Movido!',
-        text: 'Tarefa movida com sucesso',
-        timer: 1500,
-        showConfirmButton: false
-      })
+      toast.success('Tarefa movida')
     } catch (error) {
       console.error('Erro ao mover tarefa:', error)
-      Swal.fire({
-        icon: 'error',
-        title: 'Erro',
-        text: 'Erro ao mover tarefa',
-        confirmButtonColor: '#6366f1'
-      })
+      toast.error('Erro ao mover tarefa')
       // Reverter em caso de erro
       setTodos(prevTodos => 
         prevTodos.map(t => 
@@ -497,6 +476,7 @@ export default function TodoList() {
       ) : (
         /* List View */
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-gray-50 dark:bg-gray-700">
               <tr>
@@ -609,6 +589,7 @@ export default function TodoList() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

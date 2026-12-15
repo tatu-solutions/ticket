@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import * as reportsService from '../services/reportsService';
 import BarChartComponent from '../components/charts/BarChartComponent';
-import LineChartComponent from '../components/charts/LineChartComponent';
 import { showError } from '../utils/alerts';
 
 const AdvancedAnalytics = () => {
@@ -27,16 +26,21 @@ const AdvancedAnalytics = () => {
     loadComparisonData();
   }, [periodDays]);
 
+  const calculatePercentageChange = (current, previous) => {
+    const cur = Number(current) || 0;
+    const prev = Number(previous) || 0;
+    if (prev === 0) return '0.0';
+    return (((cur - prev) / prev) * 100).toFixed(1);
+  };
+
   const loadComparisonData = async () => {
     setLoading(true);
     try {
-      const days = parseInt(periodDays);
+      const days = parseInt(periodDays, 10);
       
-      // Período atual
       const currentEnd = new Date();
       const currentStart = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
       
-      // Período anterior
       const previousEnd = new Date(currentStart.getTime() - 24 * 60 * 60 * 1000);
       const previousStart = new Date(previousEnd.getTime() - days * 24 * 60 * 60 * 1000);
 
@@ -50,7 +54,6 @@ const AdvancedAnalytics = () => {
         endDate: previousEnd.toISOString().split('T')[0]
       };
 
-      // Carregar dados dos dois períodos
       const [currentTickets, previousTickets, currentUsers, previousUsers] = await Promise.all([
         reportsService.getHoursByTicket(currentFilters),
         reportsService.getHoursByTicket(previousFilters),
@@ -68,24 +71,19 @@ const AdvancedAnalytics = () => {
         users: previousUsers
       });
 
-      // Calcular comparações
-      const hoursChange = calculatePercentageChange(
-        currentTickets.summary.totalHours,
-        previousTickets.summary.totalHours
-      );
+      const curHours = Number(currentTickets?.summary?.totalHours) || 0;
+      const prevHours = Number(previousTickets?.summary?.totalHours) || 0;
+      const curTickets = Number(currentTickets?.summary?.totalTickets) || 0;
+      const prevTickets = Number(previousTickets?.summary?.totalTickets) || 0;
+      const curUsersCount = Number(currentUsers?.summary?.totalUsers) || 0;
+      const prevUsersCount = Number(previousUsers?.summary?.totalUsers) || 0;
 
-      const ticketsChange = calculatePercentageChange(
-        currentTickets.summary.totalTickets,
-        previousTickets.summary.totalTickets
-      );
+      const hoursChange = calculatePercentageChange(curHours, prevHours);
+      const ticketsChange = calculatePercentageChange(curTickets, prevTickets);
+      const usersChange = calculatePercentageChange(curUsersCount, prevUsersCount);
 
-      const usersChange = calculatePercentageChange(
-        currentUsers.summary.totalUsers,
-        previousUsers.summary.totalUsers
-      );
-
-      const avgHoursPerTicketCurrent = currentTickets.summary.totalHours / currentTickets.summary.totalTickets;
-      const avgHoursPerTicketPrevious = previousTickets.summary.totalHours / previousTickets.summary.totalTickets;
+      const avgHoursPerTicketCurrent = curTickets > 0 ? curHours / curTickets : 0;
+      const avgHoursPerTicketPrevious = prevTickets > 0 ? prevHours / prevTickets : 0;
       const efficiencyChange = calculatePercentageChange(avgHoursPerTicketCurrent, avgHoursPerTicketPrevious);
 
       setComparison({
@@ -105,46 +103,42 @@ const AdvancedAnalytics = () => {
     }
   };
 
-  const calculatePercentageChange = (current, previous) => {
-    if (previous === 0) return 0;
-    return (((current - previous) / previous) * 100).toFixed(1);
-  };
-
   const renderComparisonCard = (title, currentValue, previousValue, change, icon, unit = '') => {
     const Icon = icon;
-    const isPositive = parseFloat(change) > 0;
+    const numericChange = parseFloat(change) || 0;
+    const isPositive = numericChange >= 0;
     const TrendIcon = isPositive ? TrendingUp : TrendingDown;
 
     return (
-      <div className="bg-white rounded-lg shadow p-6">
+      <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm p-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center">
-            <div className="p-3 rounded-full bg-blue-100 mr-3">
-              <Icon className="w-6 h-6 text-blue-600" />
+            <div className="p-3 rounded-full bg-blue-100 dark:bg-blue-900/30 mr-3">
+              <Icon className="w-6 h-6 text-blue-600 dark:text-blue-400" />
             </div>
-            <h3 className="text-sm font-medium text-gray-600">{title}</h3>
+            <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">{title}</h3>
           </div>
         </div>
 
         <div className="space-y-3">
-          {/* Valor Atual */}
           <div>
-            <p className="text-xs text-gray-500 mb-1">Período Atual</p>
-            <p className="text-3xl font-bold text-gray-900">{currentValue}{unit}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Período Atual</p>
+            <p className="text-3xl font-bold text-gray-900 dark:text-white">{currentValue}{unit}</p>
           </div>
 
-          {/* Comparação */}
-          <div className="flex items-center justify-between pt-3 border-t border-gray-200">
+          <div className="flex items-center justify-between pt-3 border-t border-gray-200 dark:border-gray-700">
             <div>
-              <p className="text-xs text-gray-500 mb-1">Período Anterior</p>
-              <p className="text-lg font-semibold text-gray-600">{previousValue}{unit}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Período Anterior</p>
+              <p className="text-lg font-semibold text-gray-600 dark:text-gray-300">{previousValue}{unit}</p>
             </div>
             
             <div className={`flex items-center px-3 py-1 rounded-full ${
-              isPositive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+              isPositive
+                ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
+                : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
             }`}>
               <TrendIcon className="w-4 h-4 mr-1" />
-              <span className="text-sm font-semibold">{Math.abs(change)}%</span>
+              <span className="text-sm font-semibold">{Math.abs(numericChange).toFixed(1)}%</span>
             </div>
           </div>
         </div>
@@ -155,10 +149,9 @@ const AdvancedAnalytics = () => {
   const prepareComparisonChartData = () => {
     if (!currentPeriod || !previousPeriod) return null;
 
-    const currentTop5 = currentPeriod.users.data.slice(0, 5);
-    const previousTop5 = previousPeriod.users.data.slice(0, 5);
+    const currentTop5 = (currentPeriod.users?.data || []).slice(0, 5);
+    const previousTop5 = (previousPeriod.users?.data || []).slice(0, 5);
 
-    // Combinar dados
     const userMap = new Map();
 
     currentTop5.forEach(user => {
@@ -190,7 +183,6 @@ const AdvancedAnalytics = () => {
 
     const insights = [];
 
-    // Insight sobre horas
     if (parseFloat(comparison.hours) > 10) {
       insights.push({
         type: 'success',
@@ -203,28 +195,34 @@ const AdvancedAnalytics = () => {
         type: 'warning',
         icon: AlertTriangle,
         title: 'Redução na Atividade',
-        description: `As horas trabalhadas diminuíram ${Math.abs(comparison.hours)}% em relação ao período anterior.`
+        description: `As horas trabalhadas diminuíram ${Math.abs(parseFloat(comparison.hours)).toFixed(1)}% em relação ao período anterior.`
       });
     }
 
-    // Insight sobre eficiência
     if (parseFloat(comparison.efficiency) < 0) {
       insights.push({
         type: 'success',
         icon: Target,
         title: 'Melhoria na Eficiência',
-        description: `O tempo médio por ticket reduziu ${Math.abs(comparison.efficiency)}%, indicando maior eficiência.`
+        description: `O tempo médio por ticket reduziu ${Math.abs(parseFloat(comparison.efficiency)).toFixed(1)}%, indicando maior eficiência.`
       });
     }
 
-    // Insight sobre equipe
     if (parseFloat(comparison.users) > 0) {
       insights.push({
         type: 'info',
         icon: Users,
-        title: 'Expansão da Equipe',
-        description: `${comparison.users}% mais usuários ativos neste período.`
+        title: 'Expansão da Equipa',
+        description: `${comparison.users}% mais utilizadores ativos neste período.`
       });
+    }
+
+    if (insights.length === 0) {
+      return (
+        <div className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4 text-sm text-gray-600 dark:text-gray-400">
+          Os indicadores mantiveram-se estáveis em relação ao período anterior.
+        </div>
+      );
     }
 
     return (
@@ -232,13 +230,13 @@ const AdvancedAnalytics = () => {
         {insights.map((insight, index) => {
           const Icon = insight.icon;
           const colors = {
-            success: 'bg-green-50 border-green-200 text-green-700',
-            warning: 'bg-yellow-50 border-yellow-200 text-yellow-700',
-            info: 'bg-blue-50 border-blue-200 text-blue-700'
+            success: 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-700 dark:text-green-300',
+            warning: 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800 text-yellow-700 dark:text-yellow-300',
+            info: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
           };
 
           return (
-            <div key={index} className={`border rounded-lg p-4 ${colors[insight.type]}`}>
+            <div key={index} className={`border rounded-xl p-4 ${colors[insight.type]}`}>
               <div className="flex items-start">
                 <Icon className="w-5 h-5 mr-2 flex-shrink-0 mt-0.5" />
                 <div>
@@ -255,28 +253,31 @@ const AdvancedAnalytics = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen">
+      <div className="flex items-center justify-center h-96">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
       </div>
     );
   }
 
+  const usersGrowthVal = parseFloat(comparison?.users) || 0;
+  const formattedUsersGrowth = `${usersGrowthVal > 0 ? '+' : ''}${usersGrowthVal.toFixed(1)}%`;
+
   return (
-    <div className="p-6">
+    <div className="p-4 sm:p-6">
       {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Análises Avançadas</h1>
-          <p className="text-gray-600">Comparação de períodos e insights de desempenho</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">Análises Avançadas</h1>
+          <p className="text-gray-600 dark:text-gray-400">Comparação de períodos e insights de desempenho</p>
         </div>
         
         {/* Period Selector */}
         <div className="flex items-center gap-2">
-          <Calendar className="w-5 h-5 text-gray-500" />
+          <Calendar className="w-5 h-5 text-gray-500 dark:text-gray-400" />
           <select
             value={periodDays}
             onChange={(e) => setPeriodDays(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+            className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500"
           >
             <option value="7">7 dias</option>
             <option value="30">30 dias</option>
@@ -307,7 +308,7 @@ const AdvancedAnalytics = () => {
           )}
           
           {renderComparisonCard(
-            'Usuários Ativos',
+            'Utilizadores Ativos',
             currentPeriod.users.summary.totalUsers,
             previousPeriod.users.summary.totalUsers,
             comparison.users,
@@ -327,17 +328,17 @@ const AdvancedAnalytics = () => {
 
       {/* Comparison Chart */}
       <div className="mb-6">
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold text-gray-900">Comparação de Produtividade</h3>
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Comparação de Produtividade</h3>
             <div className="flex items-center gap-4 text-sm">
               <div className="flex items-center">
                 <div className="w-3 h-3 bg-blue-500 rounded mr-2"></div>
-                <span className="text-gray-600">Período Atual</span>
+                <span className="text-gray-600 dark:text-gray-400">Período Atual</span>
               </div>
               <div className="flex items-center">
                 <div className="w-3 h-3 bg-gray-400 rounded mr-2"></div>
-                <span className="text-gray-600">Período Anterior</span>
+                <span className="text-gray-600 dark:text-gray-400">Período Anterior</span>
               </div>
             </div>
           </div>
@@ -356,7 +357,7 @@ const AdvancedAnalytics = () => {
 
       {/* Insights */}
       <div className="mb-6">
-        <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
           <ArrowRight className="w-5 h-5 mr-2" />
           Insights e Recomendações
         </h3>
@@ -365,28 +366,28 @@ const AdvancedAnalytics = () => {
 
       {/* Performance Indicators */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg shadow p-6 text-white">
+        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl shadow p-6 text-white">
           <h4 className="text-sm font-medium opacity-90 mb-2">Índice de Produtividade</h4>
           <p className="text-4xl font-bold mb-2">
-            {comparison ? (100 + parseFloat(comparison.hours)).toFixed(0) : '100'}
+            {comparison ? Math.max(0, 100 + (parseFloat(comparison.hours) || 0)).toFixed(0) : '100'}
           </p>
           <p className="text-sm opacity-90">Base: 100 (período anterior)</p>
         </div>
 
-        <div className="bg-gradient-to-br from-green-500 to-green-600 rounded-lg shadow p-6 text-white">
+        <div className="bg-gradient-to-br from-green-500 to-green-600 rounded-xl shadow p-6 text-white">
           <h4 className="text-sm font-medium opacity-90 mb-2">Índice de Eficiência</h4>
           <p className="text-4xl font-bold mb-2">
-            {comparison ? (100 - parseFloat(comparison.efficiency)).toFixed(0) : '100'}
+            {comparison ? Math.max(0, 100 - (parseFloat(comparison.efficiency) || 0)).toFixed(0) : '100'}
           </p>
           <p className="text-sm opacity-90">Quanto maior, melhor</p>
         </div>
 
-        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg shadow p-6 text-white">
-          <h4 className="text-sm font-medium opacity-90 mb-2">Crescimento da Equipe</h4>
+        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl shadow p-6 text-white">
+          <h4 className="text-sm font-medium opacity-90 mb-2">Crescimento da Equipa</h4>
           <p className="text-4xl font-bold mb-2">
-            {comparison ? `+${comparison.users}` : '0'}%
+            {formattedUsersGrowth}
           </p>
-          <p className="text-sm opacity-90">Variação de usuários ativos</p>
+          <p className="text-sm opacity-90">Variação de utilizadores ativos</p>
         </div>
       </div>
     </div>

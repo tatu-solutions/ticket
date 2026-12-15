@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import { confirmDelete } from '../utils/alerts'
 
 const CHANGE_TYPES = {
   standard: { label: 'Padrão', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' },
@@ -274,7 +275,8 @@ const Changes = () => {
   }
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Remover permanentemente esta RFC?')) return
+    const confirmed = await confirmDelete('Remover RFC?', 'Esta Requisição de Mudança será eliminada permanentemente.')
+    if (!confirmed) return
     try {
       await api.delete(`/itsm/changes/${id}`)
       toast.success('RFC removida')

@@ -145,9 +145,9 @@ function App() {
                         <Route path="/knowledge" element={<ProtectedRoute permission="knowledge.view"><Knowledge /></ProtectedRoute>} />
                         <Route path="/hours-bank" element={<ProtectedRoute permission="hours_bank.view"><HoursBank /></ProtectedRoute>} />
                         <Route path="/reports" element={<ProtectedRoute permission="reports.view"><Reports /></ProtectedRoute>} />
-                        <Route path="/reports/dashboard" element={<ProtectedRoute permission="reports.read"><ReportsDashboard /></ProtectedRoute>} />
-                        <Route path="/reports/analytics" element={<ProtectedRoute permission="reports.read"><AdvancedAnalytics /></ProtectedRoute>} />
-                        <Route path="/reports/time" element={<ProtectedRoute permission="reports.read"><TimeReports /></ProtectedRoute>} />
+                        <Route path="/reports/dashboard" element={<ProtectedRoute permission="reports.view"><ReportsDashboard /></ProtectedRoute>} />
+                        <Route path="/reports/analytics" element={<ProtectedRoute permission="reports.view"><AdvancedAnalytics /></ProtectedRoute>} />
+                        <Route path="/reports/time" element={<ProtectedRoute permission="reports.view"><TimeReports /></ProtectedRoute>} />
                         <Route path="/catalog" element={<ProtectedRoute permission="catalog.view"><ServiceCatalog /></ProtectedRoute>} />
                         <Route path="/catalog/categories" element={<ProtectedRoute permission="catalog.view"><CatalogCategories /></ProtectedRoute>} />
                         <Route path="/catalog/approvals" element={<ProtectedRoute permission="catalog.approve"><CatalogApprovals /></ProtectedRoute>} />
@@ -167,7 +167,7 @@ function App() {
                         <Route path="/inventory/licenses/:id/edit" element={<ProtectedRoute permission="licenses.update"><LicenseForm /></ProtectedRoute>} />
                         <Route path="/inventory/:id" element={<ProtectedRoute permission="inventory.view"><InventoryDetail /></ProtectedRoute>} />
                         <Route path="/inventory/:id/edit" element={<ProtectedRoute permission="inventory.update"><AssetForm /></ProtectedRoute>} />
-                        <Route path="/settings" element={<Settings />} />
+                        <Route path="/settings" element={<ProtectedRoute permission="settings.view"><Settings /></ProtectedRoute>} />
                         <Route path="/profile" element={<Profile />} />
                         <Route path="/desktop-agent" element={<ProtectedRoute permission="desktop_agent.view"><DesktopAgent /></ProtectedRoute>} />
                         <Route path="/projects" element={<ProtectedRoute permission="projects.view"><Projects /></ProtectedRoute>} />
@@ -180,7 +180,7 @@ function App() {
                         <Route path="/todos" element={<TodoList />} />
                         <Route path="/problems" element={<ProtectedRoute permission="tickets.view"><Problems /></ProtectedRoute>} />
                         <Route path="/changes" element={<ProtectedRoute permission="tickets.view"><Changes /></ProtectedRoute>} />
-                        <Route path="/subscription" element={<Subscription />} />
+                        <Route path="/subscription" element={<ProtectedRoute permission="settings.view"><Subscription /></ProtectedRoute>} />
                         <Route path="*" element={<Navigate to="/" />} />
                       </Routes>
                     </Suspense>

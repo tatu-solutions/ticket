@@ -273,7 +273,8 @@ const ClientDetails = () => {
                 </button>
               </div>
 
-              <div className="border rounded-lg overflow-hidden">
+              <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-gray-50 dark:bg-gray-700">
                     <tr>
@@ -333,6 +334,7 @@ const ClientDetails = () => {
                     ))}
                   </tbody>
                 </table>
+                </div>
 
                 {users.length === 0 && (
                   <div className="text-center py-12 text-gray-500">
@@ -627,7 +629,7 @@ const ClientDetails = () => {
                       onChange={(e) => setNewPassword(e.target.value)}
                       required
                       minLength={6}
-                      className="w-full min-w-[400px] px-4 py-3 pr-12 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all text-base"
+                      className="w-full px-4 py-3 pr-12 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all text-base"
                       placeholder="Mínimo 6 caracteres"
                     />
                     <button
