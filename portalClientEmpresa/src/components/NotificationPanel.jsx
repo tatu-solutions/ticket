@@ -37,7 +37,7 @@ const NotificationPanel = ({ onClose }) => {
   };
 
   return (
-    <div className="absolute right-0 mt-2 w-96 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 z-50">
+    <div className="absolute right-0 mt-2 w-96 max-w-[calc(100vw-2rem)] bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 z-50">
       {/* Header */}
       <div className="p-4 border-b border-gray-200 dark:border-gray-700">
         <div className="flex items-center justify-between mb-3">
@@ -117,16 +117,31 @@ const NotificationPanel = ({ onClose }) => {
 
       {/* Footer */}
       {notifications.length > 0 && (
-        <div className="p-3 border-t border-gray-200 dark:border-gray-700">
+        <div className="p-3 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2">
           <button
-            onClick={() => {
-              navigate('/notifications');
-              onClose();
-            }}
-            className="w-full text-center text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
+            type="button"
+            onClick={() => loadNotifications({ limit: 100 })}
+            className="text-xs sm:text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
           >
-            Ver todas as notificações
+            Carregar mais
           </button>
+          {unreadCount > 0 ? (
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 font-medium"
+            >
+              Marcar todas lidas
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 font-medium"
+            >
+              Fechar
+            </button>
+          )}
         </div>
       )}
     </div>

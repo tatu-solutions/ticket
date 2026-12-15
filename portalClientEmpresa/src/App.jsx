@@ -5,6 +5,7 @@ import { useAuthStore } from './store/authStore'
 import { SocketProvider } from './contexts/SocketContext'
 import { NotificationProvider } from './contexts/NotificationContext'
 import Layout from './components/Layout'
+import ProtectedRoute from './components/ProtectedRoute'
 import Login from './pages/Login'
 import Register from './pages/Register'
 
@@ -93,7 +94,14 @@ function App() {
                         <Route path="/directions" element={<Navigate to="/organization?tab=directions" replace />} />
                         <Route path="/departments" element={<Navigate to="/organization?tab=departments" replace />} />
                         <Route path="/sections" element={<Navigate to="/organization?tab=sections" replace />} />
-                        <Route path="/hours-bank" element={<HoursBank />} />
+                        <Route
+                          path="/hours-bank"
+                          element={
+                            <ProtectedRoute resource="hours_bank" action="view" showDenied>
+                              <HoursBank />
+                            </ProtectedRoute>
+                          }
+                        />
                         <Route path="/catalog" element={<ServiceCatalog />} />
                         <Route path="/catalog/access-denied" element={<CatalogAccessDenied />} />
                         <Route path="/service-catalog" element={<ServiceCatalogHierarchical />} />
@@ -102,9 +110,39 @@ function App() {
                         <Route path="/todos" element={<TodoList />} />
                         <Route path="/my-projects" element={<MyProjects />} />
                         <Route path="/my-projects/:id" element={<MyProjectDetail />} />
-                        <Route path="/my-assets" element={<MyAssets />} />
-                        <Route path="/my-assets/:id" element={<MyAssetDetail />} />
-                        <Route path="/organization" element={<Organization />} />
+                        <Route
+                          path="/my-assets"
+                          element={
+                            <ProtectedRoute resource="assets" action="view" showDenied>
+                              <MyAssets />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/my-assets/:id"
+                          element={
+                            <ProtectedRoute resource="assets" action="view" showDenied>
+                              <MyAssetDetail />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/organization"
+                          element={
+                            <ProtectedRoute
+                              adminOrPerm
+                              anyPermissions={[
+                                ['client_users', 'view'],
+                                ['directions', 'view'],
+                                ['departments', 'view'],
+                                ['sections', 'view']
+                              ]}
+                              showDenied
+                            >
+                              <Organization />
+                            </ProtectedRoute>
+                          }
+                        />
                         <Route path="/desktop-agent" element={<DesktopAgent />} />
                         <Route path="*" element={<Navigate to="/" />} />
                       </Routes>

@@ -1,51 +1,67 @@
 import { Navigate } from 'react-router-dom';
 import { usePermissions } from '../hooks/usePermissions';
+import AccessDenied from './AccessDenied';
 
 /**
- * Componente para proteger rotas com base em permissões
- * 
- * @param {Object} props
- * @param {React.ReactNode} props.children - Conteúdo a renderizar se tiver permissão
- * @param {string} props.resource - Recurso necessário
- * @param {string} props.action - Ação necessária
- * @param {Array<string>} props.roles - Roles permitidos (opcional)
- * @param {string} props.redirectTo - Rota para redirecionar se não tiver permissão
- * 
- * @example
- * <ProtectedRoute resource="tickets" action="create">
- *   <CreateTicketPage />
- * </ProtectedRoute>
- * 
- * @example
- * <ProtectedRoute roles={['admin-org', 'gerente']}>
- *   <AdminPanel />
- * </ProtectedRoute>
+ * Componente para proteger rotas com base em permissões no Portal do Cliente
  */
-export const ProtectedRoute = ({ 
-  children, 
-  resource, 
-  action, 
-  roles, 
-  redirectTo = '/' 
+export const ProtectedRoute = ({
+  children,
+  resource,
+  action,
+  anyPermissions,
+  adminOrPerm = false,
+  roles,
+  redirectTo = '/',
+  showDenied = false
 }) => {
-  const { can, hasRole, user } = usePermissions();
+  const { can, canAny, hasRole, isClientAdmin, user } = usePermissions();
 
   // Se não estiver autenticado
   if (!user) {
     return <Navigate to="/login" replace />;
   }
 
+  const deny = () => {
+    if (showDenied) {
+      return (
+        <AccessDenied
+          title="Acesso Restrito"
+          message="Não tem permissão para aceder a esta secção do portal. Contacte o administrador da sua empresa se precisar de acesso."
+          redirectPath={redirectTo}
+          redirectLabel="Voltar ao Início"
+        />
+      );
+    }
+    return <Navigate to={redirectTo} replace />;
+  };
+
+  if (adminOrPerm) {
+    const allowed = isClientAdmin || (Array.isArray(anyPermissions) && anyPermissions.length > 0 && canAny(anyPermissions));
+    if (!allowed) {
+      return deny();
+    }
+    return children;
+  }
+
   // Verificar role se fornecido
   if (roles && roles.length > 0) {
     if (!hasRole(...roles)) {
-      return <Navigate to={redirectTo} replace />;
+      return deny();
     }
   }
 
-  // Verificar permissão se fornecido
+  // Verificar múltiplas permissões (qualquer uma)
+  if (Array.isArray(anyPermissions) && anyPermissions.length > 0) {
+    if (!canAny(anyPermissions)) {
+      return deny();
+    }
+  }
+
+  // Verificar permissão específica
   if (resource && action) {
     if (!can(resource, action)) {
-      return <Navigate to={redirectTo} replace />;
+      return deny();
     }
   }
 

@@ -1,11 +1,29 @@
 import toast from 'react-hot-toast'
+import Swal from 'sweetalert2'
 
-// Alerta de confirmação
+const getSwalTheme = () => {
+  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  return {
+    background: isDark ? '#1f2937' : '#ffffff',
+    color: isDark ? '#f3f4f6' : '#111827',
+  }
+}
+
+// Alerta de confirmação de eliminação/desativação
 export const confirmDelete = async (title = 'Tem certeza?', text = 'Esta ação não pode ser revertida!') => {
-  return new Promise((resolve) => {
-    const confirmed = window.confirm(`${title}\n${text}`)
-    resolve(confirmed)
+  const result = await Swal.fire({
+    title,
+    text,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'Sim, confirmar',
+    cancelButtonText: 'Cancelar',
+    reverseButtons: true,
+    confirmButtonColor: '#dc2626',
+    cancelButtonColor: '#6b7280',
+    ...getSwalTheme(),
   })
+  return Boolean(result.isConfirmed)
 }
 
 // Alerta de sucesso
@@ -38,10 +56,19 @@ export const showInfo = (title, text) => {
 
 // Confirmação genérica
 export const confirmAction = async (title, text, confirmText = 'Confirmar', cancelText = 'Cancelar') => {
-  return new Promise((resolve) => {
-    const confirmed = window.confirm(`${title}\n${text}`)
-    resolve(confirmed)
+  const result = await Swal.fire({
+    title,
+    text,
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: confirmText,
+    cancelButtonText: cancelText,
+    reverseButtons: true,
+    confirmButtonColor: '#3b82f6',
+    cancelButtonColor: '#6b7280',
+    ...getSwalTheme(),
   })
+  return Boolean(result.isConfirmed)
 }
 
 // Toast notification (mais discreto)

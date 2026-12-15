@@ -68,15 +68,19 @@ export const getTodos = async (req, res, next) => {
       ]
     });
 
-    // Buscar info do owner para cada todo
+    // Buscar info do owner e flag canEdit para cada todo
     const todosWithOwner = await Promise.all(todos.map(async (todo) => {
       const owner = await ClientUser.findByPk(todo.ownerId, {
         attributes: ['id', 'name', 'email', 'avatar']
       });
+      const isOwner = todo.ownerId === userId;
+      const myCollaboration = (todo.collaborators || []).find((c) => c.userId === userId);
+      const canEdit = isOwner || Boolean(myCollaboration?.canEdit);
       return {
         ...todo.toJSON(),
         owner,
-        isOwner: todo.ownerId === userId
+        isOwner,
+        canEdit
       };
     }));
 
@@ -132,6 +136,7 @@ export const createTodo = async (req, res, next) => {
         ...todo.toJSON(),
         owner,
         isOwner: true,
+        canEdit: true,
         collaborators: []
       }
     });

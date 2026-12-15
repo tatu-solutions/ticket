@@ -70,10 +70,38 @@ const MyAssetDetail = () => {
     }
   };
 
+  const getStatusLabel = (status) => {
+    const labels = {
+      active: 'Ativo',
+      inactive: 'Inativo',
+      maintenance: 'Em Manutenção',
+      retired: 'Desativado',
+      lost: 'Perdido',
+      stolen: 'Roubado'
+    };
+    return labels[status] || status;
+  };
+
+  const getTypeLabel = (type) => {
+    const labels = {
+      desktop: 'Desktop',
+      laptop: 'Portátil',
+      server: 'Servidor',
+      tablet: 'Tablet',
+      smartphone: 'Smartphone',
+      printer: 'Impressora',
+      scanner: 'Scanner',
+      network_device: 'Equipamento de Rede',
+      monitor: 'Monitor',
+      other: 'Outro'
+    };
+    return labels[type] || type;
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <button
             onClick={() => navigate('/my-assets')}
@@ -89,13 +117,13 @@ const MyAssetDetail = () => {
           </div>
         </div>
         <span className={`px-4 py-2 rounded-full text-sm font-medium ${getStatusColor(asset.status)}`}>
-          {asset.status}
+          {getStatusLabel(asset.status)}
         </span>
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex gap-6">
+      <div className="border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <nav className="flex gap-6 min-w-max">
           {[
             { id: 'overview', label: 'Visão Geral' },
             { id: 'hardware', label: 'Hardware' },
@@ -105,7 +133,7 @@ const MyAssetDetail = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`pb-3 px-1 border-b-2 font-medium transition-colors ${
+              className={`pb-3 px-1 border-b-2 font-medium whitespace-nowrap transition-colors ${
                 activeTab === tab.id
                   ? 'border-primary-600 text-primary-600'
                   : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
@@ -388,7 +416,7 @@ const MyAssetDetail = () => {
               </div>
               <div className="flex items-center justify-between text-sm">
                 <span className="text-gray-600 dark:text-gray-400">Tipo</span>
-                <span className="font-medium capitalize">{asset.type}</span>
+                <span className="font-medium">{getTypeLabel(asset.type)}</span>
               </div>
               {asset.assetTag && (
                 <div className="flex items-center justify-between text-sm">

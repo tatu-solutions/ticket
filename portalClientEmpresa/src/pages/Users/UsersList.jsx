@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { clientUserService } from '../../services/clientUserService';
 import { Plus, Search, User, Mail, Phone, Shield } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export default function UsersList() {
   const [users, setUsers] = useState([]);
@@ -121,7 +122,7 @@ function UserCard({ user, onUpdate }) {
       }
       onUpdate();
     } catch (error) {
-      alert('Erro ao alterar status do usuário');
+      toast.error(error.response?.data?.error || 'Erro ao alterar status do usuário');
     } finally {
       setLoading(false);
     }
@@ -196,7 +197,7 @@ function CreateUserModal({ onClose, onSuccess }) {
       await clientUserService.createUser(formData);
       onSuccess();
     } catch (error) {
-      alert('Erro ao criar usuário');
+      toast.error(error.response?.data?.error || 'Erro ao criar usuário');
     } finally {
       setLoading(false);
     }

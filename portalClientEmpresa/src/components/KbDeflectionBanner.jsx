@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Lightbulb, BookOpen, CheckCircle2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import sanitizeHtml from '../utils/sanitizeHtml'
 
 const KbDeflectionBanner = ({ query = '', onResolved = null }) => {
   const navigate = useNavigate()
@@ -96,8 +97,14 @@ const KbDeflectionBanner = ({ query = '', onResolved = null }) => {
 
       {/* Modal de Leitura Rápida */}
       {previewArticle && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl w-full max-w-2xl max-h-[85vh] overflow-y-auto border border-gray-200 dark:border-gray-700 p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setPreviewArticle(null)}
+        >
+          <div
+            className="bg-white dark:bg-gray-800 rounded-xl w-full max-w-2xl max-h-[85vh] overflow-y-auto border border-gray-200 dark:border-gray-700 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <h3 className="text-lg font-bold text-gray-900 dark:text-white">{previewArticle.title}</h3>
               <button
@@ -110,7 +117,7 @@ const KbDeflectionBanner = ({ query = '', onResolved = null }) => {
             </div>
             <div
               className="prose dark:prose-invert max-w-none text-sm text-gray-700 dark:text-gray-300"
-              dangerouslySetInnerHTML={{ __html: previewArticle.content || '' }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(previewArticle.content || '') }}
             />
             <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
               <button

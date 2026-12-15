@@ -57,7 +57,7 @@ const NotificationItem = ({ notification, onClick, onDelete }) => {
   return (
     <div
       onClick={handleClick}
-      className={`p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors ${
+      className={`group p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors ${
         !notification.isRead ? 'bg-blue-50/50 dark:bg-blue-900/20' : ''
       }`}
     >
@@ -70,8 +70,8 @@ const NotificationItem = ({ notification, onClick, onDelete }) => {
         {/* Conteúdo */}
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex-1">
-              <p className="font-medium text-sm">
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-sm text-gray-900 dark:text-white">
                 {notification.title}
                 {!notification.isRead && (
                   <span className="ml-2 inline-block w-2 h-2 bg-primary-600 rounded-full"></span>
@@ -81,19 +81,20 @@ const NotificationItem = ({ notification, onClick, onDelete }) => {
                 {notification.message}
               </p>
             </div>
-            
+
             {/* Botão deletar */}
             <button
+              type="button"
               onClick={handleDelete}
-              className="flex-shrink-0 p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors opacity-0 group-hover:opacity-100"
+              className="flex-shrink-0 p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-opacity opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
               title="Remover"
             >
-              <Trash2 className="w-4 h-4 text-gray-500" />
+              <Trash2 className="w-4 h-4 text-gray-500 dark:text-gray-400" />
             </button>
           </div>
 
           {/* Timestamp */}
-          <p className="text-xs text-gray-500 dark:text-gray-500 mt-2">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
             {formatDistanceToNow(new Date(notification.createdAt), {
               addSuffix: true,
               locale: pt

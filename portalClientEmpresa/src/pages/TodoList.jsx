@@ -11,11 +11,14 @@ import {
   Edit2,
   Trash2,
   CheckCircle,
-  Circle
+  Circle,
+  Lock
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
+import { useAuthStore } from '../store/authStore'
+import { confirmDelete } from '../utils/alerts'
 import todoService from '../services/todoService'
 import TodoModal from '../components/TodoModal'
 import CollaboratorModal from '../components/CollaboratorModal'
@@ -39,7 +42,21 @@ const PRIORITY_LABELS = {
 }
 
 export default function TodoList() {
+  const { user: currentUser } = useAuthStore()
   const [todos, setTodos] = useState([])
+
+  const canEditTodo = (todo) => {
+    if (!todo) return false
+    if (todo.isOwner) return true
+    if (typeof todo.canEdit === 'boolean') return todo.canEdit
+    if (currentUser?.id && Array.isArray(todo.collaborators)) {
+      const collab = todo.collaborators.find(
+        (c) => String(c.userId || c.user?.id) === String(currentUser.id)
+      )
+      return Boolean(collab?.canEdit)
+    }
+    return false
+  }
   const [loading, setLoading] = useState(true)
   const [viewMode, setViewMode] = useState('kanban') // 'kanban' ou 'list'
   const [search, setSearch] = useState('')
@@ -75,6 +92,10 @@ export default function TodoList() {
   }
 
   const handleEditTodo = (todo) => {
+    if (!canEditTodo(todo)) {
+      toast.error('Tem apenas permissão de leitura nesta tarefa')
+      return
+    }
     setEditingTodo(todo)
     setShowModal(true)
   }
@@ -97,7 +118,11 @@ export default function TodoList() {
   }
 
   const handleDeleteTodo = async (id) => {
-    if (!confirm('Tem certeza que deseja excluir esta tarefa?')) return
+    const confirmed = await confirmDelete(
+      'Excluir tarefa?',
+      'Tem certeza que deseja excluir esta tarefa?'
+    )
+    if (!confirmed) return
     try {
       await todoService.delete(id)
       toast.success('Tarefa excluída')
@@ -114,6 +139,10 @@ export default function TodoList() {
   }
 
   const handleStatusChange = async (todo, newStatus) => {
+    if (!canEditTodo(todo)) {
+      toast.error('Tem apenas permissão de leitura nesta tarefa')
+      return
+    }
     if (todo.status === newStatus) return
     
     const oldStatus = todo.status
@@ -145,6 +174,10 @@ export default function TodoList() {
   const dragOverItem = useRef(null)
 
   const handleDragStart = (e, todo) => {
+    if (!canEditTodo(todo)) {
+      e.preventDefault()
+      return
+    }
     dragItem.current = todo
     e.dataTransfer.effectAllowed = 'move'
     e.dataTransfer.setData('text/plain', todo.id)
@@ -182,26 +215,23 @@ export default function TodoList() {
 
   const handleDrop = async (e, newStatus) => {
     e.preventDefault()
-    
+
     const todo = dragItem.current
     setDragOverColumn(null)
-    
-    if (!todo) {
-      console.log('Nenhum todo para mover')
+
+    if (!todo || !canEditTodo(todo)) {
+      dragItem.current = null
       return
     }
-    
+
     // Se o status é o mesmo, não fazer nada
     if (todo.status === newStatus) {
-      console.log('Mesmo status, ignorando')
       dragItem.current = null
       return
     }
 
     const todoId = todo.id
     const oldStatus = todo.status
-    
-    console.log(`Movendo ${todoId} de ${oldStatus} para ${newStatus}`)
 
     // Atualizar otimisticamente a UI
     setTodos(prevTodos => 
@@ -242,36 +272,52 @@ export default function TodoList() {
   }, {})
 
   const TodoCard = ({ todo }) => {
+    const editable = canEditTodo(todo)
     return (
       <div
-        draggable="true"
+        draggable={editable}
         onDragStart={(e) => handleDragStart(e, todo)}
         onDragEnd={handleDragEnd}
-        className="relative bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm border border-gray-200 dark:border-gray-700 cursor-grab active:cursor-grabbing hover:shadow-md transition-all"
+        className={`relative bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-all ${
+          editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
+        }`}
       >
         {/* Indicador de cor */}
         {todo.color && (
-          <div 
+          <div
             className="absolute top-0 left-0 w-1 h-full rounded-l-lg"
             style={{ backgroundColor: todo.color }}
           />
         )}
-        
+
         <div className="flex items-start justify-between gap-2 mb-2">
           <h4 className="font-medium text-gray-900 dark:text-white flex-1 line-clamp-2">
             {todo.title}
           </h4>
           <div className="flex items-center gap-1 flex-shrink-0">
-            <button
-              onClick={(e) => { e.stopPropagation(); handleEditTodo(todo); }}
-              className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-            >
-              <Edit2 className="w-4 h-4" />
-            </button>
+            {!editable && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
+                title="Colaborador com permissão apenas de leitura"
+              >
+                <Lock className="w-3 h-3" />
+                Só leitura
+              </span>
+            )}
+            {editable && (
+              <button
+                onClick={(e) => { e.stopPropagation(); handleEditTodo(todo); }}
+                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                title="Editar"
+              >
+                <Edit2 className="w-4 h-4" />
+              </button>
+            )}
             {todo.isOwner && (
               <button
                 onClick={(e) => { e.stopPropagation(); handleDeleteTodo(todo.id); }}
                 className="p-1 text-gray-400 hover:text-red-500"
+                title="Excluir"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -442,7 +488,8 @@ export default function TodoList() {
       ) : (
         /* List View */
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-          <table className="w-full">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px]">
             <thead className="bg-gray-50 dark:bg-gray-700">
               <tr>
                 <th className="px-4 py-3 text-left text-sm font-medium text-gray-500 dark:text-gray-300">Status</th>
@@ -454,28 +501,48 @@ export default function TodoList() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-              {filteredTodos.map((todo) => (
+              {filteredTodos.map((todo) => {
+                const editable = canEditTodo(todo)
+                return (
                 <tr key={todo.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
                   <td className="px-4 py-3">
-                    <select
-                      value={todo.status}
-                      onChange={(e) => handleStatusChange(todo, e.target.value)}
-                      className={`text-xs px-2 py-1 rounded-lg border-0 cursor-pointer focus:ring-2 focus:ring-primary-500 ${
+                    {editable ? (
+                      <select
+                        value={todo.status}
+                        onChange={(e) => handleStatusChange(todo, e.target.value)}
+                        className={`text-xs px-2 py-1 rounded-lg border-0 cursor-pointer focus:ring-2 focus:ring-primary-500 ${
+                          todo.status === 'todo' ? 'bg-gray-100 text-gray-700 dark:bg-gray-600 dark:text-gray-200' :
+                          todo.status === 'in_progress' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-200' :
+                          'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-200'
+                        }`}
+                      >
+                        <option value="todo">A Fazer</option>
+                        <option value="in_progress">Em Progresso</option>
+                        <option value="done">Concluído</option>
+                      </select>
+                    ) : (
+                      <span className={`inline-block text-xs px-2.5 py-1 rounded-lg font-medium ${
                         todo.status === 'todo' ? 'bg-gray-100 text-gray-700 dark:bg-gray-600 dark:text-gray-200' :
                         todo.status === 'in_progress' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-200' :
                         'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-200'
-                      }`}
-                    >
-                      <option value="todo">A Fazer</option>
-                      <option value="in_progress">Em Progresso</option>
-                      <option value="done">Concluído</option>
-                    </select>
+                      }`}>
+                        {todo.status === 'todo' ? 'A Fazer' : todo.status === 'in_progress' ? 'Em Progresso' : 'Concluído'}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div>
-                      <p className={`font-medium ${todo.status === 'done' ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>
-                        {todo.title}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <p className={`font-medium ${todo.status === 'done' ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>
+                          {todo.title}
+                        </p>
+                        {!editable && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
+                            <Lock className="w-3 h-3" />
+                            Só leitura
+                          </span>
+                        )}
+                      </div>
                       {todo.description && (
                         <p className="text-sm text-gray-500 dark:text-gray-400 line-clamp-1">
                           {todo.description}
@@ -524,13 +591,15 @@ export default function TodoList() {
                           <Users className="w-4 h-4" />
                         </button>
                       )}
-                      <button
-                        onClick={() => handleEditTodo(todo)}
-                        className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                        title="Editar"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
+                      {editable && (
+                        <button
+                          onClick={() => handleEditTodo(todo)}
+                          className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                          title="Editar"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                      )}
                       {todo.isOwner && (
                         <button
                           onClick={() => handleDeleteTodo(todo.id)}
@@ -540,10 +609,14 @@ export default function TodoList() {
                           <Trash2 className="w-4 h-4" />
                         </button>
                       )}
+                      {!editable && !todo.isOwner && (
+                        <span className="text-xs text-gray-400">—</span>
+                      )}
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
 
               {filteredTodos.length === 0 && (
                 <tr>
@@ -554,6 +627,7 @@ export default function TodoList() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

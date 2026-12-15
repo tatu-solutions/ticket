@@ -10,10 +10,23 @@ import { Building2, Users, CheckCircle2, Clock } from 'lucide-react';
  * @param {Function} onSelect - Callback when a context is selected
  * @param {Boolean} loading - Loading state
  */
+const ROLE_LABELS = {
+  'org-admin': 'Administrador',
+  'org-manager': 'Gestor',
+  'org-technician': 'Técnico',
+  'agent': 'Agente',
+  'client-admin': 'Administrador Cliente',
+  'client-manager': 'Gestor Cliente',
+  'client-user': 'Utilizador',
+  'super-admin': 'Super Admin',
+  'provider-admin': 'Admin Provider',
+};
+
 const ContextSelector = ({ contexts = [], onSelect, loading = false }) => {
-  // Group contexts by type
-  const organizationContexts = contexts.filter(ctx => ctx.type === 'organization');
-  const clientContexts = contexts.filter(ctx => ctx.type === 'client');
+  // Group contexts by type (suportando contextType e type)
+  const getCtxType = (ctx) => ctx?.contextType || ctx?.type;
+  const organizationContexts = contexts.filter((ctx) => getCtxType(ctx) === 'organization');
+  const clientContexts = contexts.filter((ctx) => getCtxType(ctx) === 'client');
 
   const handleSelectContext = (context) => {
     if (!loading && onSelect) {
@@ -35,7 +48,7 @@ const ContextSelector = ({ contexts = [], onSelect, loading = false }) => {
     if (diffHours < 24) return `Há ${diffHours}h`;
     if (diffDays === 1) return 'Ontem';
     if (diffDays < 7) return `Há ${diffDays} dias`;
-    return lastAccessed.toLocaleDateString('pt-BR');
+    return lastAccessed.toLocaleDateString('pt-PT');
   };
 
   if (contexts.length === 0 && !loading) {
@@ -72,7 +85,7 @@ const ContextSelector = ({ contexts = [], onSelect, loading = false }) => {
           <div className="space-y-2">
             {organizationContexts.map((context) => (
               <button
-                key={context.id}
+                key={context.contextId || context.id}
                 type="button"
                 onClick={() => handleSelectContext(context)}
                 disabled={loading}
@@ -100,7 +113,7 @@ const ContextSelector = ({ contexts = [], onSelect, loading = false }) => {
                           ? 'bg-primary-100 text-primary-700 dark:bg-primary-900 dark:text-primary-300'
                           : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
                       }`}>
-                        {context.role}
+                        {ROLE_LABELS[context.role] || context.role}
                       </span>
                       {context.isLastUsed && context.lastAccessedAt && (
                         <div className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
@@ -136,7 +149,7 @@ const ContextSelector = ({ contexts = [], onSelect, loading = false }) => {
           <div className="space-y-2">
             {clientContexts.map((context) => (
               <button
-                key={context.id}
+                key={context.contextId || context.id}
                 type="button"
                 onClick={() => handleSelectContext(context)}
                 disabled={loading}

@@ -412,10 +412,10 @@ const ServiceCatalog = () => {
         A sua empresa não tem acesso ao catálogo de serviços neste momento.
       </p>
       <button
-        onClick={() => navigate('/tickets')}
+        onClick={() => navigate('/my-requests')}
         className="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors flex items-center gap-2"
       >
-        <span>Ver Meus Tickets</span>
+        <span>Ver Minhas Solicitações</span>
         <ArrowRight className="w-4 h-4" />
       </button>
     </div>

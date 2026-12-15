@@ -1,5 +1,6 @@
 import { useMemo, useEffect, useRef, useCallback } from 'react';
 import ReactQuill from 'react-quill';
+import toast from 'react-hot-toast';
 import 'react-quill/dist/quill.snow.css';
 import './RichTextEditor.css';
 
@@ -38,7 +39,7 @@ const RichTextEditor = ({ value, onChange, placeholder, className = '' }) => {
       if (file) {
         // Verificar tamanho (max 5MB)
         if (file.size > 5 * 1024 * 1024) {
-          alert('Imagem muito grande. Máximo 5MB.');
+          toast.error('Imagem muito grande. Máximo 5MB.');
           return;
         }
 

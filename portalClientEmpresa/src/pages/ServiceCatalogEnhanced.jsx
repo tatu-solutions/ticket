@@ -555,14 +555,18 @@ const ServiceCatalogEnhanced = () => {
                   {item.estimatedDeliveryTime && (
                     <div className="flex items-center gap-2 text-sm">
                       <Clock className="w-4 h-4 text-gray-400" />
-                      <span>Prazo: {Math.floor(item.estimatedDeliveryTime / 24)} dias úteis</span>
+                      <span>
+                        Prazo: {item.estimatedDeliveryTime < 24
+                          ? `${item.estimatedDeliveryTime}h`
+                          : `${Math.floor(item.estimatedDeliveryTime / 24)} ${Math.floor(item.estimatedDeliveryTime / 24) === 1 ? 'dia útil' : 'dias úteis'}`}
+                      </span>
                     </div>
                   )}
 
-                  {item.estimatedCost && (
+                  {item.estimatedCost !== null && item.estimatedCost !== undefined && !Number.isNaN(Number(item.estimatedCost)) && (
                     <div className="flex items-center gap-2 text-sm">
                       <Euro className="w-4 h-4 text-gray-400" />
-                      <span>Custo estimado: €{item.estimatedCost.toFixed(2)}</span>
+                      <span>Custo estimado: €{Number(item.estimatedCost).toFixed(2)}</span>
                     </div>
                   )}
 
@@ -641,19 +645,21 @@ const ServiceCatalogEnhanced = () => {
                         <span className="text-xs font-medium">Prazo de Entrega</span>
                       </div>
                       <div className="text-lg font-bold text-gray-900 dark:text-white">
-                        {Math.floor(selectedItem.estimatedDeliveryTime / 24)} dias
+                        {selectedItem.estimatedDeliveryTime < 24
+                          ? `${selectedItem.estimatedDeliveryTime}h`
+                          : `${Math.floor(selectedItem.estimatedDeliveryTime / 24)} ${Math.floor(selectedItem.estimatedDeliveryTime / 24) === 1 ? 'dia' : 'dias'}`}
                       </div>
                     </div>
                   )}
 
-                  {selectedItem.estimatedCost && (
+                  {selectedItem.estimatedCost !== null && selectedItem.estimatedCost !== undefined && !Number.isNaN(Number(selectedItem.estimatedCost)) && (
                     <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
                       <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 mb-1">
                         <Euro className="w-4 h-4" />
                         <span className="text-xs font-medium">Custo Estimado</span>
                       </div>
                       <div className="text-lg font-bold text-gray-900 dark:text-white">
-                        €{selectedItem.estimatedCost.toFixed(2)}
+                        €{Number(selectedItem.estimatedCost).toFixed(2)}
                       </div>
                     </div>
                   )}

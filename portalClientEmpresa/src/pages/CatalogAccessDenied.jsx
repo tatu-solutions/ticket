@@ -23,7 +23,7 @@ const CatalogAccessDenied = () => {
       <AccessDenied
         title="Acesso ao Serviço Restrito"
         message="Não tem permissão para aceder a este serviço do catálogo. A sua empresa pode não ter acesso a este item específico."
-        redirectPath="/catalog"
+        redirectPath="/service-catalog"
         redirectLabel="Ver Catálogo Disponível"
         showBackButton={true}
       />

@@ -14,6 +14,41 @@ import {
 import toast from 'react-hot-toast'
 import clientProjectService from '../services/clientProjectService'
 
+const METHODOLOGY_LABELS = {
+  waterfall: 'Waterfall',
+  agile: 'Ágil',
+  scrum: 'Scrum',
+  kanban: 'Kanban',
+  hybrid: 'Híbrido'
+}
+
+const RAID_TYPE_LABELS = {
+  risk: 'Risco',
+  assumption: 'Premissa',
+  issue: 'Impedimento',
+  dependency: 'Dependência',
+  decision: 'Decisão'
+}
+
+const RAID_STATUS_LABELS = {
+  open: 'Aberto',
+  in_progress: 'Em Curso',
+  mitigated: 'Mitigado',
+  resolved: 'Resolvido',
+  closed: 'Fechado'
+}
+
+const TICKET_STATUS_LABELS = {
+  novo: 'Novo',
+  aguardando_aprovacao: 'Aguardando Aprovação',
+  em_progresso: 'Em Progresso',
+  aguardando_cliente: 'Aguardando Cliente',
+  resolvido: 'Resolvido',
+  fechado: 'Fechado',
+  rejeitado: 'Rejeitado',
+  cancelado: 'Cancelado'
+}
+
 const formatDatePt = (dateStr) => {
   if (!dateStr) return '—'
   const iso = String(dateStr).slice(0, 10)
@@ -86,7 +121,7 @@ const MyProjectDetail = () => {
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="text-xs font-semibold text-primary-600 dark:text-primary-400">{project.code}</span>
               <span className="px-2 py-0.5 text-xs rounded-full bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300">
-                {project.methodology}
+                {METHODOLOGY_LABELS[project.methodology] || project.methodology}
               </span>
               <span className="px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
                 Somente Leitura
@@ -213,8 +248,12 @@ const MyProjectDetail = () => {
               {raidHighlights.map((item) => (
                 <div key={item.id} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-700/40">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs uppercase font-semibold text-primary-600">{item.type}</span>
-                    <span className="text-xs text-gray-500">{item.status}</span>
+                    <span className="text-xs uppercase font-semibold text-primary-600 dark:text-primary-400">
+                      {RAID_TYPE_LABELS[item.type] || item.type}
+                    </span>
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      {RAID_STATUS_LABELS[item.status] || item.status}
+                    </span>
                   </div>
                   <p className="font-medium text-sm mt-1">{item.title}</p>
                   {item.mitigationPlan && (
@@ -247,8 +286,8 @@ const MyProjectDetail = () => {
                     <span className="text-xs font-semibold text-primary-600 mr-2">{t.ticketNumber}</span>
                     <span className="text-sm font-medium truncate">{t.subject}</span>
                   </div>
-                  <span className="px-2 py-0.5 text-xs rounded-full bg-gray-100 dark:bg-gray-700 shrink-0">
-                    {t.status}
+                  <span className="px-2 py-0.5 text-xs rounded-full bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 shrink-0">
+                    {TICKET_STATUS_LABELS[t.status] || t.status}
                   </span>
                 </div>
               ))}

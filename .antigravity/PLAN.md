@@ -1,88 +1,79 @@
-# Plano de Execução — Onda E: Portal do Cliente — Estabilidade, Dados Reais e Contratos (P1)
+# Plano de Execução — Onda F (Final): Portal do Cliente — Polimento UX, Dark Mode, Mobile e Quick-Wins (P2)
 
 ## 1. Objetivo
-Corrigir todos os defeitos P1 de integridade de contratos, dados reais, paginação server-side, isolamento multi-cliente e estabilidade operacional no **Portal do Cliente** (`portalClientEmpresa`) e respetivos endpoints de suporte no **Backend**:
+Concluir o último bloco do roadmap mestre de bugs & UX, eliminando 100% dos diálogos nativos do browser, slugs crus/textos misturados, links mortos, lacunas de responsividade/dark mode, permissões só-leitura em tarefas e proteção de rotas administrativas no **Portal do Cliente** (`portalClientEmpresa`):
 
-1. **Perfil, Sessão e `ContextSwitcher` (E1):**
-   - Hidratar `Profile.jsx` via `GET /auth/profile` ao montar (telefone e dados reais) e permitir guardar sem telefone (`.allow('', null)`).
-   - Impedir auto-logout 401 em `/auth/change-password` / `/users/password` em `portalClientEmpresa/src/services/api.js`.
-   - Persistir `context` no `useAuthStore` e propagá-lo no `Login.jsx` e `ContextSwitcher.jsx` (exibindo o nome real da empresa cliente, destacando corretamente o contexto ativo via `contextType || type` e removendo heurística frágil por hostname).
-2. **`MyRequests.jsx` + `GET /api/tickets/my-tickets` (E2):**
-   - Implementar paginação, pesquisa com debounce, filtro por estado (incluindo estados derivados `cancelado` e `rejeitado`) e intervalo de datas (`dateFrom`/`dateTo`) 100% **server-side** (eliminando o truncamento silencioso nos 20 primeiros tickets) e retornar contagens reais por estado (`counts`).
-3. **`TimeTrackerReadOnly.jsx` + `timeTrackingController.js` (E3):**
-   - Validar isolamento de visibilidade do ticket para clientes em `getActiveTimer` e `getTicketTimers`, incluir nome do técnico no timer ativo, e alinhar `TimeTrackerReadOnly.jsx` com `timer.lastPauseAt || timer.lastPauseStart` (eliminando deriva do cronómetro pausado).
-4. **`KnowledgeBase.jsx` (E4):**
-   - Ler `article.catalogCategory` + `article.authorOrgUser` (com fallback seguro), achatar recursivamente categorias/subcategorias hierárquicas com filtragem por descendentes, proteger `article.title`/`article.content` nulos e sanitizar HTML renderizado via utilitário `sanitizeHtml.js`.
-5. **`HoursBank.jsx` (E5):**
-   - Exibir técnico via `performedByOrgUser || performedBy`, proteger `NaN%` quando `totalHours <= 0`, formatar todas as horas consistentemente com `.toFixed(1)` e corrigir sinal `+`/`-` em ajustes positivos/negativos.
-6. **`MyAssets.jsx` + `inventoryController.js` (E6):**
-   - Manter a barra de pesquisa/filtros sempre visível mesmo quando o filtro devolve 0 resultados (com botão "Limpar filtros").
-   - Filtrar `getStatistics`, `getLicenses` e `getLicenseById` por `clientId` para utilizadores cliente (eliminando fuga de contagem/dados de licenças de toda a organização).
-   - Limpar código morto de `/inventory/browser-collect` (404) em `MyAssets.jsx` e orientar `BrowserInventoryCollector.jsx` para o Desktop Agent.
-7. **Organização do Cliente — `DirectionsTab`, `DepartmentsTab`, `SectionsTab`, `UsersTab` + `clientStructureController.js` (E7):**
-   - Sanitizar UUIDs vazios (`""` → `null`) no frontend e backend (evita HTTP 500 PostgreSQL em direções/departamentos/secções/utilizadores).
-   - Mostrar mensagem real de erro (`error.response?.data?.error || error.response?.data?.message`).
-   - Permitir visualizar, filtrar e **reativar** utilizadores cliente inativos (`PUT /api/client/users/:id/activate`), definir senha opcional na criação e **redefinir senha** (`PUT /api/client/users/:id/reset-password`).
-8. **`FileUpload.jsx` + `TicketDetail.jsx` (E8):**
-   - Adicionar `resetTrigger` em `FileUpload.jsx` (limpando lista interna, `input.value` e object URLs) após envio de comentário para impedir reenvio duplicado de anexos.
-   - Em `TicketDetail.jsx`: exibir estado de erro de rede com botão **"Tentar novamente"** (em vez de ficar preso em `"Carregando ticket..."`) e substituir a caixa de resposta quando `status === 'resolvido'` por aviso claro direcionando para o painel de confirmação/reabertura.
+1. **Zero `alert()` / `confirm()` nativos (F1):**
+   - Atualizar `alerts.js` (`confirmDelete`, `confirmAction`) para usar `Swal.fire` com suporte a tema escuro.
+   - Substituir `alert()`/`confirm()` em `WatchersField.jsx`, `RichTextEditor.jsx` e `TodoList.jsx` por `toast` / `confirmDelete`.
+2. **Colaboradores só-leitura em `TodoList.jsx` & UX de Modais (F2):**
+   - Retornar `canEdit` explicitamente em `backend/src/modules/todos/todoController.js` (`getTodos`) e respeitar `canEdit: false` em `TodoList.jsx` (desativar drag-and-drop, edição e troca de status, exibindo badge `"Só leitura"`).
+   - Adicionar `overflow-x-auto` na tabela de vista em lista de `TodoList.jsx` e fecho via backdrop/ESC em `Modal.jsx`, `TodoModal.jsx` e `CollaboratorModal.jsx`.
+3. **Tradução de slugs crus, prazos `< 24h` e branding T-Desk (F3):**
+   - Traduzir `asset.status` e `asset.type` em `MyAssetDetail.jsx` (+ `overflow-x-auto` nas tabs mobile).
+   - Traduzir `project.methodology`, tipos/estados RAID e estados dos tickets ligados (`em_progresso`, `aguardando_aprovacao`, etc.) em `MyProjectDetail.jsx`.
+   - Formatar prazos `< 24h` em horas (em vez de `"0 dias"`) e proteger `Number(estimatedCost).toFixed(2)` em `ServiceCatalogEnhanced.jsx`.
+   - Alinhar `ContextSelector.jsx` para suportar `contextType || type` e traduzir slugs de perfil (`role`).
+   - Substituir referências residuais `"TatuTicket"` por `"T-Desk"` nos scripts públicos em `portalClientEmpresa/public/scripts/` e remover `min-w-[400/500px]` residuais em `Users.jsx`.
+4. **Notificações, Links Mortos, XSS e `<ProtectedRoute>` (F4):**
+   - Adicionar classe `group` em `NotificationItem.jsx` (botão de remover acessível em hover e mobile) e `max-w-[calc(100vw-2rem)]` + remover link morto `/notifications` em `NotificationPanel.jsx`.
+   - Corrigir links mortos `/tickets` -> `/my-requests` (`NewTicket.jsx`, `ServiceCatalog.jsx`) e `/catalog` -> `/service-catalog` (`CatalogAccessDenied.jsx`).
+   - Sanitizar HTML em `KbDeflectionBanner.jsx` com `sanitizeHtml` (+ fecho via backdrop).
+   - Evoluir `ProtectedRoute.jsx` (`adminOrPerm`, `anyPermissions`, `showDenied`) e proteger rotas administrativas/restritas (`/organization`, `/hours-bank`, `/my-assets`, `/my-assets/:id`) em `App.jsx`.
 
 ---
 
 ## 2. Ficheiros a Criar / Alterar
 
 ### Backend (`d:\Dev\ticket\backend`)
-- **Alterar:** `backend/src/modules/tickets/ticketController.js` (`getMyTickets`: suporte a `dateFrom`, `dateTo`, pesquisa em `CatalogItem.name`, filtros `cancelado`/`rejeitado` e `counts` agregados por estado)
-- **Alterar:** `backend/src/modules/timeTracking/timeTrackingController.js` (`getActiveTimer` e `getTicketTimers`: verificação de visibilidade multi-cliente e inclusão de `OrganizationUser` no timer ativo)
-- **Alterar:** `backend/src/modules/inventory/inventoryController.js` (`getStatistics`, `getLicenses`, `getLicenseById`: isolamento por `clientId` para utilizadores cliente)
-- **Alterar:** `backend/src/modules/clients/clientStructureController.js` (sanitização de UUID vazio → `null`, listar ativos e inativos em `getClientUsers`, suporte a senha opcional em `createClientUser`, novos handlers `activateClientUser` e `resetClientUserPassword`)
-- **Alterar:** `backend/src/routes/index.js` (registar `PUT /client/users/:id/activate` e `PUT /client/users/:id/reset-password`)
-- **Criar:** `backend/tests/unit/waveEClientPortalP1.test.js`
-- **Alterar:** `backend/package.json` (incluir `waveEClientPortalP1.test.js` em `test:unit:fast`)
+- **Alterar:** `backend/src/modules/todos/todoController.js` (`getTodos` inclui flag `canEdit`)
+- **Criar:** `backend/tests/unit/waveFClientPortalP2.test.js`
+- **Alterar:** `backend/package.json` (incluir `waveFClientPortalP2.test.js` em `test:unit:fast`)
 
 ### Portal do Cliente (`d:\Dev\ticket\portalClientEmpresa`)
-- **Criar:** `portalClientEmpresa/src/utils/sanitizeHtml.js`
-- **Alterar:** `portalClientEmpresa/src/store/authStore.js`
-- **Alterar:** `portalClientEmpresa/src/services/api.js`
-- **Alterar:** `portalClientEmpresa/src/services/organizationService.js`
-- **Alterar:** `portalClientEmpresa/src/pages/Login.jsx`
-- **Alterar:** `portalClientEmpresa/src/pages/Profile.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/ContextSwitcher.jsx`
-- **Alterar:** `portalClientEmpresa/src/pages/MyRequests.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/TimeTrackerReadOnly.jsx`
-- **Alterar:** `portalClientEmpresa/src/pages/KnowledgeBase.jsx`
-- **Alterar:** `portalClientEmpresa/src/pages/HoursBank.jsx`
-- **Alterar:** `portalClientEmpresa/src/pages/MyAssets.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/BrowserInventoryCollector.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/organization/DirectionsTab.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/organization/DepartmentsTab.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/organization/SectionsTab.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/organization/UsersTab.jsx`
-- **Alterar:** `portalClientEmpresa/src/components/FileUpload.jsx`
-- **Alterar:** `portalClientEmpresa/src/pages/TicketDetail.jsx`
+- **Alterar:** `portalClientEmpresa/src/utils/alerts.js`
+- **Alterar:** `portalClientEmpresa/src/components/WatchersField.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/RichTextEditor.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/TodoList.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/TodoModal.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/CollaboratorModal.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/Modal.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/NotificationItem.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/NotificationPanel.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/KbDeflectionBanner.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/ContextSelector.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/ProtectedRoute.jsx`
+- **Alterar:** `portalClientEmpresa/src/App.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/MyAssetDetail.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/MyProjectDetail.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/ServiceCatalogEnhanced.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/ServiceCatalog.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/NewTicket.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/CatalogAccessDenied.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/Users.jsx`
+- **Alterar:** `portalClientEmpresa/public/scripts/inventory-scan-unix.sh`
+- **Alterar:** `portalClientEmpresa/public/scripts/inventory-scan-windows.ps1`
 
 ---
 
 ## 3. Estratégia de Testes e Validação
-1. **Testes Unitários Backend (Mocha + Chai):** `backend/tests/unit/waveEClientPortalP1.test.js` cobrindo:
-   - `schemas.updateProfile` aceitando `phone: ''` e `phone: null`.
-   - Isolamento de licenças por `clientId` em `inventoryController` (`getStatistics`, `getLicenses`, `getLicenseById`).
-   - `clientStructureController`: normalização de UUID vazio para `null`, listagem de inativos, reativação (`activateClientUser`), reset de senha (`resetClientUserPassword`) e registo de rotas em `routes/index.js`.
-   - `getMyTickets`: suporte a `dateFrom`/`dateTo`, estados `cancelado`/`rejeitado`, paginação real e `counts`.
-   - `timeTrackingController.getActiveTimer`: acesso de cliente sem filtro `userId` + validação de visibilidade + inclusão de técnico.
-2. **Qualidade Global:** executar `npm run check` na raiz (ESLint Backend + Vitest Portal Organização + Mocha Backend fast suite + Build dos 4 portais) exigindo código de saída `0`.
+1. **Testes Unitários (Mocha + Chai):** `backend/tests/unit/waveFClientPortalP2.test.js` verificando:
+   - Zero `window.alert`/`window.confirm`/`alert(`/`confirm(` em `portalClientEmpresa/src`.
+   - `TodoList.jsx` respeitando `canEdit: false`, usando `confirmDelete` e contendo `overflow-x-auto`.
+   - `todoController.js` devolvendo `canEdit` no payload de `getTodos`.
+   - `NotificationItem.jsx` com `group`, `NotificationPanel.jsx` com `max-w-[calc(100vw-2rem)]` e sem link morto `/notifications`.
+   - Zero links mortos `/tickets` ou `/catalog` em `NewTicket`, `ServiceCatalog` e `CatalogAccessDenied`.
+   - Traduções de `asset.status`, `asset.type`, `project.methodology`, RAID e status de tickets em `MyAssetDetail` e `MyProjectDetail`, mais prazos `< 24h` em `ServiceCatalogEnhanced`.
+   - Sanitização HTML em `KbDeflectionBanner.jsx` e proteção `<ProtectedRoute>` nas rotas administrativas de `App.jsx`.
+2. **Qualidade Global:** executar `npm run check` exigindo código de saída `0`.
 
 ---
 
 ## 4. Checklist Atômico de Implementação
-- [ ] Backend: atualizar `ticketController.js` (`getMyTickets`) com paginação/filtros reais e `counts`.
-- [ ] Backend: atualizar `timeTrackingController.js` (`getActiveTimer`/`getTicketTimers`) com visibilidade cliente + dados do técnico.
-- [ ] Backend: atualizar `inventoryController.js` (`getStatistics`/`getLicenses`/`getLicenseById`) com filtro `clientId`.
-- [ ] Backend: atualizar `clientStructureController.js` + `routes/index.js` (UUID `null`, inativos, reativar, senha opcional e reset de senha).
-- [ ] Portal Cliente: atualizar `authStore.js`, `api.js`, `Login.jsx`, `Profile.jsx`, `ContextSwitcher.jsx`.
-- [ ] Portal Cliente: atualizar `MyRequests.jsx` (server-side pagination/search/dates/counts).
-- [ ] Portal Cliente: atualizar `TimeTrackerReadOnly.jsx`, `sanitizeHtml.js`, `KnowledgeBase.jsx`, `HoursBank.jsx`, `MyAssets.jsx`, `BrowserInventoryCollector.jsx`.
-- [ ] Portal Cliente: atualizar `organizationService.js`, `DirectionsTab.jsx`, `DepartmentsTab.jsx`, `SectionsTab.jsx`, `UsersTab.jsx`.
-- [ ] Portal Cliente: atualizar `FileUpload.jsx` e `TicketDetail.jsx` (`resetTrigger`, erro de rede com retry, bloqueio guiado em `resolvido`).
-- [ ] Testes: criar `backend/tests/unit/waveEClientPortalP1.test.js` e executar `npm run check` com exit code `0`.
-- [ ] DevOps: criar branch `fix/wave-e-client-portal-p1`, commit, push, merge em `QaS`, push `QaS`, retornar à branch.
+- [ ] Substituir `window.confirm`/`alert` em `alerts.js`, `WatchersField.jsx`, `RichTextEditor.jsx` e `TodoList.jsx`.
+- [ ] Implementar respeito integral a `canEdit: false` em `todoController.js` e `TodoList.jsx` (+ `overflow-x-auto` e fecho de modais).
+- [ ] Traduzir slugs crus em `MyAssetDetail.jsx`, `MyProjectDetail.jsx`, `ContextSelector.jsx`, corrigir prazos `< 24h` em `ServiceCatalogEnhanced.jsx`, limpar `TatuTicket` e `min-w-[400/500px]`.
+- [ ] Corrigir `NotificationItem.jsx`, `NotificationPanel.jsx`, `KbDeflectionBanner.jsx` e links mortos (`NewTicket`, `ServiceCatalog`, `CatalogAccessDenied`).
+- [ ] Aplicar `<ProtectedRoute>` em `App.jsx` para rotas administrativas/restritas do Portal do Cliente.
+- [ ] Criar `backend/tests/unit/waveFClientPortalP2.test.js` e validar `npm run check` com exit code `0`.
+- [ ] Versionar em `fix/wave-f-client-portal-p2`, push, merge/push em `QaS` e voltar à branch da tarefa.
