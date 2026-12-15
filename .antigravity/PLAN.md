@@ -1,60 +1,53 @@
-# PLAN — Onda C: Portal da Organização (UX, Layout, Dark Mode, Modais, Navegação & Limpeza)
+# PLAN — Onda D: Portal do Cliente — Desbloqueio de Fluxos Críticos (P0)
 
 ## 1. Objetivo
-Executar integralmente a **Onda C** do roadmap aprovado (`ux_and_bugs_master_roadmap.md`) para o `portalOrganizaçãoTenant`, corrigindo todas as falhas de navegação, proteção de rotas, responsividade de modais e tabelas, suporte completo a Dark Mode (incluindo gráficos Recharts e Ant Design), eliminação de classes Tailwind dinâmicas quebradas em produção, substituição de todos os 17 diálogos nativos (`alert`/`confirm`/`prompt`) por SweetAlert2/Toast e quick-wins de UX/i18n/limpeza.
+Executar integralmente a **Onda D** do roadmap aprovado (`ux_and_bugs_master_roadmap.md`) para desbloquear todos os fluxos críticos P0 do **Portal do Cliente (`portalClientEmpresa`)** e os seus contratos no **Backend**:
+1. **Self-Service de Tickets do Cliente:** Endpoints seguros no backend (`POST /tickets/:id/client-action` para confirmar resolução ou reabrir, e `POST /tickets/:id/cancel` para cancelar pedidos `aguardando_aprovacao`/`novo`), ligando `TicketResolutionPanel` (com sincronização via `useEffect`) e adicionando o botão **"Cancelar Solicitação"** em `TicketDetail`.
+2. **Acompanhamento de Aprovações, Rejeições e Dashboard Real:** Alinhar `catalogControllerV2.js` (`getServiceRequests` / `getServiceRequestById`) com cancelamentos e estados reais de ticket; atualizar `Dashboard.jsx`, `TicketDetail.jsx` (badges `aguardando_aprovacao`/`cancelado`/`rejeitado` + banner de aprovação/rejeição/cancelamento com motivo e comentários do aprovador) e `RequestDetail.jsx` (corrigir crash `.toFixed(2)` e status/número de ticket).
+3. **Catálogo de Serviços Dinâmico & Crash Fixes (`ServiceCatalogHierarchical.jsx`):** Suportar todos os 18 tipos de campos customizados definidos em `CustomFieldsEditor`, ligar botão de envio ao `<form>` com validação real de campos obrigatórios, corrigir `Number(item.estimatedCost).toFixed(2)`, resetar completamente o modal ao fechar/abrir, preservar `itemCount` nas subcategorias, adicionar `relative` aos cards e implementar barra de pesquisa com busca server-side segura via `/catalog/items?search=...`.
+4. **RBAC Cliente & Rotas Legadas com Crash:** Unificar `read <-> view` e `manage`/`*` em `usePermissions.js`, corrigir `isClientAdmin` para incluir `hasRole('client-admin')`, expor alias `hasPermission`, alinhar `Sidebar.jsx` e `Organization.jsx` (suportando `?tab=`) e redirecionar as rotas legadas `/users`, `/directions`, `/departments` e `/sections` em `App.jsx` para `/organization?tab=...`.
 
 ## 2. Arquivos a Alterar / Criar
 
-### Bloco C1 — Navegação, Rotas, Header, ContextSwitcher, SubscriptionAlert & Modal
-- `portalOrganizaçãoTenant/src/App.jsx` — Proteger `/settings` e `/subscription` com `<ProtectedRoute permission="settings.view">`; alinhar `/reports/*` para `reports.view`.
-- `portalOrganizaçãoTenant/src/components/Sidebar.jsx` — Filtrar `bottomMenuItems` via `filterByPermission`; alinhar `reportsSubmenu` a `reports.view`; adicionar `onClick={handleLinkClick}` no link `Clientes`; expandir sidebar ao clicar em grupos colapsados (`!isOpen`) + adicionar `title` tooltips nos links/grupos colapsados.
-- `portalOrganizaçãoTenant/src/components/Header.jsx` — Completar `roleLabels` (`org-manager`, `org-technician`, `supervisor`, `technician`, `gerente`, `agente`, `tecnico`, `provider-admin`, `admin`).
-- `portalOrganizaçãoTenant/src/pages/Login.jsx` — Mesclar `response.context` (`organizationId`, `organizationName`, `contextId`, `contextType`) no `user` guardado no `authStore`; remover logs excessivos de debug.
-- `portalOrganizaçãoTenant/src/components/ContextSwitcher.jsx` — Fixar `currentPortal = 'organization'` (não quebrar em `localhost`); exibir o nome real da organização a partir de `user.organization?.name` / `user.organizationName` / fallback `/auth/contexts`; corrigir leitura de `contextType` vs `type` nos filtros/handlers.
-- `portalOrganizaçãoTenant/src/components/SubscriptionAlert.jsx` — Cache em memória (TTL 60s, invalidando ao sair de `/subscription`) para parar refetch a cada navegação; remover `console.log` de debug; ocultar botão CTA de `/subscription` para utilizadores sem permissão `settings.view`.
-- `portalOrganizaçãoTenant/src/components/Modal.jsx` — Permitir fecho ao clicar no backdrop (`onClick={onClose}`).
+### Bloco D1 — Backend: Self-Service do Cliente & Contratos de Aprovação/Cancelamento
+- `backend/src/modules/tickets/ticketController.js` — Implementar `clientTicketAction` (`POST /tickets/:id/client-action`: `confirm_resolution` e `reopen` com isolamento multi-tenant, verificação `clientTicketVisibilityService`, histórico, comentário opcional de reabertura e notificação à equipa) e `cancelTicket` (`POST /tickets/:id/cancel`: apenas para `aguardando_aprovacao`/`novo`, apenas para solicitante ou `client-admin` da mesma empresa, persiste `status: 'fechado'`, `resolutionStatus: 'nao_resolvido'`, `approvalStatus: 'cancelled'` quando aplicável, `metadata.cancelledByClient` e motivo).
+- `backend/src/routes/index.js` — Registar `POST /tickets/:id/client-action` e `POST /tickets/:id/cancel` com `authenticate`, `validateContext`, `injectContext` e `auditLog`.
+- `backend/src/modules/catalog/catalogControllerV2.js` — Em `getServiceRequests` e `getServiceRequestById`: refletir corretamente `cancelled` (via `metadata.cancelledByClient` / `approvalStatus === 'cancelled'`), `completed` (`resolvido`/`fechado`) e `in_progress` (`em_progresso`/`aguardando_cliente`), além de devolver `metadata` de cancelamento.
 
-### Bloco C2 — Responsividade (Modais & Tabelas), Formulários, Conhecimento, Inventário & Tickets
-- `portalOrganizaçãoTenant/src/pages/Tickets.jsx` — Corrigir `<button>` aninhado dentro de `<button>` na lista; mapear prioridade `media` para `"Média"`; garantir reset de página nos filtros rápidos.
-- `portalOrganizaçãoTenant/src/pages/Clients.jsx`, `ClientDetails.jsx`, `Directions.jsx`, `HoursBank.jsx`, `Priorities.jsx`, `SLAs.jsx`, `Tags.jsx`, `Templates.jsx`, `Types.jsx`, `Users.jsx` — Remover todas as classes fixas `min-w-[400px]` / `min-w-[500px]` / `min-w-[600px]` em campos dentro de modais.
-- `portalOrganizaçãoTenant/src/pages/Clients.jsx`, `ClientDetails.jsx`, `Users.jsx`, `Inventory.jsx`, `Licenses.jsx`, `TodoList.jsx` — Garantir `overflow-x-auto` nas tabelas.
-- `portalOrganizaçãoTenant/src/pages/Users.jsx` — Remover dados hardcoded de teste (`gegad90630@cucadas.com` / UUID), corrigir `resetForm()` (`role: 'agent'`), alinhar permissões dos botões, substituir classes dinâmicas `bg-${...}` por mapa estático.
-- `portalOrganizaçãoTenant/src/pages/Departments.jsx` e `portalOrganizaçãoTenant/src/pages/Sections.jsx` — Enviar `null` para campos opcionais limpos na edição (`description`, `code`, `email`, `managerId`), adicionar classes `dark:` faltantes, remover `console.log` de debug.
-- `portalOrganizaçãoTenant/src/pages/NewTicket.jsx` — Adicionar guarda `submitting` contra duplo clique; recarregar itens da categoria ao limpar pesquisa.
-- `portalOrganizaçãoTenant/src/components/AdvancedSearch.jsx` — Corrigir `handleClear` (`clientId: ''` em vez de `requesterId: ''`) e substituir `prompt()` por modal SweetAlert2 (`promptInput`).
-- `portalOrganizaçãoTenant/src/pages/Knowledge.jsx` — Adicionar modal de leitura de artigos sanitizado para utilizadores com `knowledge.view` sem `knowledge.update`, e substituir `tmp.innerHTML` em `stripHtml` por `DOMParser`.
-- `portalOrganizaçãoTenant/src/pages/Templates.jsx` — Corrigir placeholder literal `\n\n`.
-- `portalOrganizaçãoTenant/src/pages/Inventory.jsx` e `InventoryDetail.jsx` — Corrigir `"Última Visto"` -> `"Último Acesso"`, resetar `page` para 1 ao filtrar, corrigir coluna `"Tipo"` e traduzir slugs de `asset.status` (`active`/`inactive`/`maintenance`/`retired`).
+### Bloco D2 — Portal do Cliente: TicketResolutionPanel, TicketDetail, Dashboard & RequestDetail
+- `portalClientEmpresa/src/services/api.js` — Adicionar métodos `clientAction(id, data)` e `cancel(id, data)` em `ticketService`.
+- `portalClientEmpresa/src/components/TicketResolutionPanel.jsx` — Trocar `PUT /tickets/:id` (403) por `POST /tickets/:id/client-action` (`confirm_resolution` / `reopen`), sincronizar `rating`/`comment`/`hoverRating` via `useEffect` por `ticket?.id`, ocultar painel para tickets rejeitados ou cancelados.
+- `portalClientEmpresa/src/pages/TicketDetail.jsx` — Adicionar badges `aguardando_aprovacao`, `cancelado` e `rejeitado`; exibir banner detalhado de estado de aprovação/rejeição (com comentários do aprovador / motivo da rejeição) e cancelamento; adicionar botão **"Cancelar Solicitação"** para tickets `aguardando_aprovacao`/`novo` com modal SweetAlert2 de confirmação e motivo opcional.
+- `portalClientEmpresa/src/pages/Dashboard.jsx` — Alinhar contadores (`pendentes`, `aprovadas`, `rejeitadas`, `canceladas`) com `status` / `approvalStatus` reais devolvidos pelo backend e melhorar rótulos de status.
+- `portalClientEmpresa/src/pages/RequestDetail.jsx` — Corrigir crash `Number(estimatedCost).toFixed(2)`, exibir `ticketNumber` em vez de UUID bruto, traduzir `ticket.status` e mostrar banner/motivo de cancelamento quando `cancelled`.
 
-### Bloco C3 — Dark Mode Completo, Gráficos & Classes Tailwind Estáticas
-- `portalOrganizaçãoTenant/src/pages/Subscription.jsx` — Suporte completo a `dark:`, mapa estático para badges/barras (sem `bg-${...}`), mapear status `suspended` corretamente (não cair em verde "Ativo"), guardar `maxStorageGB === 0` contra `NaN%`, traduzir `monthly`/`yearly`, unificar moeda Kz/AOA.
-- `portalOrganizaçãoTenant/src/components/subscription/PaymentHistory.jsx` — Suporte completo a `dark:`, mapa estático para badges (sem `bg-${...}`), substituir `alert()` por `toast`.
-- `portalOrganizaçãoTenant/src/pages/ReportsDashboard.jsx` — Suporte completo a `dark:`, mapa estático para cards (sem `bg-${...}`), guardar divisões por zero (`NaN`).
-- `portalOrganizaçãoTenant/src/pages/AdvancedAnalytics.jsx` — Suporte completo a `dark:`, guardar divisões por zero (`NaN`), corrigir sinal duplicado `+-20%`.
-- `portalOrganizaçãoTenant/src/pages/TimeReports.jsx` — Suporte completo a `dark:`, mapa estático para cards (sem `bg-${...}`), traduzir `em_andamento` e `"Role"` -> `"Perfil"`.
-- `portalOrganizaçãoTenant/src/components/ReportHistory.jsx` — Substituir `text-${typeInfo.color}-600` por mapa estático.
-- `portalOrganizaçãoTenant/src/pages/Dashboard.jsx` — Corrigir tooltip Recharts (`backgroundColor` legível em tema claro e escuro).
-- `portalOrganizaçãoTenant/src/pages/Settings/RoleManagement.jsx` — Ligar Ant Design `ConfigProvider` ao `useThemeStore` (`theme.darkAlgorithm` / `theme.defaultAlgorithm`).
+### Bloco D3 — Portal do Cliente: Catálogo Dinâmico (`ServiceCatalogHierarchical.jsx`)
+- `portalClientEmpresa/src/pages/ServiceCatalogHierarchical.jsx`:
+  - Renderizar todos os **18 tipos de campos customizados**: `text`, `textarea`, `number`, `email`, `phone`, `url`, `date`, `time`, `datetime`, `dropdown`/`select`, `radio`, `checkbox`, `multiselect`, `file`, `currency`, `rating`, `slider`, `color` (+ fallback `text`).
+  - Ligar botão de submissão ao `<form id="service-request-form">` via `form="service-request-form"` + validação completa de todos os campos `required` com mensagens claras em `formErrors`.
+  - Corrigir crash `Number(item.estimatedCost).toFixed(2)` (nos cards e no modal) e formatar `estimatedDeliveryTime` `< 24h` em horas (evitando `"0d"`).
+  - Resetar 100% do estado do modal ao abrir/fechar (`closeRequestModal`).
+  - Preservar `sub.itemCount ?? 0` ao navegar para subcategorias (em vez de zerar para `0`).
+  - Adicionar `relative` nos cards de subcategorias e itens (corrige badges flutuantes).
+  - Adicionar barra de pesquisa funcional no cabeçalho do catálogo (busca debounced via `GET /catalog/items?search=...` + filtro de categorias).
 
-### Bloco C4 — Eliminação de Diálogos Nativos & Polimento UX
-- `portalOrganizaçãoTenant/src/utils/alerts.js` — Adicionar helper `promptInput` com suporte a dark mode.
-- Substituir todos os `alert`/`confirm`/`prompt` nativos em: `components/settings/EmailLogsDnsTab.jsx`, `components/settings/OmnichannelTab.jsx`, `components/settings/ScheduledReportsTab.jsx`, `components/ProjectBudgetEvm.jsx`, `components/ProjectRaidLog.jsx`, `components/WatchersField.jsx`, `components/AdvancedSearch.jsx`, `components/subscription/PaymentHistory.jsx`, `pages/Changes.jsx`, `pages/Problems.jsx` (também traduzir `LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), `pages/ProjectKanban.jsx` (respeitar Cancelamento sem bloquear tarefa!), `pages/Subscription.jsx`.
-- `portalOrganizaçãoTenant/src/pages/TodoList.jsx` — Trocar `Swal.fire` bloqueante pós drag-and-drop por `toast.success(...)`.
+### Bloco D4 — Portal do Cliente: RBAC Unificado & Rotas Legadas
+- `portalClientEmpresa/src/hooks/usePermissions.js` — Suportar equivalência bidirecional `read <-> view`, wildcards `manage`/`*`, permissões string/objeto, incluir `hasRole('client-admin')` em `isClientAdmin`, incluir `org-admin`/`admin`/`super-admin` em `isAdmin`, exportar alias `hasPermission`.
+- `portalClientEmpresa/src/components/Sidebar.jsx` — Alinhar item `Organização` para ser visível a `client-admin` ou utilizadores com qualquer permissão de gestão da organização (`client_users`/`directions`/`departments`/`sections`).
+- `portalClientEmpresa/src/pages/Organization.jsx` — Ler `?tab=` da URL via `useSearchParams`, permitir acesso às abas para `isClientAdmin` e utilizadores com permissão granular (`view`/`read`), manter URL sincronizada.
+- `portalClientEmpresa/src/App.jsx` — Redirecionar rotas legadas `/users`, `/directions`, `/departments` e `/sections` para `/organization?tab=...` eliminando os crashes `hasPermission is not a function`.
 
 ### Testes Automatizados
-- `portalOrganizaçãoTenant/tests/waveCOrgPortalUx.test.js` — Testes Vitest de regressão verificando:
-  - Ausência total de `alert`/`confirm`/`prompt` nativos e `min-w-[400/500/600px]` no Portal Organização;
-  - Ausência total de interpolações Tailwind dinâmicas (`bg-${`, `text-${`) em produção;
-  - Proteção de `/settings` e `/subscription` em `App.jsx`, backdrop close em `Modal.jsx`, filtragem de `bottomMenuItems` em `Sidebar.jsx`, `ContextSwitcher` sem `hostname.includes('organizacao')`, `RoleManagement` com `darkAlgorithm`, `Knowledge.jsx` sem `tmp.innerHTML`, `Users.jsx` sem email/UUID de teste hardcoded, `Inventory` sem `"Última Visto"`.
+- `backend/tests/unit/waveDClientPortalP0.test.js` — Testes Mocha cobrindo `clientTicketAction` (regras de validação, `confirm_resolution`, `reopen`, bloqueio em rejeitado/cancelado, isolamento multi-tenant), `cancelTicket` (bloqueio em `em_progresso`, permissão de requester/`client-admin`, gravação de `cancelledByClient`), registo das rotas em `routes/index.js`, derivação de status em `catalogControllerV2.js` e regressões estruturais do `portalClientEmpresa` (todos os 18 tipos de campo, `Number(...).toFixed(2)`, `client-action`, `usePermissions`, redirects em `App.jsx`).
 
 ## 3. Estratégia de Validação
-1. `npm run check` na raiz (ESLint Backend + Vitest Portal Organização + Mocha Backend + Build dos 4 portais: Organização, Cliente, Backoffice, SaaS) com código de saída `0`.
-2. Versionamento em branch `fix/wave-c-org-portal-ux-darkmode`, push, merge em `QaS`, push em `QaS`, retorno à branch da tarefa.
+1. Executar `npm run check` (ESLint Backend + Vitest Portal Organização + Mocha Backend + Build dos 4 portais) com código de saída `0`.
+2. Versionar em branch `fix/wave-d-client-portal-p0`, push, merge em `QaS`, push em `QaS`, retornar à branch da tarefa.
 
 ## 4. Checklist Atômico
-- [ ] C1: `App.jsx`, `Sidebar.jsx`, `Header.jsx`, `Login.jsx`, `ContextSwitcher.jsx`, `SubscriptionAlert.jsx`, `Modal.jsx`
-- [ ] C2: Responsividade modais (`min-w-*`) & tabelas (`overflow-x-auto`), `Tickets.jsx`, `Users.jsx`, `Departments.jsx`, `Sections.jsx`, `NewTicket.jsx`, `AdvancedSearch.jsx`, `Knowledge.jsx`, `Templates.jsx`, `Inventory.jsx`, `InventoryDetail.jsx`
-- [ ] C3: Dark Mode & Tailwind estático (`Subscription.jsx`, `PaymentHistory.jsx`, `ReportsDashboard.jsx`, `AdvancedAnalytics.jsx`, `TimeReports.jsx`, `ReportHistory.jsx`, `Dashboard.jsx`, `RoleManagement.jsx`)
-- [ ] C4: `alerts.js` (`promptInput`), substituição dos 17 diálogos nativos, `TodoList.jsx` toast no Kanban, tradução de severidade/impacto em `Problems.jsx`
-- [ ] Testes: `portalOrganizaçãoTenant/tests/waveCOrgPortalUx.test.js` + `npm run check` (exit 0)
-- [ ] DevOps: branch `fix/wave-c-org-portal-ux-darkmode` -> commit -> push -> merge `QaS` -> push `QaS` -> checkout branch
+- [ ] D1: `ticketController.js` (`clientTicketAction`, `cancelTicket`), `routes/index.js`, `catalogControllerV2.js`
+- [ ] D2: `portalClientEmpresa/src/services/api.js`, `TicketResolutionPanel.jsx`, `TicketDetail.jsx`, `Dashboard.jsx`, `RequestDetail.jsx`
+- [ ] D3: `ServiceCatalogHierarchical.jsx` (18 campos, validação form, `Number().toFixed(2)`, reset modal, `itemCount`, `relative`, pesquisa)
+- [ ] D4: `usePermissions.js`, `Sidebar.jsx`, `Organization.jsx`, `App.jsx`
+- [ ] Testes: `backend/tests/unit/waveDClientPortalP0.test.js` + `package.json` (`test:unit:fast`) + `npm run check` (exit 0)
+- [ ] DevOps: branch `fix/wave-d-client-portal-p0` -> commit -> push -> merge `QaS` -> push `QaS` -> checkout branch

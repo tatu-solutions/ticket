@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Users, Building2, Briefcase, Layers } from 'lucide-react'
 import { usePermissions } from '../hooks/usePermissions'
 import UsersTab from '../components/organization/UsersTab'
@@ -7,10 +8,12 @@ import DepartmentsTab from '../components/organization/DepartmentsTab'
 import SectionsTab from '../components/organization/SectionsTab'
 
 const Organization = () => {
-  const { can } = usePermissions()
-  const [activeTab, setActiveTab] = useState('')
+  const { can, isClientAdmin } = usePermissions()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab') || ''
+  const [activeTab, setActiveTab] = useState(requestedTab)
 
-  // Definir todas as tabs com suas permissões
+  // Definir todas as tabs com suas permissões (read <-> view tratados por usePermissions)
   const allTabs = [
     { 
       id: 'users', 
@@ -42,19 +45,30 @@ const Organization = () => {
     }
   ]
 
-  // Filtrar tabs baseado em permissões
+  // Filtrar tabs baseado em permissões (client-admin vê todas as abas da empresa)
   const tabs = allTabs.filter(tab => {
+    if (isClientAdmin) return true
     if (!tab.permission) return true
     const [resource, action] = tab.permission
     return can(resource, action)
   })
 
-  // Definir tab ativa inicial (primeira tab com permissão)
+  // Sincronizar tab ativa com query string (?tab=...) ou primeira tab disponível
   useEffect(() => {
-    if (tabs.length > 0 && !activeTab) {
+    if (tabs.length === 0) return
+    if (requestedTab && tabs.some(t => t.id === requestedTab)) {
+      if (activeTab !== requestedTab) setActiveTab(requestedTab)
+      return
+    }
+    if (!activeTab || !tabs.some(t => t.id === activeTab)) {
       setActiveTab(tabs[0].id)
     }
-  }, [tabs, activeTab])
+  }, [tabs, requestedTab, activeTab])
+
+  const handleSelectTab = (tabId) => {
+    setActiveTab(tabId)
+    setSearchParams({ tab: tabId }, { replace: true })
+  }
 
   // Se não há tabs disponíveis, mostrar mensagem
   if (tabs.length === 0) {
@@ -87,16 +101,16 @@ const Organization = () => {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex space-x-8">
+      <div className="border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <nav className="flex space-x-8 min-w-max">
           {tabs.map((tab) => {
             const Icon = tab.icon
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSelectTab(tab.id)}
                 className={`
-                  flex items-center gap-2 py-4 px-1 border-b-2 font-medium text-sm
+                  flex items-center gap-2 py-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap
                   ${activeTab === tab.id
                     ? 'border-primary-500 text-primary-600 dark:text-primary-400'
                     : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:hover:text-gray-300'

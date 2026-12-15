@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { CheckCircle2, RotateCcw, Star } from 'lucide-react';
 import toast from 'react-hot-toast';
+import Swal from 'sweetalert2';
 import api from '../services/api';
 
 const TicketResolutionPanel = ({ ticket, onUpdated }) => {
@@ -11,18 +12,65 @@ const TicketResolutionPanel = ({ ticket, onUpdated }) => {
   const [savingCsat, setSavingCsat] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
-  if (!ticket || !['resolvido', 'fechado'].includes(ticket.status)) {
+  // Sincronizar estado local ao mudar de ticket ou após atualização
+  useEffect(() => {
+    const csat = ticket?.metadata?.csat || null;
+    setRating(csat?.rating || 0);
+    setComment(csat?.comment || '');
+    setHoverRating(0);
+  }, [ticket?.id, ticket?.metadata?.csat?.rating, ticket?.metadata?.csat?.comment]);
+
+  const isRejectedOrCancelled =
+    ticket?.approvalStatus === 'rejected' ||
+    ticket?.approvalStatus === 'cancelled' ||
+    Boolean(ticket?.metadata?.cancelledByClient);
+
+  if (!ticket || !['resolvido', 'fechado'].includes(ticket.status) || isRejectedOrCancelled) {
     return null;
   }
 
-  const handleStatusAction = async (newStatus, successMsg) => {
+  const handleConfirmResolution = async () => {
     try {
       setUpdatingStatus(true);
-      await api.put(`/tickets/${ticket.id}`, { status: newStatus });
-      toast.success(successMsg);
+      await api.post(`/tickets/${ticket.id}/client-action`, { action: 'confirm_resolution' });
+      toast.success('Resolução confirmada! Ticket encerrado.');
       if (onUpdated) await onUpdated();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Não foi possível atualizar o estado do ticket.');
+      toast.error(error.response?.data?.error || 'Não foi possível confirmar a resolução.');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleReopenTicket = async () => {
+    const isDark = document.documentElement.classList.contains('dark');
+    const result = await Swal.fire({
+      title: 'Reabrir Ticket?',
+      text: 'Indique brevemente o motivo da reabertura (opcional):',
+      input: 'textarea',
+      inputPlaceholder: 'Ex: O problema voltou a ocorrer após a intervenção...',
+      showCancelButton: true,
+      confirmButtonText: 'Sim, reabrir',
+      cancelButtonText: 'Cancelar',
+      reverseButtons: true,
+      confirmButtonColor: '#0284c7',
+      cancelButtonColor: '#6b7280',
+      background: isDark ? '#1f2937' : '#ffffff',
+      color: isDark ? '#f3f4f6' : '#111827',
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      setUpdatingStatus(true);
+      await api.post(`/tickets/${ticket.id}/client-action`, {
+        action: 'reopen',
+        reason: typeof result.value === 'string' ? result.value.trim() : ''
+      });
+      toast.success('Ticket reaberto com sucesso.');
+      if (onUpdated) await onUpdated();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Não foi possível reabrir o ticket.');
     } finally {
       setUpdatingStatus(false);
     }
@@ -67,7 +115,7 @@ const TicketResolutionPanel = ({ ticket, onUpdated }) => {
             <button
               type="button"
               disabled={updatingStatus}
-              onClick={() => handleStatusAction('fechado', 'Resolução confirmada! Ticket fechado.')}
+              onClick={handleConfirmResolution}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors disabled:opacity-50"
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -77,7 +125,7 @@ const TicketResolutionPanel = ({ ticket, onUpdated }) => {
           <button
             type="button"
             disabled={updatingStatus}
-            onClick={() => handleStatusAction('em_progresso', 'Ticket reaberto com sucesso.')}
+            onClick={handleReopenTicket}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm font-medium transition-colors disabled:opacity-50"
           >
             <RotateCcw className="w-4 h-4" />

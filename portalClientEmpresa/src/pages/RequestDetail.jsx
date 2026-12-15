@@ -389,6 +389,18 @@ const RequestDetail = () => {
                                 </p>
                             </div>
                         )}
+
+                        {/* Cancellation Reason */}
+                        {request.status === 'cancelled' && request.metadata?.cancellationReason && (
+                            <div className="mt-4 p-4 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
+                                <div className="text-sm font-medium text-gray-800 dark:text-gray-200 mb-1">
+                                    Motivo do Cancelamento
+                                </div>
+                                <p className="text-sm text-gray-700 dark:text-gray-300">
+                                    {stripHtml(request.metadata.cancellationReason)}
+                                </p>
+                            </div>
+                        )}
                     </div>
 
                     {/* Form Data */}
@@ -423,11 +435,18 @@ const RequestDetail = () => {
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-sm text-gray-500 dark:text-gray-400">
-                                        Ticket #{request.ticketId}
+                                        {request.ticket?.ticketNumber || `Ticket #${request.ticketId}`}
                                     </p>
                                     {request.ticket?.status && (
                                         <span className="mt-1 inline-block px-2 py-0.5 bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 text-xs rounded-full">
-                                            {request.ticket.status}
+                                            {{
+                                                novo: 'Novo',
+                                                aguardando_aprovacao: 'Aguardando Aprovação',
+                                                em_progresso: 'Em Progresso',
+                                                aguardando_cliente: 'Aguardando Você',
+                                                resolvido: 'Resolvido',
+                                                fechado: 'Fechado'
+                                            }[request.ticket.status] || request.ticket.status}
                                         </span>
                                     )}
                                 </div>
@@ -521,10 +540,12 @@ const RequestDetail = () => {
                                     <span className="font-medium">{getEstimatedTime(request.catalogItem.estimatedDeliveryTime)}</span>
                                 </div>
                             )}
-                            {request.catalogItem?.estimatedCost > 0 && (
+                            {Number(request.catalogItem?.estimatedCost) > 0 && (
                                 <div className="flex justify-between">
                                     <span className="text-gray-500 dark:text-gray-400">Custo Estimado</span>
-                                    <span className="font-medium">€{request.catalogItem.estimatedCost.toFixed(2)}</span>
+                                    <span className="font-medium">
+                                        {Number(request.catalogItem.estimatedCost).toFixed(2)} {request.catalogItem.costCurrency || 'AOA'}
+                                    </span>
                                 </div>
                             )}
                             <div className="flex justify-between">

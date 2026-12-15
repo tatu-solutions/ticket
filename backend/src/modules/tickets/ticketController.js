@@ -2804,3 +2804,377 @@ export const getMyTickets = async (req, res, next) => {
     next(error);
   }
 };
+
+// ============================================================================
+// 🆕 SELF-SERVICE DO CLIENTE (Confirmar Resolução, Reabrir e Cancelar)
+// ============================================================================
+
+const buildPolymorphicCommentAuthor = (user) => {
+  const isClientUser = user.userType === 'client' || String(user.role || '').startsWith('client-');
+  const isProviderUser = user.userType === 'provider' || ['super-admin', 'provider-admin'].includes(user.role);
+  if (isClientUser) {
+    return {
+      authorType: 'client',
+      authorClientUserId: user.id,
+      authorOrgUserId: null,
+      authorUserId: null
+    };
+  }
+  if (isProviderUser) {
+    return {
+      authorType: 'provider',
+      authorUserId: user.id,
+      authorOrgUserId: null,
+      authorClientUserId: null
+    };
+  }
+  return {
+    authorType: 'organization',
+    authorOrgUserId: user.id,
+    authorUserId: null,
+    authorClientUserId: null
+  };
+};
+
+/**
+ * POST /api/tickets/:id/client-action
+ * Permite ao cliente confirmar a resolução (fechar) ou reabrir um ticket resolvido/fechado
+ */
+export const clientTicketAction = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { action, reason } = req.body || {};
+
+    if (!['confirm_resolution', 'reopen'].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Ação inválida. Utilize confirm_resolution ou reopen.'
+      });
+    }
+
+    const ticket = await Ticket.findOne({
+      where: { id, organizationId: req.user.organizationId },
+      include: [
+        {
+          model: ClientUser,
+          as: 'requesterClientUser',
+          attributes: ['id', 'name', 'email', 'clientId', 'directionId', 'departmentId', 'sectionId'],
+          required: false
+        },
+        {
+          model: OrganizationUser,
+          as: 'requesterOrgUser',
+          attributes: ['id', 'name', 'email'],
+          required: false
+        },
+        {
+          model: User,
+          as: 'requesterUser',
+          attributes: ['id', 'name', 'email'],
+          required: false
+        },
+        {
+          model: OrganizationUser,
+          as: 'assignee',
+          attributes: ['id', 'name', 'email'],
+          required: false
+        }
+      ]
+    });
+
+    if (!ticket) {
+      return res.status(404).json({ success: false, error: 'Ticket não encontrado' });
+    }
+
+    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    if (isClientUser) {
+      const canView = await clientTicketVisibilityService.canViewTicket(req.user, ticket);
+      if (!canView) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para executar esta ação neste ticket'
+        });
+      }
+    } else {
+      const isRequester =
+        ticket.requesterOrgUserId === req.user.id ||
+        ticket.requesterUserId === req.user.id ||
+        ticket.requesterId === req.user.id;
+      const isOrgManager = ['org-admin', 'admin', 'super-admin', 'org-manager'].includes(req.user.role);
+      if (!isRequester && !isOrgManager) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para executar esta ação neste ticket'
+        });
+      }
+    }
+
+    if (ticket.approvalStatus === 'rejected' || ticket.metadata?.cancelledByClient) {
+      return res.status(400).json({
+        success: false,
+        error: 'Tickets rejeitados ou cancelados não permitem esta ação.'
+      });
+    }
+
+    const oldStatus = ticket.status;
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 1000) : '';
+
+    if (action === 'confirm_resolution') {
+      if (ticket.status !== 'resolvido') {
+        return res.status(400).json({
+          success: false,
+          error: 'Apenas tickets no estado resolvido podem ter a resolução confirmada.'
+        });
+      }
+
+      const nextMetadata = {
+        ...(ticket.metadata || {}),
+        resolutionConfirmedByClient: true,
+        resolutionConfirmedAt: new Date().toISOString(),
+        resolutionConfirmedBy: {
+          id: req.user.id,
+          name: req.user.name,
+          email: req.user.email
+        }
+      };
+
+      await ticket.update({
+        status: 'fechado',
+        closedAt: new Date(),
+        resolutionStatus: 'resolvido',
+        metadata: nextMetadata
+      });
+
+      try {
+        await logTicketChange(ticket.id, req.user.id, {
+          action: 'status_changed',
+          field: 'status',
+          oldValue: oldStatus,
+          newValue: 'fechado',
+          description: 'Resolução confirmada pelo cliente'
+        });
+      } catch (historyErr) {
+        logger.warn('Erro ao registar histórico em confirm_resolution:', historyErr.message);
+      }
+
+      try {
+        await notificationService.notifyTicketClosed(ticket, req.user.id, req.user.name);
+        await notificationService.notifyStatusChange(ticket, oldStatus, 'fechado', req.user.id, req.user.name);
+      } catch (notifErr) {
+        logger.warn('Erro ao notificar fecho confirmado pelo cliente:', notifErr.message);
+      }
+
+      return res.json({
+        success: true,
+        message: 'Resolução confirmada! Ticket encerrado.',
+        ticket
+      });
+    }
+
+    // action === 'reopen'
+    if (!['resolvido', 'fechado'].includes(ticket.status)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Apenas tickets resolvidos ou fechados podem ser reabertos.'
+      });
+    }
+
+    const nextMetadata = {
+      ...(ticket.metadata || {}),
+      reopenedCount: (Number(ticket.metadata?.reopenedCount) || 0) + 1,
+      lastReopenedAt: new Date().toISOString(),
+      lastReopenedBy: {
+        id: req.user.id,
+        name: req.user.name,
+        email: req.user.email
+      },
+      lastReopenReason: cleanReason || null
+    };
+
+    await ticket.update({
+      status: 'em_progresso',
+      closedAt: null,
+      resolvedAt: null,
+      resolutionStatus: 'em_analise',
+      metadata: nextMetadata
+    });
+
+    try {
+      await logTicketChange(ticket.id, req.user.id, {
+        action: 'status_changed',
+        field: 'status',
+        oldValue: oldStatus,
+        newValue: 'em_progresso',
+        description: cleanReason
+          ? `Ticket reaberto pelo cliente: ${cleanReason}`
+          : 'Ticket reaberto pelo cliente'
+      });
+    } catch (historyErr) {
+      logger.warn('Erro ao registar histórico em reopen:', historyErr.message);
+    }
+
+    if (cleanReason) {
+      try {
+        const authorFields = buildPolymorphicCommentAuthor(req.user);
+        await Comment.create({
+          organizationId: req.user.organizationId,
+          ticketId: ticket.id,
+          userId: req.user.id,
+          content: `<p><strong>Ticket reaberto pelo solicitante:</strong> ${cleanReason.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,
+          isInternal: false,
+          ...authorFields
+        });
+      } catch (commentErr) {
+        logger.warn('Erro ao criar comentário de reabertura:', commentErr.message);
+      }
+    }
+
+    try {
+      await notificationService.notifyStatusChange(ticket, oldStatus, 'em_progresso', req.user.id, req.user.name);
+    } catch (notifErr) {
+      logger.warn('Erro ao notificar reabertura pelo cliente:', notifErr.message);
+    }
+
+    return res.json({
+      success: true,
+      message: 'Ticket reaberto com sucesso.',
+      ticket
+    });
+  } catch (error) {
+    logger.error('Erro em clientTicketAction:', error);
+    next(error);
+  }
+};
+
+/**
+ * POST /api/tickets/:id/cancel
+ * Permite ao solicitante (ou client-admin da empresa) cancelar um pedido ainda em aguardando_aprovacao ou novo
+ */
+export const cancelTicket = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { reason } = req.body || {};
+
+    const ticket = await Ticket.findOne({
+      where: { id, organizationId: req.user.organizationId },
+      include: [
+        { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'name', 'email', 'clientId'], required: false },
+        { model: OrganizationUser, as: 'requesterOrgUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: User, as: 'requesterUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: OrganizationUser, as: 'assignee', attributes: ['id', 'name', 'email'], required: false }
+      ]
+    });
+
+    if (!ticket) {
+      return res.status(404).json({ success: false, error: 'Ticket não encontrado' });
+    }
+
+    const isRequester =
+      ticket.requesterClientUserId === req.user.id ||
+      ticket.requesterOrgUserId === req.user.id ||
+      ticket.requesterUserId === req.user.id ||
+      ticket.requesterId === req.user.id;
+    const isSameClientAdmin =
+      req.user.role === 'client-admin' &&
+      Boolean(req.user.clientId) &&
+      ticket.clientId === req.user.clientId;
+    const isOrgAdmin = ['org-admin', 'admin', 'super-admin'].includes(req.user.role);
+
+    if (!isRequester && !isSameClientAdmin && !isOrgAdmin) {
+      return res.status(403).json({
+        success: false,
+        error: 'Apenas o solicitante ou o administrador da empresa pode cancelar esta solicitação.'
+      });
+    }
+
+    if (ticket.metadata?.cancelledByClient || ticket.approvalStatus === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        error: 'Esta solicitação já foi cancelada.'
+      });
+    }
+
+    if (ticket.approvalStatus === 'rejected') {
+      return res.status(400).json({
+        success: false,
+        error: 'Esta solicitação já foi rejeitada.'
+      });
+    }
+
+    if (!['aguardando_aprovacao', 'novo'].includes(ticket.status)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Apenas solicitações novas ou aguardando aprovação podem ser canceladas.'
+      });
+    }
+
+    const oldStatus = ticket.status;
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 1000) : '';
+    const nextMetadata = {
+      ...(ticket.metadata || {}),
+      cancelledByClient: true,
+      cancelledAt: new Date().toISOString(),
+      cancelledBy: {
+        id: req.user.id,
+        name: req.user.name,
+        email: req.user.email
+      },
+      cancellationReason: cleanReason || null
+    };
+
+    await ticket.update({
+      status: 'fechado',
+      closedAt: new Date(),
+      resolutionStatus: 'nao_resolvido',
+      approvalStatus: ticket.requiresApproval || ticket.approvalStatus === 'pending'
+        ? 'cancelled'
+        : ticket.approvalStatus,
+      metadata: nextMetadata
+    });
+
+    try {
+      await logTicketChange(ticket.id, req.user.id, {
+        action: 'cancelled',
+        field: 'status',
+        oldValue: oldStatus,
+        newValue: 'cancelado',
+        description: cleanReason
+          ? `Solicitação cancelada pelo solicitante: ${cleanReason}`
+          : 'Solicitação cancelada pelo solicitante'
+      });
+    } catch (historyErr) {
+      logger.warn('Erro ao registar histórico em cancelTicket:', historyErr.message);
+    }
+
+    if (cleanReason) {
+      try {
+        const authorFields = buildPolymorphicCommentAuthor(req.user);
+        await Comment.create({
+          organizationId: req.user.organizationId,
+          ticketId: ticket.id,
+          userId: req.user.id,
+          content: `<p><strong>Solicitação cancelada:</strong> ${cleanReason.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,
+          isInternal: false,
+          ...authorFields
+        });
+      } catch (commentErr) {
+        logger.warn('Erro ao criar comentário de cancelamento:', commentErr.message);
+      }
+    }
+
+    try {
+      await notificationService.notifyStatusChange(ticket, oldStatus, 'fechado', req.user.id, req.user.name);
+    } catch (notifErr) {
+      logger.warn('Erro ao notificar cancelamento:', notifErr.message);
+    }
+
+    return res.json({
+      success: true,
+      message: 'Solicitação cancelada com sucesso.',
+      ticket
+    });
+  } catch (error) {
+    logger.error('Erro em cancelTicket:', error);
+    next(error);
+  }
+};

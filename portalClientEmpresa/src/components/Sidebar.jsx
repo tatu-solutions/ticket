@@ -25,9 +25,9 @@ import {
 const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
   const location = useLocation()
   const { user } = useAuthStore()
-  const { can, isClientAdmin } = usePermissions()
+  const { can, canAny, isClientAdmin } = usePermissions()
 
-  // Definir itens do menu com suas permissões necessárias
+  // Definir itens do menu com suas permissões necessárias (read <-> view tratados em usePermissions)
   const allMenuItems = [
     { path: '/', icon: Home, label: 'Início', permission: null }, // Dashboard sempre visível
     { path: '/service-catalog', icon: ShoppingCart, label: 'Catálogo de Serviços', permission: ['catalog', 'view'] },
@@ -38,22 +38,34 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
     { path: '/my-assets', icon: HardDrive, label: 'Meus Equipamentos', permission: ['assets', 'view'] },
     { path: '/hours-bank', icon: Clock, label: 'Bolsa de Horas', permission: ['hours_bank', 'view'] },
     { path: '/desktop-agent', icon: Monitor, label: 'Desktop Agent', permission: null }, // Desktop Agent sempre visível
-    { path: '/organization', icon: Building2, label: 'Organização', permission: ['directions', 'view'], adminOnly: true },
+    {
+      path: '/organization',
+      icon: Building2,
+      label: 'Organização',
+      anyPermissions: [
+        ['client_users', 'view'],
+        ['directions', 'view'],
+        ['departments', 'view'],
+        ['sections', 'view'],
+      ],
+      adminOrPerm: true
+    },
   ]
 
   // Filtrar itens do menu baseado em permissões
   const menuItems = allMenuItems.filter(item => {
-    // Se requer ser admin e não é admin, ocultar
+    if (item.adminOrPerm) {
+      return isClientAdmin || (item.anyPermissions ? canAny(item.anyPermissions) : false)
+    }
+
     if (item.adminOnly && !isClientAdmin) {
       return false
     }
     
-    // Se não tem permissão definida, sempre mostrar
     if (!item.permission) {
       return true
     }
     
-    // Verificar se tem a permissão necessária
     const [resource, action] = item.permission
     return can(resource, action)
   })

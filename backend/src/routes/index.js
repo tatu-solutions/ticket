@@ -120,6 +120,9 @@ router.patch('/tickets/:id/watchers', authenticate, validateContext, injectConte
 // 🆕 Endpoints de aprovação/rejeição (aceita catalog.approve, catalog.manage ou tickets.update/update_all)
 router.patch('/tickets/:id/approve', authenticate, validateContext, injectContext, requireAnyPermission(['catalog', 'approve'], ['catalog', 'manage'], ['tickets', 'update'], ['tickets', 'update_all']), auditLog('approve', 'ticket'), ticketController.approveTicket);
 router.patch('/tickets/:id/reject', authenticate, validateContext, injectContext, requireAnyPermission(['catalog', 'approve'], ['catalog', 'manage'], ['tickets', 'update'], ['tickets', 'update_all']), auditLog('reject', 'ticket'), ticketController.rejectTicket);
+// 🆕 Self-service do cliente: confirmar resolução, reabrir e cancelar solicitação
+router.post('/tickets/:id/client-action', authenticate, validateContext, injectContext, auditLog('client_action', 'ticket'), ticketController.clientTicketAction);
+router.post('/tickets/:id/cancel', authenticate, validateContext, injectContext, auditLog('cancel', 'ticket'), ticketController.cancelTicket);
 router.post('/tickets/:id/comments', authenticate, validateContext, injectContext, requirePermission('comments', 'create'), validate(schemas.createComment), auditLog('create', 'ticket'), ticketController.addComment);
 
 // Comment routes (endpoints separados)

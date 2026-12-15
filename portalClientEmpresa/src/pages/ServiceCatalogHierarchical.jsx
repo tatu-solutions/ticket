@@ -134,6 +134,8 @@ const ServiceCatalogHierarchical = () => {
   // Estados de UI
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [formData, setFormData] = useState({});
   const [formErrors, setFormErrors] = useState({});
@@ -147,6 +149,78 @@ const ServiceCatalogHierarchical = () => {
   useEffect(() => {
     loadRootCategories();
   }, []);
+
+  // Pesquisa server-side debounced no catálogo acessível ao cliente
+  useEffect(() => {
+    const trimmed = searchTerm.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const response = await api.get('/catalog/items', {
+          params: { search: trimmed }
+        });
+        if (!cancelled) {
+          setSearchResults(response.data?.items || []);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Erro ao pesquisar catálogo:', error);
+          setSearchResults([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setSearching(false);
+        }
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchTerm]);
+
+  const resetRequestModalState = () => {
+    setFormData({});
+    setFormErrors({});
+    setAttachments([]);
+    setAdditionalDetails('');
+    setUserPriority('');
+    setExpectedResolutionTime('');
+    setWatchers([]);
+  };
+
+  const closeRequestModal = () => {
+    setShowRequestModal(false);
+    setSelectedItem(null);
+    resetRequestModalState();
+  };
+
+  const formatDeliveryTime = (hours, compact = false) => {
+    const numHours = Number(hours);
+    if (!Number.isFinite(numHours) || numHours <= 0) return null;
+    if (numHours < 24) {
+      return compact ? `${numHours}h` : `${numHours} ${numHours === 1 ? 'hora' : 'horas'}`;
+    }
+    const days = Math.ceil(numHours / 24);
+    return compact ? `${days}d` : `${days} ${days === 1 ? 'dia' : 'dias'}`;
+  };
+
+  const formatEstimatedCost = (cost, currency) => {
+    const numCost = Number(cost);
+    if (!Number.isFinite(numCost) || numCost <= 0) return null;
+    const cur = String(currency || 'AOA').toUpperCase();
+    if (cur === 'EUR') return `€${numCost.toFixed(2)}`;
+    if (cur === 'USD') return `$${numCost.toFixed(2)}`;
+    return `${numCost.toFixed(2)} ${cur}`;
+  };
 
   // ===== FUNÇÕES DE CARREGAMENTO =====
 
@@ -197,13 +271,11 @@ const ServiceCatalogHierarchical = () => {
       if (selectedCategory && selectedCategory.subcategories) {
         const subs = selectedCategory.subcategories.map(sub => ({
           ...sub,
-          itemCount: 0 // Será preenchido quando carregar itens
+          itemCount: sub.itemCount ?? 0
         }));
 
-        console.log(`📁 Subcategorias encontradas (${subs.length}):`, subs);
         setSubcategories(subs);
       } else {
-        console.log('⚠️ Categoria sem subcategorias aninhadas');
         setSubcategories([]);
       }
 
@@ -234,10 +306,9 @@ const ServiceCatalogHierarchical = () => {
 
   const loadItemDetails = async (itemId) => {
     try {
+      resetRequestModalState();
       const response = await api.get(`/catalog/items/${itemId}`);
       setSelectedItem(response.data.item || response.data);
-      setFormData({});
-      setFormErrors({});
       setShowRequestModal(true);
     } catch (error) {
       console.error('❌ Erro ao carregar detalhes:', error);
@@ -342,8 +413,51 @@ const ServiceCatalogHierarchical = () => {
 
   // ===== SUBMIT REQUEST =====
 
+  const validateCustomFields = () => {
+    const errors = {};
+    const fields = selectedItem?.customFields || [];
+
+    for (const field of fields) {
+      if (!field.required) continue;
+      const val = formData[field.name];
+      const fieldType = field.type || 'text';
+
+      if (fieldType === 'multiselect') {
+        if (!Array.isArray(val) || val.length === 0) {
+          errors[field.name] = `Selecione pelo menos uma opção em "${field.label}"`;
+        }
+      } else if (fieldType === 'checkbox') {
+        const hasOptions = Array.isArray(field.options) && field.options.length > 0;
+        if (hasOptions) {
+          if (!Array.isArray(val) || val.length === 0) {
+            errors[field.name] = `Selecione pelo menos uma opção em "${field.label}"`;
+          }
+        } else if (!val) {
+          errors[field.name] = `O campo "${field.label}" é obrigatório`;
+        }
+      } else if (fieldType === 'rating') {
+        if (!val || Number(val) < 1) {
+          errors[field.name] = `Selecione uma avaliação em "${field.label}"`;
+        }
+      } else if (val === undefined || val === null || String(val).trim() === '') {
+        errors[field.name] = `O campo "${field.label}" é obrigatório`;
+      }
+    }
+
+    return errors;
+  };
+
   const handleSubmitRequest = async (e) => {
     e.preventDefault();
+    if (submitting || !selectedItem) return;
+
+    const validationErrors = validateCustomFields();
+    if (Object.keys(validationErrors).length > 0) {
+      setFormErrors(validationErrors);
+      toast.error('Por favor, preencha todos os campos obrigatórios');
+      return;
+    }
+
     setSubmitting(true);
     setFormErrors({});
 
@@ -370,25 +484,16 @@ const ServiceCatalogHierarchical = () => {
 
       if (response.data.requiresApproval) {
         toast.success('✅ Solicitação enviada para aprovação!', { duration: 3000, icon: '📋' });
-        // Redirecionar para minhas solicitações se precisar de aprovação
         setTimeout(() => navigate('/my-requests'), 1500);
       } else if (response.data.ticket && response.data.ticket.id) {
         toast.success('🎉 Ticket criado automaticamente!', { duration: 3000 });
-        // Redirecionar para o ticket criado
         setTimeout(() => navigate(`/tickets/${response.data.ticket.id}`), 1500);
       } else {
         toast.success('✅ Solicitação enviada!', { duration: 3000 });
         setTimeout(() => navigate('/my-requests'), 1500);
       }
 
-      setShowRequestModal(false);
-      setSelectedItem(null);
-      setFormData({});
-      setAttachments([]);
-      setAdditionalDetails('');
-      setUserPriority('');
-      setExpectedResolutionTime('');
-      setWatchers([]); // Limpar watchers
+      closeRequestModal();
     } catch (error) {
       console.error('❌ Erro ao enviar solicitação:', error);
 
@@ -396,7 +501,7 @@ const ServiceCatalogHierarchical = () => {
         setFormErrors(error.response.data.errors);
         toast.error('Por favor, corrija os campos destacados');
       } else {
-        toast.error(error.response?.data?.message || 'Erro ao enviar solicitação');
+        toast.error(error.response?.data?.message || error.response?.data?.error || 'Erro ao enviar solicitação');
       }
     } finally {
       setSubmitting(false);
@@ -491,6 +596,14 @@ const ServiceCatalogHierarchical = () => {
 
   const renderFormField = (field) => {
     const baseClasses = "w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent";
+    const fieldType = field.type || 'text';
+    const options = Array.isArray(field.options) ? field.options : [];
+    const currentValue = formData[field.name];
+
+    const normalizeOption = (option) => ({
+      value: typeof option === 'object' ? option.value : option,
+      label: typeof option === 'object' ? option.label : option,
+    });
 
     const handleChange = (value) => {
       setFormData(prev => ({ ...prev, [field.name]: value }));
@@ -503,6 +616,375 @@ const ServiceCatalogHierarchical = () => {
       }
     };
 
+    const toggleArrayOption = (optionVal) => {
+      const currentArr = Array.isArray(currentValue) ? currentValue : [];
+      const exists = currentArr.includes(optionVal);
+      const nextArr = exists
+        ? currentArr.filter(item => item !== optionVal)
+        : [...currentArr, optionVal];
+      handleChange(nextArr);
+    };
+
+    const handleFieldFileChange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) {
+        handleChange('');
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error(`Ficheiro ${file.name} excede o limite de 10MB`);
+        return;
+      }
+      handleChange(file.name);
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        setAttachments(prev => [
+          ...prev,
+          {
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            data: event.target.result
+          }
+        ]);
+      };
+      reader.readAsDataURL(file);
+    };
+
+    const renderInputControl = () => {
+      switch (fieldType) {
+        case 'textarea':
+          return (
+            <textarea
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              placeholder={field.placeholder}
+              rows={4}
+              className={baseClasses}
+            />
+          );
+
+        case 'number':
+          return (
+            <input
+              type="number"
+              value={currentValue ?? ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              min={field.validation?.min}
+              max={field.validation?.max}
+              step={field.validation?.step || 'any'}
+              placeholder={field.placeholder}
+              className={baseClasses}
+            />
+          );
+
+        case 'email':
+          return (
+            <input
+              type="email"
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              placeholder={field.placeholder || 'exemplo@empresa.com'}
+              className={baseClasses}
+            />
+          );
+
+        case 'phone':
+          return (
+            <input
+              type="tel"
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              placeholder={field.placeholder || '+244 9XX XXX XXX'}
+              className={baseClasses}
+            />
+          );
+
+        case 'url':
+          return (
+            <input
+              type="url"
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              placeholder={field.placeholder || 'https://...'}
+              className={baseClasses}
+            />
+          );
+
+        case 'date':
+          return (
+            <input
+              type="date"
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              className={baseClasses}
+            />
+          );
+
+        case 'time':
+          return (
+            <input
+              type="time"
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              className={baseClasses}
+            />
+          );
+
+        case 'datetime':
+          return (
+            <input
+              type="datetime-local"
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              className={baseClasses}
+            />
+          );
+
+        case 'dropdown':
+        case 'select':
+          return (
+            <select
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              className={baseClasses}
+            >
+              <option value="">Selecione...</option>
+              {options.map((option) => {
+                const { value, label } = normalizeOption(option);
+                return (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+          );
+
+        case 'radio':
+          return (
+            <div className="space-y-2">
+              {options.map((option) => {
+                const { value, label } = normalizeOption(option);
+                return (
+                  <label
+                    key={value}
+                    className="flex items-center gap-2.5 px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/60"
+                  >
+                    <input
+                      type="radio"
+                      name={field.name}
+                      value={value}
+                      checked={currentValue === value}
+                      onChange={() => handleChange(value)}
+                      required={field.required}
+                      className="text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="text-sm text-gray-800 dark:text-gray-200">{label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          );
+
+        case 'checkbox':
+          if (options.length > 0) {
+            const selectedArr = Array.isArray(currentValue) ? currentValue : [];
+            return (
+              <div className="space-y-2">
+                {options.map((option) => {
+                  const { value, label } = normalizeOption(option);
+                  return (
+                    <label
+                      key={value}
+                      className="flex items-center gap-2.5 px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/60"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedArr.includes(value)}
+                        onChange={() => toggleArrayOption(value)}
+                        className="rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="text-sm text-gray-800 dark:text-gray-200">{label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            );
+          }
+          return (
+            <label className="flex items-center gap-2.5 px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/60">
+              <input
+                type="checkbox"
+                checked={Boolean(currentValue)}
+                onChange={(e) => handleChange(e.target.checked)}
+                className="rounded text-blue-600 focus:ring-blue-500"
+              />
+              <span className="text-sm text-gray-800 dark:text-gray-200">
+                {field.placeholder || 'Sim / Confirmar'}
+              </span>
+            </label>
+          );
+
+        case 'multiselect': {
+          const selectedArr = Array.isArray(currentValue) ? currentValue : [];
+          return (
+            <div className="flex flex-wrap gap-2">
+              {options.map((option) => {
+                const { value, label } = normalizeOption(option);
+                const isSelected = selectedArr.includes(value);
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => toggleArrayOption(value)}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
+                      isSelected
+                        ? 'bg-blue-600 border-blue-600 text-white'
+                        : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:border-blue-400'
+                    }`}
+                  >
+                    {isSelected ? '✓ ' : ''}{label}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        }
+
+        case 'file':
+          return (
+            <div className="space-y-1.5">
+              <input
+                type="file"
+                onChange={handleFieldFileChange}
+                className="block w-full text-sm text-gray-700 dark:text-gray-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 dark:file:bg-blue-900/30 dark:file:text-blue-300 hover:file:bg-blue-100"
+              />
+              {currentValue && (
+                <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                  Ficheiro selecionado: {currentValue}
+                </p>
+              )}
+            </div>
+          );
+
+        case 'currency':
+          return (
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-500 dark:text-gray-400">
+                Kz
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                min={field.validation?.min ?? 0}
+                max={field.validation?.max}
+                value={currentValue ?? ''}
+                onChange={(e) => handleChange(e.target.value)}
+                required={field.required}
+                placeholder={field.placeholder || '0.00'}
+                className={`${baseClasses} pl-10`}
+              />
+            </div>
+          );
+
+        case 'rating': {
+          const maxStars = Number(field.validation?.max) || 5;
+          const selectedRating = Number(currentValue) || 0;
+          return (
+            <div className="flex items-center gap-1.5">
+              {Array.from({ length: maxStars }, (_, i) => i + 1).map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => handleChange(star)}
+                  className="p-1 rounded hover:scale-110 transition-transform"
+                  title={`${star} estrela${star > 1 ? 's' : ''}`}
+                >
+                  <Star
+                    className={`w-6 h-6 ${
+                      selectedRating >= star
+                        ? 'fill-amber-400 text-amber-400'
+                        : 'text-gray-300 dark:text-gray-600'
+                    }`}
+                  />
+                </button>
+              ))}
+              {selectedRating > 0 && (
+                <span className="text-xs text-gray-500 dark:text-gray-400 ml-2">
+                  {selectedRating}/{maxStars}
+                </span>
+              )}
+            </div>
+          );
+        }
+
+        case 'slider': {
+          const min = Number(field.validation?.min ?? 0);
+          const max = Number(field.validation?.max ?? 100);
+          const step = Number(field.validation?.step ?? 1);
+          const sliderVal = currentValue !== undefined && currentValue !== '' ? Number(currentValue) : min;
+          return (
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={sliderVal}
+                onChange={(e) => handleChange(Number(e.target.value))}
+                className="flex-1 accent-blue-600"
+              />
+              <span className="min-w-[3rem] text-center px-2 py-1 text-sm font-semibold rounded bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
+                {sliderVal}
+              </span>
+            </div>
+          );
+        }
+
+        case 'color':
+          return (
+            <div className="flex items-center gap-3">
+              <input
+                type="color"
+                value={currentValue || '#3b82f6'}
+                onChange={(e) => handleChange(e.target.value)}
+                className="h-10 w-16 p-1 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 cursor-pointer"
+              />
+              <input
+                type="text"
+                value={currentValue || ''}
+                onChange={(e) => handleChange(e.target.value)}
+                placeholder="#3b82f6"
+                className={`${baseClasses} max-w-[160px] font-mono`}
+              />
+            </div>
+          );
+
+        case 'text':
+        default:
+          return (
+            <input
+              type="text"
+              value={currentValue || ''}
+              onChange={(e) => handleChange(e.target.value)}
+              required={field.required}
+              placeholder={field.placeholder}
+              className={baseClasses}
+            />
+          );
+      }
+    };
+
     return (
       <div key={field.name} className="space-y-2">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -510,47 +992,7 @@ const ServiceCatalogHierarchical = () => {
           {field.required && <span className="text-red-500 ml-1">*</span>}
         </label>
 
-        {field.type === 'text' && (
-          <input
-            type="text"
-            value={formData[field.name] || ''}
-            onChange={(e) => handleChange(e.target.value)}
-            required={field.required}
-            placeholder={field.placeholder}
-            className={baseClasses}
-          />
-        )}
-
-        {field.type === 'textarea' && (
-          <textarea
-            value={formData[field.name] || ''}
-            onChange={(e) => handleChange(e.target.value)}
-            required={field.required}
-            placeholder={field.placeholder}
-            rows={4}
-            className={baseClasses}
-          />
-        )}
-
-        {field.type === 'dropdown' && (
-          <select
-            value={formData[field.name] || ''}
-            onChange={(e) => handleChange(e.target.value)}
-            required={field.required}
-            className={baseClasses}
-          >
-            <option value="">Selecione...</option>
-            {field.options?.map((option) => {
-              const value = typeof option === 'object' ? option.value : option;
-              const label = typeof option === 'object' ? option.label : option;
-              return (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              );
-            })}
-          </select>
-        )}
+        {renderInputControl()}
 
         {formErrors[field.name] && (
           <p className="text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
@@ -559,9 +1001,9 @@ const ServiceCatalogHierarchical = () => {
           </p>
         )}
 
-        {field.description && (
+        {(field.helpText || field.description) && (
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {field.description}
+            {field.helpText || field.description}
           </p>
         )}
       </div>
@@ -629,20 +1071,44 @@ const ServiceCatalogHierarchical = () => {
       {/* Header */}
       <div className="bg-gradient-to-r from-blue-50 to-white dark:from-gray-800 dark:to-gray-900 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
-              Catálogo de Serviços
-            </h1>
-            {/* Breadcrumb ou Subtítulo */}
-            {navigationLevel === 'categories' ? (
-              <p className="text-gray-600 dark:text-gray-400 mt-2">
-                Solicite serviços e recursos de forma rápida e fácil
-              </p>
-            ) : (
-              <div className="mt-3">
-                {renderBreadcrumb()}
-              </div>
-            )}
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
+                Catálogo de Serviços
+              </h1>
+              {/* Breadcrumb ou Subtítulo */}
+              {navigationLevel === 'categories' ? (
+                <p className="text-gray-600 dark:text-gray-400 mt-2">
+                  Solicite serviços e recursos de forma rápida e fácil
+                </p>
+              ) : (
+                <div className="mt-3">
+                  {renderBreadcrumb()}
+                </div>
+              )}
+            </div>
+
+            {/* Barra de Pesquisa Global do Catálogo */}
+            <div className="w-full md:w-96 relative">
+              <Search className="w-5 h-5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Pesquisar serviços ou categorias..."
+                className="w-full pl-11 pr-10 py-2.5 border border-gray-300 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                  title="Limpar pesquisa"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -650,15 +1116,105 @@ const ServiceCatalogHierarchical = () => {
       {/* Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
+        {/* Resultados da Pesquisa Global */}
+        {searchTerm.trim().length >= 2 && (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                Resultados para "{searchTerm.trim()}" ({searchResults.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                Voltar ao catálogo
+              </button>
+            </div>
+
+            {searching ? (
+              <div className="flex justify-center py-12">
+                <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+              </div>
+            ) : searchResults.length === 0 ? (
+              <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
+                <Search className="w-12 h-12 text-gray-400 mx-auto mb-3" />
+                <p className="text-gray-600 dark:text-gray-400">
+                  Nenhum serviço encontrado para "{searchTerm.trim()}".
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {searchResults.map((item) => {
+                  const formattedCost = formatEstimatedCost(item.estimatedCost, item.costCurrency);
+                  const formattedDelivery = formatDeliveryTime(item.estimatedDeliveryTime);
+                  return (
+                    <div
+                      key={item.id}
+                      className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 hover:shadow-lg hover:border-blue-500 transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-start gap-3 mb-3">
+                          <div className="p-2.5 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+                            {renderIcon(item.icon, "w-6 h-6 text-blue-600 dark:text-blue-400")}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h3 className="font-bold text-gray-900 dark:text-white truncate">{item.name}</h3>
+                            {item.category?.name && (
+                              <p className="text-xs text-gray-500 dark:text-gray-400">{item.category.name}</p>
+                            )}
+                          </div>
+                        </div>
+                        {item.shortDescription && (
+                          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4 line-clamp-2">
+                            {item.shortDescription}
+                          </p>
+                        )}
+                        <div className="flex gap-2 mb-4 flex-wrap">
+                          {formattedDelivery && (
+                            <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-xs text-gray-600 dark:text-gray-300 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {formattedDelivery}
+                            </span>
+                          )}
+                          {formattedCost && (
+                            <span className="px-2 py-0.5 bg-green-100 dark:bg-green-900/30 rounded text-xs text-green-700 dark:text-green-400">
+                              {formattedCost}
+                            </span>
+                          )}
+                          {item.requiresApproval && (
+                            <span className="px-2 py-0.5 bg-orange-100 dark:bg-orange-900/30 rounded text-xs text-orange-600 dark:text-orange-400 flex items-center gap-1">
+                              <Shield className="w-3 h-3" />
+                              Requer aprovação
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadItemDetails(item.id)}
+                        className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg flex items-center justify-center gap-2 font-medium transition-colors"
+                      >
+                        Solicitar Serviço
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Loading */}
-        {loading && (
+        {searchTerm.trim().length < 2 && loading && (
           <div className="flex justify-center items-center py-20">
             <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
           </div>
         )}
 
         {/* NÍVEL 1: Categorias Raiz */}
-        {!loading && navigationLevel === 'categories' && (
+        {searchTerm.trim().length < 2 && !loading && navigationLevel === 'categories' && (
           <div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {rootCategories.map((category) => (
@@ -755,7 +1311,7 @@ const ServiceCatalogHierarchical = () => {
         )}
 
         {/* NÍVEL 2: Subcategorias E Itens da Categoria */}
-        {!loading && navigationLevel === 'subcategories' && (
+        {searchTerm.trim().length < 2 && !loading && navigationLevel === 'subcategories' && (
           <div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Renderizar Subcategorias */}
@@ -763,7 +1319,7 @@ const ServiceCatalogHierarchical = () => {
                 <button
                   key={subcategory.id}
                   onClick={() => handleSubcategoryClick(subcategory)}
-                  className="group bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden hover:border-blue-500 dark:hover:border-blue-500 hover:shadow-lg transition-all transform hover:-translate-y-1 flex flex-col"
+                  className="group relative bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden hover:border-blue-500 dark:hover:border-blue-500 hover:shadow-lg transition-all transform hover:-translate-y-1 flex flex-col"
                 >
                   {/* Badge de Subcategoria */}
                   <div className="absolute top-2 right-2 z-10">
@@ -822,7 +1378,7 @@ const ServiceCatalogHierarchical = () => {
                 <button
                   key={item.id}
                   onClick={() => loadItemDetails(item.id)}
-                  className="group bg-white dark:bg-gray-800 border-2 border-green-200 dark:border-green-700 rounded-lg overflow-hidden hover:border-green-500 dark:hover:border-green-500 hover:shadow-lg transition-all transform hover:-translate-y-1 flex flex-col"
+                  className="group relative bg-white dark:bg-gray-800 border-2 border-green-200 dark:border-green-700 rounded-lg overflow-hidden hover:border-green-500 dark:hover:border-green-500 hover:shadow-lg transition-all transform hover:-translate-y-1 flex flex-col"
                 >
                   {/* Badge de Item/Serviço */}
                   <div className="absolute top-2 right-2 z-10">
@@ -863,10 +1419,10 @@ const ServiceCatalogHierarchical = () => {
 
                     {/* Badges de info */}
                     <div className="flex justify-center gap-1 flex-wrap">
-                      {item.estimatedDeliveryTime && (
+                      {formatDeliveryTime(item.estimatedDeliveryTime, true) && (
                         <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-xs text-gray-600 dark:text-gray-400">
                           <Clock className="w-3 h-3 inline mr-0.5" />
-                          {Math.floor(item.estimatedDeliveryTime / 24)}d
+                          {formatDeliveryTime(item.estimatedDeliveryTime, true)}
                         </span>
                       )}
                       {item.requiresApproval && (
@@ -898,7 +1454,7 @@ const ServiceCatalogHierarchical = () => {
         )}
 
         {/* NÍVEL 3: Itens/Serviços */}
-        {!loading && navigationLevel === 'items' && (
+        {searchTerm.trim().length < 2 && !loading && navigationLevel === 'items' && (
           <div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {items.map((item) => (
@@ -954,18 +1510,18 @@ const ServiceCatalogHierarchical = () => {
                     )}
 
                     {/* Badges de info */}
-                    {(item.estimatedCost || item.estimatedDeliveryTime || item.requiresApproval) && (
+                    {(formatEstimatedCost(item.estimatedCost, item.costCurrency) || formatDeliveryTime(item.estimatedDeliveryTime) || item.requiresApproval) && (
                       <div className="flex gap-2 mb-4 flex-wrap">
-                        {item.estimatedDeliveryTime && (
+                        {formatDeliveryTime(item.estimatedDeliveryTime) && (
                           <span className="px-2.5 py-1 bg-gray-100 dark:bg-gray-700 rounded-md text-xs font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1">
                             <Clock className="w-3 h-3" />
-                            {Math.floor(item.estimatedDeliveryTime / 24)} dias
+                            {formatDeliveryTime(item.estimatedDeliveryTime)}
                           </span>
                         )}
-                        {item.estimatedCost && (
+                        {formatEstimatedCost(item.estimatedCost, item.costCurrency) && (
                           <span className="px-2.5 py-1 bg-green-100 dark:bg-green-900/30 rounded-md text-xs font-medium text-green-700 dark:text-green-400 flex items-center gap-1">
                             <Euro className="w-3 h-3" />
-                            €{item.estimatedCost.toFixed(2)}
+                            {formatEstimatedCost(item.estimatedCost, item.costCurrency)}
                           </span>
                         )}
                         {item.requiresApproval && (
@@ -1008,7 +1564,7 @@ const ServiceCatalogHierarchical = () => {
       </div>
 
       {/* Modal de Solicitação */}
-      <Modal isOpen={showRequestModal && selectedItem} onClose={() => setShowRequestModal(false)}>
+      <Modal isOpen={showRequestModal && Boolean(selectedItem)} onClose={closeRequestModal}>
         {selectedItem && (
           <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
             <div className="bg-blue-600 px-6 py-4 flex items-center justify-between">
@@ -1026,7 +1582,8 @@ const ServiceCatalogHierarchical = () => {
                 </div>
               </div>
               <button
-                onClick={() => setShowRequestModal(false)}
+                type="button"
+                onClick={closeRequestModal}
                 className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
               >
                 <X className="w-5 h-5 text-white" />
@@ -1034,7 +1591,7 @@ const ServiceCatalogHierarchical = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto">
-              <form onSubmit={handleSubmitRequest} className="p-6 space-y-6">
+              <form id="service-request-form" onSubmit={handleSubmitRequest} className="p-6 space-y-6">
                 {selectedItem.fullDescription && (
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
@@ -1047,28 +1604,28 @@ const ServiceCatalogHierarchical = () => {
                   </div>
                 )}
 
-                {(selectedItem.estimatedDeliveryTime || selectedItem.estimatedCost) && (
-                  <div className="grid grid-cols-2 gap-4 pl-7">
-                    {selectedItem.estimatedDeliveryTime && (
+                {(formatDeliveryTime(selectedItem.estimatedDeliveryTime) || formatEstimatedCost(selectedItem.estimatedCost, selectedItem.costCurrency)) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pl-7">
+                    {formatDeliveryTime(selectedItem.estimatedDeliveryTime) && (
                       <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
                         <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 mb-1">
                           <Clock className="w-4 h-4" />
                           <span className="text-xs font-medium">Prazo de Entrega</span>
                         </div>
                         <div className="text-lg font-bold text-gray-900 dark:text-white">
-                          {Math.floor(selectedItem.estimatedDeliveryTime / 24)} dias
+                          {formatDeliveryTime(selectedItem.estimatedDeliveryTime)}
                         </div>
                       </div>
                     )}
 
-                    {selectedItem.estimatedCost && (
+                    {formatEstimatedCost(selectedItem.estimatedCost, selectedItem.costCurrency) && (
                       <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
                         <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 mb-1">
                           <Euro className="w-4 h-4" />
                           <span className="text-xs font-medium">Custo Estimado</span>
                         </div>
                         <div className="text-lg font-bold text-gray-900 dark:text-white">
-                          €{selectedItem.estimatedCost.toFixed(2)}
+                          {formatEstimatedCost(selectedItem.estimatedCost, selectedItem.costCurrency)}
                         </div>
                       </div>
                     )}
@@ -1079,7 +1636,7 @@ const ServiceCatalogHierarchical = () => {
                   {/* Deflexão Inteligente de Base de Conhecimento (Onda 10) */}
                   <KbDeflectionBanner
                     query={`${selectedItem.name || ''} ${additionalDetails || ''}`}
-                    onResolved={() => setShowRequestModal(false)}
+                    onResolved={closeRequestModal}
                   />
                   <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 mb-3">
                     <Settings className="w-5 h-5" />
@@ -1251,7 +1808,7 @@ const ServiceCatalogHierarchical = () => {
               <div className="flex gap-3">
                 <button
                   type="button"
-                  onClick={() => setShowRequestModal(false)}
+                  onClick={closeRequestModal}
                   className="flex-1 py-2.5 px-4 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-white dark:hover:bg-gray-700 transition-colors font-medium text-gray-700 dark:text-gray-300"
                   disabled={submitting}
                 >
@@ -1259,7 +1816,7 @@ const ServiceCatalogHierarchical = () => {
                 </button>
                 <button
                   type="submit"
-                  onClick={handleSubmitRequest}
+                  form="service-request-form"
                   disabled={submitting}
                   className="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
                 >

@@ -49,11 +49,18 @@ const Dashboard = () => {
     }
   }
 
+  const isPending = (r) =>
+    r.status === 'pending_approval' || r.approvalStatus === 'pending' || r.ticket?.status === 'aguardando_aprovacao'
+  const isRejected = (r) => r.status === 'rejected' || r.approvalStatus === 'rejected'
+  const isCancelled = (r) => r.status === 'cancelled' || r.approvalStatus === 'cancelled' || Boolean(r.metadata?.cancelledByClient)
+  const isApprovedOrActive = (r) =>
+    !isPending(r) && !isRejected(r) && !isCancelled(r) && ['approved', 'in_progress', 'completed'].includes(r.status)
+
   const stats = {
     total: allRequests.length,
-    pendentes: allRequests.filter(r => r.status === 'pending_approval').length,
-    aprovadas: allRequests.filter(r => ['approved', 'in_progress', 'completed'].includes(r.status)).length,
-    rejeitadas: allRequests.filter(r => r.status === 'rejected').length,
+    pendentes: allRequests.filter(isPending).length,
+    aprovadas: allRequests.filter(isApprovedOrActive).length,
+    rejeitadas: allRequests.filter(isRejected).length,
   }
 
   const statCards = [
@@ -215,12 +222,22 @@ const Dashboard = () => {
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-2">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
+                        {request.ticket?.ticketNumber && (
+                          <span className="text-xs font-mono font-semibold text-primary-600 dark:text-primary-400">
+                            {request.ticket.ticketNumber}
+                          </span>
+                        )}
                         <span className={`px-2 py-1 text-xs font-medium rounded-full ${status.color}`}>
                           {status.label}
                         </span>
                       </div>
-                      <h3 className="font-semibold mb-1 truncate">{request.catalogItem?.name || 'Solicitação'}</h3>
+                      <h3 className="font-semibold mb-1 truncate">{request.catalogItem?.name || request.ticket?.subject || 'Solicitação'}</h3>
+                      {request.status === 'rejected' && request.rejectionReason && (
+                        <p className="text-xs text-red-600 dark:text-red-400 truncate mb-1">
+                          Motivo: {request.rejectionReason}
+                        </p>
+                      )}
                       <p className="text-sm text-gray-500 dark:text-gray-400">
                         {request.createdAt
                           ? `Criado em ${format(new Date(request.createdAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}`

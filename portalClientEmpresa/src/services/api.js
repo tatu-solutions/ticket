@@ -113,6 +113,16 @@ export const ticketService = {
     return response.data
   },
 
+  clientAction: async (id, data) => {
+    const response = await api.post(`/tickets/${id}/client-action`, data)
+    return response.data
+  },
+
+  cancel: async (id, data = {}) => {
+    const response = await api.post(`/tickets/${id}/cancel`, data)
+    return response.data
+  },
+
   getPriorities: async () => {
     const response = await api.get('/priorities')
     return response.data

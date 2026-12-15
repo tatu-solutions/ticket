@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ticketService } from '../services/api'
-import { ArrowLeft, Clock, User, MessageSquare, Send, Paperclip, Download, FileText, Eye } from 'lucide-react'
+import { ArrowLeft, Clock, User, MessageSquare, Send, Paperclip, Download, FileText, Eye, CheckCircle2, XCircle, Ban, AlertCircle } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
@@ -22,6 +22,7 @@ const TicketDetail = () => {
   const [attachments, setAttachments] = useState([])
   const [commentAttachments, setCommentAttachments] = useState([])
   const [viewingAttachment, setViewingAttachment] = useState(null)
+  const [cancelling, setCancelling] = useState(false)
 
   useEffect(() => {
     loadTicket()
@@ -134,24 +135,76 @@ const TicketDetail = () => {
     return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i]
   }
 
-  const getStatusBadge = (status) => {
+  const handleCancelTicket = async () => {
+    if (!ticket || cancelling) return
+    const isDark = document.documentElement.classList.contains('dark')
+    const result = await Swal.fire({
+      title: 'Cancelar Solicitação?',
+      text: 'Indique opcionalmente o motivo do cancelamento:',
+      input: 'textarea',
+      inputPlaceholder: 'Ex: Já não preciso deste serviço / pedido criado por engano...',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Sim, cancelar',
+      cancelButtonText: 'Manter solicitação',
+      reverseButtons: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#6b7280',
+      background: isDark ? '#1f2937' : '#ffffff',
+      color: isDark ? '#f3f4f6' : '#111827',
+    })
+
+    if (!result.isConfirmed) return
+
+    setCancelling(true)
+    try {
+      await ticketService.cancel(id, {
+        reason: typeof result.value === 'string' ? result.value.trim() : ''
+      })
+      toast.success('Solicitação cancelada com sucesso.')
+      await loadTicket()
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Não foi possível cancelar a solicitação.')
+    } finally {
+      setCancelling(false)
+    }
+  }
+
+  const getStatusBadge = (ticketOrStatus) => {
+    const isObj = ticketOrStatus && typeof ticketOrStatus === 'object'
+    const rawStatus = isObj ? ticketOrStatus.status : ticketOrStatus
+    const isCancelled = isObj && (ticketOrStatus.metadata?.cancelledByClient || ticketOrStatus.approvalStatus === 'cancelled')
+    const isRejected = isObj && ticketOrStatus.approvalStatus === 'rejected'
+
+    const effectiveKey = isCancelled
+      ? 'cancelado'
+      : isRejected
+        ? 'rejeitado'
+        : rawStatus
+
     const styles = {
       novo: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
+      aguardando_aprovacao: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300',
       em_progresso: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
       aguardando_cliente: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
       resolvido: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
-      fechado: 'bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300',
+      fechado: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
+      rejeitado: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
+      cancelado: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300',
     }
     const labels = {
       novo: 'Novo',
+      aguardando_aprovacao: 'Aguardando Aprovação',
       em_progresso: 'Em Progresso',
       aguardando_cliente: 'Aguardando Você',
       resolvido: 'Resolvido',
       fechado: 'Fechado',
+      rejeitado: 'Rejeitado',
+      cancelado: 'Cancelado',
     }
     return (
-      <span className={`px-3 py-1 text-sm font-medium rounded-full ${styles[status]}`}>
-        {labels[status]}
+      <span className={`px-3 py-1 text-sm font-medium rounded-full ${styles[effectiveKey] || styles.fechado}`}>
+        {labels[effectiveKey] || rawStatus}
       </span>
     )
   }
@@ -176,11 +229,15 @@ const TicketDetail = () => {
 
   // Filtrar apenas comentários públicos (não mostrar notas internas para clientes)
   const publicComments = ticket.comments?.filter(c => !c.isInternal) || []
+  const isCancelled = Boolean(ticket.metadata?.cancelledByClient) || ticket.approvalStatus === 'cancelled'
+  const isRejected = ticket.approvalStatus === 'rejected'
+  const isPendingApproval = !isCancelled && !isRejected && (ticket.status === 'aguardando_aprovacao' || ticket.approvalStatus === 'pending')
+  const canCancel = !isCancelled && !isRejected && ['aguardando_aprovacao', 'novo'].includes(ticket.status)
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <button
           onClick={() => navigate(-1)}
           className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
@@ -188,14 +245,108 @@ const TicketDetail = () => {
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <div className="flex-1">
-          <div className="flex items-center gap-3 mb-2">
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 mb-2">
             <h1 className="text-2xl font-bold">{ticket.ticketNumber}</h1>
-            {getStatusBadge(ticket.status)}
+            {getStatusBadge(ticket)}
           </div>
           <p className="text-gray-600 dark:text-gray-400">{ticket.subject}</p>
         </div>
+        {canCancel && (
+          <button
+            type="button"
+            onClick={handleCancelTicket}
+            disabled={cancelling}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-sm font-medium transition-colors disabled:opacity-50"
+          >
+            <Ban className="w-4 h-4" />
+            {cancelling ? 'A cancelar...' : 'Cancelar Solicitação'}
+          </button>
+        )}
       </div>
+
+      {/* Banners de Aprovação / Rejeição / Cancelamento */}
+      {isPendingApproval && (
+        <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-6 h-6 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-semibold text-orange-900 dark:text-orange-200">
+                Solicitação Aguardando Aprovação
+              </h2>
+              <p className="text-sm text-orange-800 dark:text-orange-300 mt-0.5">
+                O seu pedido foi registado e aguarda validação do aprovador responsável antes de iniciar o atendimento.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ticket.approvalStatus === 'approved' && !isCancelled && (
+        <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl p-5">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="font-semibold text-emerald-900 dark:text-emerald-200">
+                Solicitação Aprovada
+              </h2>
+              <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                {ticket.approvedByUser?.name ? `Aprovado por ${ticket.approvedByUser.name}` : 'Aprovado pela equipa responsável'}
+                {ticket.approvedAt ? ` em ${format(new Date(ticket.approvedAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}` : ''}
+              </p>
+              {ticket.approvalComments && (
+                <p className="text-sm text-emerald-800 dark:text-emerald-200 mt-2 p-3 rounded-lg bg-white/70 dark:bg-gray-900/40 border border-emerald-200/70 dark:border-emerald-800/70">
+                  <strong>Comentário do aprovador:</strong> {ticket.approvalComments}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isRejected && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-5">
+          <div className="flex items-start gap-3">
+            <XCircle className="w-6 h-6 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="font-semibold text-red-900 dark:text-red-200">
+                Solicitação Rejeitada
+              </h2>
+              <p className="text-xs text-red-700 dark:text-red-300">
+                {ticket.rejectedByUser?.name ? `Rejeitado por ${ticket.rejectedByUser.name}` : 'Rejeitado pela equipa responsável'}
+                {ticket.rejectedAt ? ` em ${format(new Date(ticket.rejectedAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}` : ''}
+              </p>
+              {ticket.rejectionReason && (
+                <p className="text-sm text-red-900 dark:text-red-200 mt-2 p-3 rounded-lg bg-white/70 dark:bg-gray-900/40 border border-red-200/70 dark:border-red-800/70">
+                  <strong>Motivo da rejeição:</strong> {ticket.rejectionReason}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isCancelled && (
+        <div className="bg-slate-100 dark:bg-slate-800/60 border border-slate-300 dark:border-slate-700 rounded-xl p-5">
+          <div className="flex items-start gap-3">
+            <Ban className="w-6 h-6 text-slate-600 dark:text-slate-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="font-semibold text-slate-900 dark:text-slate-100">
+                Solicitação Cancelada
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                {ticket.metadata?.cancelledBy?.name ? `Cancelada por ${ticket.metadata.cancelledBy.name}` : 'Cancelada pelo solicitante'}
+                {ticket.metadata?.cancelledAt ? ` em ${format(new Date(ticket.metadata.cancelledAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}` : ''}
+              </p>
+              {ticket.metadata?.cancellationReason && (
+                <p className="text-sm text-slate-800 dark:text-slate-200 mt-2 p-3 rounded-lg bg-white/70 dark:bg-gray-900/40 border border-slate-200 dark:border-slate-700">
+                  <strong>Motivo:</strong> {ticket.metadata.cancellationReason}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
@@ -352,7 +503,7 @@ const TicketDetail = () => {
             </div>
 
             {/* Add Comment Form */}
-            {ticket.status !== 'fechado' && (
+            {ticket.status !== 'fechado' && !isRejected && !isCancelled && (
               <form onSubmit={handleAddComment} className="space-y-4 pt-4 border-t border-gray-200 dark:border-gray-700">
                 <div>
                   <label className="block text-sm font-medium mb-2">
@@ -393,10 +544,14 @@ Você pode usar formatação para:
               </form>
             )}
 
-            {ticket.status === 'fechado' && (
+            {(ticket.status === 'fechado' || isRejected || isCancelled) && (
               <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4 text-center">
                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Este ticket foi fechado e não aceita mais respostas.
+                  {isCancelled
+                    ? 'Esta solicitação foi cancelada e não aceita mais respostas.'
+                    : isRejected
+                      ? 'Esta solicitação foi rejeitada e não aceita mais respostas.'
+                      : 'Este ticket foi fechado e não aceita mais respostas.'}
                 </p>
               </div>
             )}

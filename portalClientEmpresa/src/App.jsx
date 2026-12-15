@@ -12,10 +12,6 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const TicketDetail = lazy(() => import('./pages/TicketDetail'))
 const KnowledgeBase = lazy(() => import('./pages/KnowledgeBase'))
 const Profile = lazy(() => import('./pages/Profile'))
-const Users = lazy(() => import('./pages/Users'))
-const Directions = lazy(() => import('./pages/Directions'))
-const Departments = lazy(() => import('./pages/Departments'))
-const Sections = lazy(() => import('./pages/Sections'))
 const HoursBank = lazy(() => import('./pages/HoursBank'))
 const ServiceCatalog = lazy(() => import('./pages/ServiceCatalog'))
 const ServiceCatalogHierarchical = lazy(() => import('./pages/ServiceCatalogHierarchical'))
@@ -92,10 +88,11 @@ function App() {
                         <Route path="/tickets/:id" element={<TicketDetail />} />
                         <Route path="/knowledge" element={<KnowledgeBase />} />
                         <Route path="/profile" element={<Profile />} />
-                        <Route path="/users" element={<Users />} />
-                        <Route path="/directions" element={<Directions />} />
-                        <Route path="/departments" element={<Departments />} />
-                        <Route path="/sections" element={<Sections />} />
+                        {/* Rotas legadas redirecionadas para Organização unificada */}
+                        <Route path="/users" element={<Navigate to="/organization?tab=users" replace />} />
+                        <Route path="/directions" element={<Navigate to="/organization?tab=directions" replace />} />
+                        <Route path="/departments" element={<Navigate to="/organization?tab=departments" replace />} />
+                        <Route path="/sections" element={<Navigate to="/organization?tab=sections" replace />} />
                         <Route path="/hours-bank" element={<HoursBank />} />
                         <Route path="/catalog" element={<ServiceCatalog />} />
                         <Route path="/catalog/access-denied" element={<CatalogAccessDenied />} />

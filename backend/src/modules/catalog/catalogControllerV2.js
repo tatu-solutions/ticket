@@ -776,6 +776,26 @@ export const createServiceRequest = async (req, res, next) => {
   }
 };
 
+export const deriveServiceRequestStatus = (ticket) => {
+  if (!ticket) return 'approved';
+  if (ticket.metadata?.cancelledByClient || ticket.approvalStatus === 'cancelled') {
+    return 'cancelled';
+  }
+  if (ticket.approvalStatus === 'rejected') {
+    return 'rejected';
+  }
+  if (ticket.status === 'aguardando_aprovacao' || ticket.approvalStatus === 'pending') {
+    return 'pending_approval';
+  }
+  if (ticket.status === 'resolvido' || ticket.status === 'fechado') {
+    return 'completed';
+  }
+  if (ticket.status === 'em_progresso' || ticket.status === 'aguardando_cliente') {
+    return 'in_progress';
+  }
+  return 'approved';
+};
+
 /**
  * Listar service requests (agora busca de tickets com catalogItemId)
  * GET /api/catalog/requests
@@ -858,6 +878,11 @@ export const getServiceRequests = async (req, res, next) => {
         where.approvalStatus = 'approved';
       } else if (status === 'rejected') {
         where.approvalStatus = 'rejected';
+      } else if (status === 'cancelled') {
+        where[Op.or] = [
+          { approvalStatus: 'cancelled' },
+          sequelize.literal(`("Ticket"."metadata"->>'cancelledByClient') = 'true'`)
+        ];
       } else {
         where.status = status; // Status do ticket
       }
@@ -880,15 +905,10 @@ export const getServiceRequests = async (req, res, next) => {
 
     logger.info(`[getServiceRequests] Total de solicitações encontradas: ${tickets.length}`);
 
-    // Transformar tickets em formato de solicitações usando colunas reais (approvalStatus / formData)
+    // Transformar tickets em formato de solicitações usando colunas reais (approvalStatus / formData / metadata)
     const requests = tickets.map(ticket => {
       const requester = ticket.requesterClientUser || ticket.requesterOrgUser;
-      const derivedStatus =
-        ticket.approvalStatus === 'rejected'
-          ? 'rejected'
-          : (ticket.status === 'aguardando_aprovacao' || ticket.approvalStatus === 'pending')
-            ? 'pending_approval'
-            : 'approved';
+      const derivedStatus = deriveServiceRequestStatus(ticket);
 
       return {
         id: ticket.id,
@@ -909,6 +929,7 @@ export const getServiceRequests = async (req, res, next) => {
           updatedAt: ticket.updatedAt
         },
         formData: ticket.formData || {},
+        metadata: ticket.metadata || {},
         requestType: ticket.catalogItem?.itemType,
         status: derivedStatus,
         requiresApproval: Boolean(ticket.requiresApproval),
@@ -1001,12 +1022,7 @@ export const getServiceRequestById = async (req, res, next) => {
     });
 
     if (ticketRecord) {
-      const derivedStatus =
-        ticketRecord.approvalStatus === 'rejected'
-          ? 'rejected'
-          : (ticketRecord.status === 'aguardando_aprovacao' || ticketRecord.approvalStatus === 'pending')
-            ? 'pending_approval'
-            : 'approved';
+      const derivedStatus = deriveServiceRequestStatus(ticketRecord);
 
       return res.json({
         success: true,
@@ -1028,6 +1044,7 @@ export const getServiceRequestById = async (req, res, next) => {
             updatedAt: ticketRecord.updatedAt
           },
           formData: ticketRecord.formData || {},
+          metadata: ticketRecord.metadata || {},
           status: derivedStatus,
           requiresApproval: Boolean(ticketRecord.requiresApproval),
           approvalStatus: ticketRecord.approvalStatus,
