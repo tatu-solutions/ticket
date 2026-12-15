@@ -7,13 +7,10 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined
-          if (id.includes('react-dom') || id.includes('react-router') || id.includes('/react/')) return 'vendor-react'
-          if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts'
-          if (id.includes('lucide-react') || id.includes('sweetalert2') || id.includes('react-hot-toast')) return 'vendor-ui'
-          if (id.includes('axios') || id.includes('zustand') || id.includes('date-fns')) return 'vendor-data'
-          return undefined
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-ui': ['lucide-react', 'react-hot-toast', 'sweetalert2'],
+          'vendor-data': ['axios', 'zustand', 'date-fns'],
         },
       },
     },
