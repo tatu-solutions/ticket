@@ -397,6 +397,9 @@ export const deleteSoftware = async (req, res, next) => {
 
 // ==================== LICENSES ====================
 
+const isClientInventoryUser = (user) =>
+  user?.userType === 'client' || String(user?.role || '').startsWith('client');
+
 /**
  * GET /api/inventory/licenses
  * Listar licenças
@@ -408,7 +411,13 @@ export const getLicenses = async (req, res, next) => {
 
     const where = { organizationId };
 
-    if (clientId) {
+    // Isolamento multi-cliente: clientes só podem ver licenças da sua própria empresa
+    if (isClientInventoryUser(req.user)) {
+      if (!req.user.clientId) {
+        return res.json({ success: true, licenses: [] });
+      }
+      where.clientId = req.user.clientId;
+    } else if (clientId) {
       where.clientId = clientId;
     }
 
@@ -467,8 +476,19 @@ export const getLicenseById = async (req, res, next) => {
     const { id } = req.params;
     const organizationId = req.user.organizationId;
 
+    const where = { id, organizationId };
+    if (isClientInventoryUser(req.user)) {
+      if (!req.user.clientId) {
+        return res.status(404).json({
+          success: false,
+          error: 'Licença não encontrada'
+        });
+      }
+      where.clientId = req.user.clientId;
+    }
+
     const license = await SoftwareLicense.findOne({
-      where: { id, organizationId },
+      where,
       include: [
         {
           model: Client,
@@ -722,12 +742,12 @@ export const getStatistics = async (req, res, next) => {
   try {
     const organizationId = req.user.organizationId;
     const userId = req.user.id;
-    const userRole = req.user.role;
 
+    const isClient = isClientInventoryUser(req.user);
     const where = { organizationId };
 
     // Se for cliente, mostrar apenas seus equipamentos
-    if (userRole && userRole.startsWith('client')) {
+    if (isClient) {
       where.userId = userId;
     }
 
@@ -750,7 +770,13 @@ export const getStatistics = async (req, res, next) => {
 
     let totalLicenses = 0;
     try {
-      totalLicenses = await SoftwareLicense.count({ where: { organizationId } });
+      if (isClient) {
+        totalLicenses = req.user.clientId
+          ? await SoftwareLicense.count({ where: { organizationId, clientId: req.user.clientId } })
+          : 0;
+      } else {
+        totalLicenses = await SoftwareLicense.count({ where: { organizationId } });
+      }
     } catch (countError) {
       if (isMissingRelationError(countError, 'licenses')) {
         logger.warn('Tabela licenses não encontrada - retornando estatísticas de licenças zeradas', { organizationId });

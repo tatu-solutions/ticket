@@ -17,6 +17,20 @@ const HoursBank = () => {
     loadData()
   }, [])
 
+  const safeHours = (value) => {
+    const num = parseFloat(value)
+    return Number.isFinite(num) ? num : 0
+  }
+
+  useEffect(() => {
+    if (!showTransactionsModal) return
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setShowTransactionsModal(false)
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [showTransactionsModal])
+
   const loadData = async () => {
     setLoading(true)
     try {
@@ -96,7 +110,7 @@ const HoursBank = () => {
               </div>
               <div>
                 <p className="text-sm text-gray-600 dark:text-gray-400">Total Disponível</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{parseFloat(summary.totalAvailable).toFixed(1)}h</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{safeHours(summary.totalAvailable).toFixed(1)}h</p>
               </div>
             </div>
           </div>
@@ -108,7 +122,7 @@ const HoursBank = () => {
               </div>
               <div>
                 <p className="text-sm text-gray-600 dark:text-gray-400">Total Consumido</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{parseFloat(summary.totalUsed).toFixed(1)}h</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{safeHours(summary.totalUsed).toFixed(1)}h</p>
               </div>
             </div>
           </div>
@@ -120,7 +134,7 @@ const HoursBank = () => {
               </div>
               <div>
                 <p className="text-sm text-gray-600 dark:text-gray-400">Total Contratado</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{parseFloat(summary.totalHours).toFixed(1)}h</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{safeHours(summary.totalHours).toFixed(1)}h</p>
               </div>
             </div>
           </div>
@@ -150,8 +164,10 @@ const HoursBank = () => {
           </div>
         ) : (
           hoursBanks.map((bank) => {
-            const available = parseFloat(bank.totalHours) - parseFloat(bank.usedHours)
-            const percentage = (parseFloat(bank.usedHours) / parseFloat(bank.totalHours)) * 100
+            const total = safeHours(bank.totalHours)
+            const used = safeHours(bank.usedHours)
+            const available = total - used
+            const percentage = total > 0 ? Math.max(0, (used / total) * 100) : 0
 
             return (
               <div
@@ -210,7 +226,7 @@ const HoursBank = () => {
                       <span className="font-semibold text-gray-900 dark:text-gray-100">{available.toFixed(1)}h</span> disponíveis
                     </span>
                     <span className="text-gray-600 dark:text-gray-400">
-                      {bank.usedHours}h / {bank.totalHours}h
+                      {used.toFixed(1)}h / {total.toFixed(1)}h
                     </span>
                   </div>
                   <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
@@ -234,8 +250,15 @@ const HoursBank = () => {
 
       {/* Transactions Modal */}
       {showTransactionsModal && (
-        <div className="flex items-center justify-center bg-black/50 p-4" style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 9999 }}>
-          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-3xl w-full p-6 max-h-[80vh] overflow-y-auto">
+        <div
+          className="flex items-center justify-center bg-black/50 p-4"
+          style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 9999 }}
+          onClick={() => setShowTransactionsModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-gray-800 rounded-xl max-w-3xl w-full p-6 max-h-[80vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-bold text-gray-900 dark:text-white">
                 Histórico de Transações
@@ -252,7 +275,7 @@ const HoursBank = () => {
               <div className="mb-4 p-4 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
                 <p className="font-semibold text-gray-900 dark:text-white">{selectedBank.packageType || 'Pacote de Horas'}</p>
                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                  {parseFloat(selectedBank.totalHours) - parseFloat(selectedBank.usedHours)}h disponíveis de {selectedBank.totalHours}h
+                  {(safeHours(selectedBank.totalHours) - safeHours(selectedBank.usedHours)).toFixed(1)}h disponíveis de {safeHours(selectedBank.totalHours).toFixed(1)}h
                 </p>
               </div>
             )}
@@ -263,39 +286,48 @@ const HoursBank = () => {
                   Nenhuma transação registrada
                 </p>
               ) : (
-                transactions.map((transaction) => (
-                  <div
-                    key={transaction.id}
-                    className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-start gap-3 flex-1">
-                        {getTransactionIcon(transaction.type)}
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className={`font-semibold ${
-                              transaction.type === 'adicao' ? 'text-green-600' :
-                              transaction.type === 'consumo' ? 'text-red-600' :
-                              'text-blue-600'
-                            }`}>
-                              {getTransactionLabel(transaction.type)}
-                            </span>
-                            <span className="text-lg font-bold text-gray-900 dark:text-white">
-                              {transaction.type === 'adicao' ? '+' : '-'}{transaction.hours}h
-                            </span>
+                transactions.map((transaction) => {
+                  const rawHours = safeHours(transaction.hours)
+                  const isPositive = transaction.type === 'adicao' || (transaction.type === 'ajuste' && rawHours >= 0)
+                  const formattedTxHours = `${isPositive ? '+' : '-'}${Math.abs(rawHours).toFixed(1)}h`
+                  const performer = transaction.performedByOrgUser || transaction.performedBy
+
+                  return (
+                    <div
+                      key={transaction.id}
+                      className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-start gap-3 flex-1">
+                          {getTransactionIcon(transaction.type)}
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className={`font-semibold ${
+                                transaction.type === 'adicao' ? 'text-green-600 dark:text-green-400' :
+                                transaction.type === 'consumo' ? 'text-red-600 dark:text-red-400' :
+                                'text-blue-600 dark:text-blue-400'
+                              }`}>
+                                {getTransactionLabel(transaction.type)}
+                              </span>
+                              <span className={`text-lg font-bold ${
+                                isPositive ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+                              }`}>
+                                {formattedTxHours}
+                              </span>
+                            </div>
+                            <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
+                              {transaction.description}
+                            </p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                              {format(new Date(transaction.createdAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}
+                              {performer?.name && ` • por ${performer.name}`}
+                            </p>
                           </div>
-                          <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-                            {transaction.description}
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            {format(new Date(transaction.createdAt), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}
-                            {transaction.performedBy && ` • por ${transaction.performedBy.name}`}
-                          </p>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))
+                  )
+                })
               )}
             </div>
           </div>

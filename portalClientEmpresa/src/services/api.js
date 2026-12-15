@@ -23,10 +23,15 @@ api.interceptors.response.use(
     const message = error.response?.data?.error || error.message || 'Erro desconhecido'
     const details = error.response?.data?.message || error.response?.data?.details
 
-    // Não redirecionar em caso de erro na rota de login
-    const isLoginRequest = error.config?.url?.includes('/auth/login')
+    // Não redirecionar em caso de erro em rotas de login ou validação de senha atual
+    const reqUrl = error.config?.url || ''
+    const skipAutoLogout =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/select-context') ||
+      reqUrl.includes('/auth/change-password') ||
+      reqUrl.includes('/users/password')
 
-    if (error.response?.status === 401 && !isLoginRequest) {
+    if (error.response?.status === 401 && !skipAutoLogout) {
       // Mensagem específica para sessão expirada
       let errorMessage = 'Sessão expirada. Faça login novamente.'
       if (message.includes('Sessão expirada') || details?.includes('Sessão expirada')) {

@@ -40,12 +40,13 @@ const TimeTrackerReadOnly = ({ ticketId }) => {
         setElapsed(calculateElapsed());
       }, 1000);
     } else if (timer && timer.status === 'paused') {
-      // Quando pausado, mostrar tempo até a pausa
+      // Quando pausado, mostrar tempo congelado até o instante da pausa (lastPauseAt)
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }
       const start = new Date(timer.startTime);
-      const pauseStart = timer.lastPauseStart ? new Date(timer.lastPauseStart) : new Date();
+      const pauseTimestamp = timer.lastPauseAt || timer.lastPauseStart;
+      const pauseStart = pauseTimestamp ? new Date(pauseTimestamp) : new Date();
       const elapsedUntilPause = Math.floor((pauseStart - start) / 1000);
       const pausedTime = timer.totalPausedTime || 0;
       setElapsed(Math.max(0, elapsedUntilPause - pausedTime));
@@ -116,7 +117,7 @@ const TimeTrackerReadOnly = ({ ticketId }) => {
             {formatTime(elapsed)}
           </div>
           <p className="text-xs text-center text-gray-500 dark:text-gray-400 mt-1">
-            Sessão atual
+            {timer.user?.name ? `Técnico: ${timer.user.name}` : 'Sessão atual'}
           </p>
         </div>
       ) : (

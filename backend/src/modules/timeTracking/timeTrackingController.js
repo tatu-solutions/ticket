@@ -299,25 +299,69 @@ export const stopTimer = async (req, res, next) => {
   }
 };
 
+// Helper para verificar visibilidade de cliente sobre um ticket antes de expor timers
+const verifyClientTicketTimerAccess = async (req, ticketId) => {
+  const isClientUser =
+    req.user.userType === 'client' ||
+    String(req.user.role || '').startsWith('client-');
+  if (!isClientUser) {
+    return { allowed: true, isClientUser: false };
+  }
+
+  const { ClientUser } = await import('../models/index.js');
+  const ticket = await Ticket.findOne({
+    where: { id: ticketId, organizationId: req.user.organizationId },
+    include: [
+      {
+        model: ClientUser,
+        as: 'requesterClientUser',
+        attributes: ['id', 'clientId', 'directionId', 'departmentId', 'sectionId'],
+        required: false
+      }
+    ]
+  });
+
+  if (!ticket) {
+    return { allowed: false, status: 404, error: 'Ticket não encontrado', isClientUser: true };
+  }
+
+  const { default: clientTicketVisibilityService } = await import('../../services/clientTicketVisibilityService.js');
+  const canView = await clientTicketVisibilityService.canViewTicket(req.user, ticket);
+  if (!canView) {
+    return { allowed: false, status: 403, error: 'Acesso negado a este ticket', isClientUser: true };
+  }
+
+  return { allowed: true, isClientUser: true };
+};
+
 // Obter timer ativo em um ticket (para clientes retorna o timer ativo do técnico; para staff retorna o próprio)
 export const getActiveTimer = async (req, res, next) => {
   try {
     const { ticketId } = req.params;
-    const isClientUser =
-      req.user.userType === 'client' ||
-      String(req.user.role || '').startsWith('client-');
+    const access = await verifyClientTicketTimerAccess(req, ticketId);
+    if (!access.allowed) {
+      return res.status(access.status).json({ error: access.error });
+    }
 
     const where = {
       ticketId,
       organizationId: req.user.organizationId,
       isActive: true
     };
-    if (!isClientUser) {
+    if (!access.isClientUser) {
       where.userId = req.user.id;
     }
 
     const timer = await TimeEntry.findOne({
       where,
+      include: [
+        {
+          model: OrganizationUser,
+          as: 'user',
+          attributes: ['id', 'name', 'email'],
+          required: false
+        }
+      ],
       order: [['createdAt', 'DESC']]
     });
 
@@ -333,9 +377,10 @@ export const getActiveTimer = async (req, res, next) => {
 export const getTicketTimers = async (req, res, next) => {
   try {
     const { ticketId } = req.params;
-
-    // Importar OrganizationUser dinamicamente
-    const { OrganizationUser } = await import('../models/index.js');
+    const access = await verifyClientTicketTimerAccess(req, ticketId);
+    if (!access.allowed) {
+      return res.status(access.status).json({ error: access.error });
+    }
 
     const timers = await TimeEntry.findAll({
       where: {

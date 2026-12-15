@@ -102,19 +102,26 @@ const SectionsTab = () => {
       return
     }
 
+    const payload = {
+      name: formData.name.trim(),
+      code: formData.code?.trim() || null,
+      description: formData.description?.trim() || null,
+      departmentId: formData.departmentId ? formData.departmentId : null
+    }
+
     try {
       if (editingSection) {
-        await organizationService.updateSection(editingSection.id, formData)
+        await organizationService.updateSection(editingSection.id, payload)
         toast.success('Secção atualizada com sucesso')
       } else {
-        await organizationService.createSection(formData)
+        await organizationService.createSection(payload)
         toast.success('Secção criada com sucesso')
       }
       handleCloseModal()
       loadSections()
     } catch (error) {
       console.error('Erro ao salvar secção:', error)
-      toast.error(error.response?.data?.message || 'Erro ao salvar secção')
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao salvar secção')
     }
   }
 
@@ -140,7 +147,7 @@ const SectionsTab = () => {
       loadSections();
     } catch (error) {
       console.error(`Erro ao ${action} secção:`, error);
-      toast.error(error.response?.data?.message || `Erro ao ${action} secção`);
+      toast.error(error.response?.data?.error || error.response?.data?.message || `Erro ao ${action} secção`);
     }
   };
 

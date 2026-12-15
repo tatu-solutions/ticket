@@ -376,6 +376,8 @@ router.put('/client/sections/:id/activate', authenticate, validateContext, injec
 router.get('/client/users', authenticate, validateContext, injectContext, requirePermission('client_users', 'read'), clientStructureController.getClientUsers);
 router.post('/client/users', authenticate, validateContext, injectContext, requirePermission('client_users', 'create'), auditLog('create', 'client_user'), clientStructureController.createClientUser);
 router.put('/client/users/:id', authenticate, validateContext, injectContext, requirePermission('client_users', 'update'), auditLog('update', 'client_user'), clientStructureController.updateClientUser);
+router.put('/client/users/:id/activate', authenticate, validateContext, injectContext, requirePermission('client_users', 'update'), auditLog('activate', 'client_user'), clientStructureController.activateClientUser);
+router.put('/client/users/:id/reset-password', authenticate, validateContext, injectContext, requirePermission('client_users', 'update'), auditLog('update', 'client_user'), clientStructureController.resetClientUserPassword);
 router.delete('/client/users/:id', authenticate, validateContext, injectContext, requirePermission('client_users', 'delete'), auditLog('delete', 'client_user'), clientStructureController.deleteClientUser);
 
 // ==================== CLIENT HOURS BANK (Bolsa de Horas - Cliente) ====================

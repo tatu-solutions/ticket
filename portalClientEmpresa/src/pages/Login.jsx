@@ -24,64 +24,49 @@ const Login = () => {
   const [availableContexts, setAvailableContexts] = useState([])
   const [loginCredentials, setLoginCredentials] = useState(null)
   
-  console.log('🔄 Login component renderizado, token:', token ? 'presente' : 'ausente')
-  
   // Se já estiver logado, redirecionar (apenas uma vez)
   useEffect(() => {
-    console.log('🔍 useEffect verificando token:', token ? 'presente' : 'ausente')
     if (token) {
-      console.log('✅ Já está logado, redirecionando para dashboard...')
       navigate('/', { replace: true })
     }
   }, [token, navigate])
 
   const onSubmit = async (data) => {
     if (loading) {
-      console.log('⏸️  Submit bloqueado - já está processando')
       return // Prevenir múltiplos submits
     }
-    
+
     setLoading(true)
-    console.log('🔐 Iniciando processo de login com:', data.email)
-    
+
     try {
-      console.log('📡 Chamando API de login...')
       const response = await authService.login(data.email, data.password)
-      console.log('✅ Resposta da API:', response)
-      
+
       // Check if multiple contexts are available
       if (response.requiresContextSelection && response.contexts) {
-        console.log('🔀 Múltiplos contextos disponíveis, mostrando seletor')
         setAvailableContexts(response.contexts)
         setLoginCredentials({ email: data.email, password: data.password })
         setShowContextSelector(true)
         setLoading(false)
         return
       }
-      
+
       // Single context - proceed with login
       if (!response || !response.user || !response.token) {
         throw new Error('Resposta inválida do servidor')
       }
-      
-      console.log('💾 Salvando autenticação...')
-      setAuth(response.user, response.token)
-      console.log('✅ Autenticação salva com sucesso!')
-      
+
+      setAuth(response.user, response.token, response.context || null)
+
       toast.success('Login realizado com sucesso!')
-      
-      console.log('🚀 Navegando para dashboard...')
       navigate('/', { replace: true })
     } catch (error) {
-      console.error('❌ Erro completo no login:', error)
-      console.error('❌ Resposta do erro:', error.response?.data)
-      console.error('❌ Status do erro:', error.response?.status)
-      
-      const errorMessage = error.response?.data?.error || 
-                          error.response?.data?.message || 
-                          error.message || 
+      console.error('Erro no login:', error)
+
+      const errorMessage = error.response?.data?.error ||
+                          error.response?.data?.message ||
+                          error.message ||
                           'Erro ao fazer login. Verifique suas credenciais.'
-      
+
       toast.error(errorMessage)
     } finally {
       setLoading(false)
@@ -145,44 +130,43 @@ const Login = () => {
     }
 
     setLoading(true)
-    console.log('🔀 Selecionando contexto:', context)
 
     try {
+      const targetContextType = context.contextType || context.type
       const response = await authService.selectContext(
         loginCredentials.email,
         loginCredentials.password,
-        context.contextId,
-        context.contextType
+        context.contextId || context.id,
+        targetContextType
       )
-
-      console.log('✅ Contexto selecionado:', response)
 
       if (!response || !response.user || !response.token) {
         throw new Error('Resposta inválida do servidor')
       }
 
-      console.log('💾 Salvando autenticação com contexto...')
-      setAuth(response.user, response.token)
-      console.log('✅ Autenticação salva com sucesso!')
+      setAuth(response.user, response.token, response.context || {
+        id: context.contextId || context.id,
+        type: targetContextType,
+        organizationId: context.organizationId,
+        organizationName: context.organizationName,
+        clientId: context.clientId,
+        clientName: context.clientName,
+      })
 
-      toast.success(`Acesso a ${context.organizationName || context.clientName} realizado com sucesso!`)
+      toast.success(`Acesso a ${context.clientName || context.organizationName} realizado com sucesso!`)
 
       // Redirect to appropriate portal based on context type
-      if (context.type === 'organization') {
-        // Redirect to Portal Organização
-        const orgPortalUrl = import.meta.env.VITE_ORG_PORTAL_URL || 'http://localhost:5173'
-        console.log('🚀 Redirecionando para Portal Organização:', orgPortalUrl)
+      if (targetContextType === 'organization') {
+        const orgPortalUrl = import.meta.env.VITE_ORGANIZATION_PORTAL_URL || import.meta.env.VITE_ORG_PORTAL_URL || 'http://localhost:5173'
         window.location.href = orgPortalUrl
       } else {
-        // Stay in Portal Client
-        console.log('🚀 Navegando para dashboard do cliente...')
         navigate('/', { replace: true })
       }
     } catch (error) {
-      console.error('❌ Erro ao selecionar contexto:', error)
-      const errorMessage = error.response?.data?.error || 
-                          error.response?.data?.message || 
-                          error.message || 
+      console.error('Erro ao selecionar contexto:', error)
+      const errorMessage = error.response?.data?.error ||
+                          error.response?.data?.message ||
+                          error.message ||
                           'Erro ao selecionar contexto.'
       toast.error(errorMessage)
     } finally {

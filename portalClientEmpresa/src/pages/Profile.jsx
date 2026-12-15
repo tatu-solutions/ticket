@@ -1,18 +1,40 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { User, Phone, Mail, Lock, Save, Eye, EyeOff } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
-import api from '../services/api'
+import api, { authService } from '../services/api'
 import toast from 'react-hot-toast'
 
 const Profile = () => {
   const { user, updateUser } = useAuthStore()
-  
+
   // Profile form
   const [profileForm, setProfileForm] = useState({
     name: user?.name || '',
     phone: user?.phone || ''
   })
   const [profileLoading, setProfileLoading] = useState(false)
+
+  // Hidratar dados reais do perfil ao montar (telefone, empresa cliente, etc.)
+  useEffect(() => {
+    let active = true
+    const loadProfile = async () => {
+      try {
+        const data = await authService.getProfile()
+        if (!active || !data?.user) return
+        updateUser(data.user)
+        setProfileForm({
+          name: data.user.name || '',
+          phone: data.user.phone || ''
+        })
+      } catch (error) {
+        console.error('Erro ao carregar perfil:', error)
+      }
+    }
+    loadProfile()
+    return () => {
+      active = false
+    }
+  }, [updateUser])
 
   // Password form
   const [passwordForm, setPasswordForm] = useState({
@@ -27,19 +49,27 @@ const Profile = () => {
 
   const handleProfileUpdate = async (e) => {
     e.preventDefault()
+    if (!profileForm.name.trim()) {
+      toast.error('O nome é obrigatório')
+      return
+    }
     setProfileLoading(true)
 
     try {
       const response = await api.put('/auth/profile', {
-        name: profileForm.name,
-        phone: profileForm.phone
+        name: profileForm.name.trim(),
+        phone: profileForm.phone.trim()
       })
 
       updateUser(response.data.user)
+      setProfileForm({
+        name: response.data.user?.name || profileForm.name.trim(),
+        phone: response.data.user?.phone || ''
+      })
       toast.success('Perfil atualizado com sucesso!')
     } catch (error) {
       console.error('Erro ao atualizar perfil:', error)
-      toast.error(error.response?.data?.error || 'Erro ao atualizar perfil')
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao atualizar perfil')
     } finally {
       setProfileLoading(false)
     }

@@ -105,19 +105,27 @@ const DepartmentsTab = () => {
       return
     }
 
+    const payload = {
+      name: formData.name.trim(),
+      code: formData.code?.trim() || null,
+      description: formData.description?.trim() || null,
+      directionId: formData.directionId ? formData.directionId : null,
+      email: formData.email?.trim() || null
+    }
+
     try {
       if (editingDepartment) {
-        await organizationService.updateDepartment(editingDepartment.id, formData)
+        await organizationService.updateDepartment(editingDepartment.id, payload)
         toast.success('Departamento atualizado com sucesso')
       } else {
-        await organizationService.createDepartment(formData)
+        await organizationService.createDepartment(payload)
         toast.success('Departamento criado com sucesso')
       }
       handleCloseModal()
       loadDepartments()
     } catch (error) {
       console.error('Erro ao salvar departamento:', error)
-      toast.error(error.response?.data?.message || 'Erro ao salvar departamento')
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao salvar departamento')
     }
   }
 
@@ -127,7 +135,7 @@ const DepartmentsTab = () => {
 
     const confirmed = await confirmAction(
       `${isActive ? 'Desativar' : 'Reativar'} departamento?`,
-      `Tem certeza que deseja ${action} o departments "${department.name}"?`
+      `Tem certeza que deseja ${action} o departamento "${department.name}"?`
     );
 
     if (!confirmed) return;
@@ -143,7 +151,7 @@ const DepartmentsTab = () => {
       loadDepartments();
     } catch (error) {
       console.error(`Erro ao ${action} departamento:`, error);
-      toast.error(error.response?.data?.message || `Erro ao ${action} departamento`);
+      toast.error(error.response?.data?.error || error.response?.data?.message || `Erro ao ${action} departamento`);
     }
   };
 

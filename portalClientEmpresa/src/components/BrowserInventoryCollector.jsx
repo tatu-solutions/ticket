@@ -1,40 +1,24 @@
 import { useState } from 'react';
-import { Monitor, Upload, Check, AlertCircle, RefreshCw } from 'lucide-react';
-import { collectBrowserInventory, sendInventoryToServer } from '../utils/browserInventory';
-import api from '../services/api';
+import { Link } from 'react-router-dom';
+import { Monitor, AlertCircle, RefreshCw, Download } from 'lucide-react';
+import { collectBrowserInventory } from '../utils/browserInventory';
 import toast from 'react-hot-toast';
 
 const BrowserInventoryCollector = () => {
   const [collecting, setCollecting] = useState(false);
-  const [sending, setSending] = useState(false);
   const [inventory, setInventory] = useState(null);
-  const [sent, setSent] = useState(false);
 
   const handleCollect = async () => {
     setCollecting(true);
     try {
       const data = await collectBrowserInventory();
       setInventory(data);
-      toast.success('Informações coletadas com sucesso!');
+      toast.success('Informações locais coletadas com sucesso!');
     } catch (error) {
       toast.error('Erro ao coletar informações');
       console.error(error);
     } finally {
       setCollecting(false);
-    }
-  };
-
-  const handleSend = async () => {
-    setSending(true);
-    try {
-      await sendInventoryToServer(api);
-      setSent(true);
-      toast.success('Inventário enviado com sucesso!');
-    } catch (error) {
-      toast.error('Erro ao enviar inventário');
-      console.error(error);
-    } finally {
-      setSending(false);
     }
   };
 
@@ -149,7 +133,7 @@ const BrowserInventoryCollector = () => {
           </div>
 
           {/* Botões */}
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <button
               onClick={handleCollect}
               disabled={collecting}
@@ -163,37 +147,18 @@ const BrowserInventoryCollector = () => {
               ) : (
                 <>
                   <Monitor className="w-4 h-4" />
-                  Coletar Informações
+                  Diagnosticar Equipamento Local
                 </>
               )}
             </button>
 
-            {inventory && !sent && (
-              <button
-                onClick={handleSend}
-                disabled={sending}
-                className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {sending ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    Enviando...
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-4 h-4" />
-                    Enviar para Servidor
-                  </>
-                )}
-              </button>
-            )}
-
-            {sent && (
-              <div className="flex items-center gap-2 px-4 py-2 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 rounded-lg text-sm font-medium">
-                <Check className="w-4 h-4" />
-                Enviado com sucesso!
-              </div>
-            )}
+            <Link
+              to="/desktop-agent"
+              className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Sincronizar via Desktop Agent
+            </Link>
           </div>
         </div>
       </div>

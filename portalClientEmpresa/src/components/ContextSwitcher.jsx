@@ -20,13 +20,15 @@ import toast from 'react-hot-toast';
  * - Redirect to appropriate portal if switching between organization and client contexts
  */
 const ContextSwitcher = () => {
-  const { user, setAuth } = useAuthStore();
+  const { user, context: activeContext, setAuth } = useAuthStore();
   const [isOpen, setIsOpen] = useState(false);
   const [contexts, setContexts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState(null);
   const dropdownRef = useRef(null);
+
+  const getCtxType = (ctx) => ctx?.contextType || ctx?.type || 'client';
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -39,6 +41,13 @@ const ContextSwitcher = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Hydrate contexts silently on mount when active company name is not yet in store
+  useEffect(() => {
+    if (user && !activeContext?.clientName && !user.client?.name && !user.clientName && contexts.length === 0) {
+      fetchContexts({ silent: true });
+    }
+  }, [user?.id, activeContext?.clientName]);
+
   // Fetch available contexts when dropdown opens
   useEffect(() => {
     if (isOpen && contexts.length === 0) {
@@ -46,28 +55,46 @@ const ContextSwitcher = () => {
     }
   }, [isOpen]);
 
-  const fetchContexts = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchContexts = async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const response = await api.get('/auth/contexts');
-      // Filter contexts: only show clients in client portal
       const allContexts = response.data.contexts || [];
-      const filteredContexts = allContexts.filter(ctx => ctx.contextType === 'client');
+      const filteredContexts = allContexts.filter((ctx) => getCtxType(ctx) === 'client');
       setContexts(filteredContexts);
     } catch (err) {
       console.error('Error fetching contexts:', err);
-      setError('Erro ao carregar contextos disponíveis');
-      toast.error('Erro ao carregar contextos disponíveis');
+      if (!silent) {
+        setError('Erro ao carregar contextos disponíveis');
+        toast.error('Erro ao carregar contextos disponíveis');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
+  };
+
+  const isCurrentContext = (context) => {
+    if (!user) return false;
+    const ctxType = getCtxType(context);
+
+    if (ctxType === 'organization') {
+      const currentOrgId = activeContext?.organizationId || user.organizationId;
+      return Boolean(currentOrgId && currentOrgId === (context.organizationId || context.contextId));
+    }
+
+    const currentClientId = activeContext?.clientId || user.clientId || (activeContext?.type === 'client' ? activeContext.id : null);
+    const targetClientId = context.clientId || context.contextId;
+    return Boolean(currentClientId && targetClientId && String(currentClientId) === String(targetClientId));
   };
 
   const handleContextSwitch = async (context) => {
     if (switching) return;
 
-    // Check if it's the current context
     const isCurrent = isCurrentContext(context);
     if (isCurrent) {
       setIsOpen(false);
@@ -78,31 +105,33 @@ const ContextSwitcher = () => {
     setError(null);
 
     try {
+      const targetType = getCtxType(context);
       const response = await api.post('/auth/switch-context', {
-        contextId: context.contextId,
-        contextType: context.contextType
+        contextId: context.contextId || context.id,
+        contextType: targetType
       });
 
-      const { token: newToken, user: newUser } = response.data;
+      const { token: newToken, user: newUser, context: newContext } = response.data;
 
-      // Update auth store with new token and user data
-      setAuth(newUser, newToken);
+      setAuth(newUser, newToken, newContext || {
+        id: context.contextId || context.id,
+        type: targetType,
+        organizationId: context.organizationId,
+        organizationName: context.organizationName,
+        clientId: context.clientId,
+        clientName: context.clientName,
+      });
 
-      toast.success(`Contexto alterado para ${context.type === 'organization' ? context.organizationName : context.clientName}`);
+      toast.success(`Contexto alterado para ${targetType === 'organization' ? context.organizationName : context.clientName}`);
 
-      // Check if we need to redirect to a different portal
-      const currentPortal = window.location.hostname.includes('organizacao') ? 'organization' : 'client';
-      const targetPortal = context.type === 'organization' ? 'organization' : 'client';
+      // Este portal é sempre o Portal do Cliente
+      const currentPortal = 'client';
+      const targetPortal = targetType === 'organization' ? 'organization' : 'client';
 
       if (currentPortal !== targetPortal) {
-        // Redirect to the appropriate portal
-        const targetUrl = targetPortal === 'organization' 
-          ? import.meta.env.VITE_ORGANIZATION_PORTAL_URL || 'http://localhost:5173'
-          : import.meta.env.VITE_CLIENT_PORTAL_URL || 'http://localhost:5174';
-        
+        const targetUrl = import.meta.env.VITE_ORGANIZATION_PORTAL_URL || import.meta.env.VITE_ORG_PORTAL_URL || 'http://localhost:5173';
         window.location.href = targetUrl;
       } else {
-        // Same portal, just reload to refresh the UI
         window.location.reload();
       }
     } catch (err) {
@@ -114,40 +143,36 @@ const ContextSwitcher = () => {
     }
   };
 
-  const isCurrentContext = (context) => {
-    if (!user) return false;
-    
-    if (context.type === 'organization') {
-      return user.organizationId === context.organizationId;
-    } else {
-      return user.clientId === context.clientId;
-    }
-  };
-
   const getCurrentContextName = () => {
-    if (!user) return 'Contexto';
-    
-    // For organization users
-    if (user.organizationId && user.organization?.name) {
-      return user.organization.name;
-    }
-    
-    // For client users
-    if (user.clientId && user.client?.name) {
-      return user.client.name;
-    }
-    
-    return 'Contexto';
+    if (!user) return 'Empresa';
+
+    // Priorizar nome da empresa cliente (ClientUser sempre tem organizationId também!)
+    if (activeContext?.clientName) return activeContext.clientName;
+    if (user.client?.name) return user.client.name;
+    if (user.clientName) return user.clientName;
+
+    // Fallback a partir da lista de contextos carregada
+    const activeMatch = contexts.find((ctx) => isCurrentContext(ctx));
+    if (activeMatch?.clientName) return activeMatch.clientName;
+    if (contexts.length === 1 && contexts[0]?.clientName) return contexts[0].clientName;
+
+    if (activeContext?.organizationName) return activeContext.organizationName;
+    if (user.organization?.name) return user.organization.name;
+
+    return 'Empresa';
   };
 
   const getCurrentContextType = () => {
-    if (!user) return null;
+    if (!user) return 'client';
+    if (activeContext?.type === 'client' || user.userType === 'client' || user.clientId || String(user.role || '').startsWith('client-')) {
+      return 'client';
+    }
     return user.organizationId ? 'organization' : 'client';
   };
 
-  // Group contexts by type
-  const organizationContexts = contexts.filter(ctx => ctx.type === 'organization');
-  const clientContexts = contexts.filter(ctx => ctx.type === 'client');
+  // Group contexts by type (suportando contextType e type)
+  const organizationContexts = contexts.filter((ctx) => getCtxType(ctx) === 'organization');
+  const clientContexts = contexts.filter((ctx) => getCtxType(ctx) === 'client');
 
   return (
     <div className="relative" ref={dropdownRef}>
@@ -231,7 +256,7 @@ const ContextSwitcher = () => {
                     const isCurrent = isCurrentContext(context);
                     return (
                       <button
-                        key={context.id}
+                        key={context.contextId || context.id}
                         onClick={() => handleContextSwitch(context)}
                         disabled={switching || isCurrent}
                         className={`w-full text-left px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${
@@ -286,7 +311,7 @@ const ContextSwitcher = () => {
                     const isCurrent = isCurrentContext(context);
                     return (
                       <button
-                        key={context.id}
+                        key={context.contextId || context.id}
                         onClick={() => handleContextSwitch(context)}
                         disabled={switching || isCurrent}
                         className={`w-full text-left px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${

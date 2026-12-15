@@ -89,19 +89,25 @@ const DirectionsTab = () => {
       return
     }
 
+    const payload = {
+      name: formData.name.trim(),
+      code: formData.code?.trim() || null,
+      description: formData.description?.trim() || null
+    }
+
     try {
       if (editingDirection) {
-        await organizationService.updateDirection(editingDirection.id, formData)
+        await organizationService.updateDirection(editingDirection.id, payload)
         toast.success('Direção atualizada com sucesso')
       } else {
-        await organizationService.createDirection(formData)
+        await organizationService.createDirection(payload)
         toast.success('Direção criada com sucesso')
       }
       handleCloseModal()
       loadDirections()
     } catch (error) {
       console.error('Erro ao salvar direção:', error)
-      toast.error(error.response?.data?.message || 'Erro ao salvar direção')
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao salvar direção')
     }
   }
 
@@ -127,7 +133,7 @@ const DirectionsTab = () => {
       loadDirections();
     } catch (error) {
       console.error(`Erro ao ${action} direção:`, error);
-      toast.error(error.response?.data?.message || `Erro ao ${action} direção`);
+      toast.error(error.response?.data?.error || error.response?.data?.message || `Erro ao ${action} direção`);
     }
   };
 

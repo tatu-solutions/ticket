@@ -1,53 +1,88 @@
-# PLAN — Onda D: Portal do Cliente — Desbloqueio de Fluxos Críticos (P0)
+# Plano de Execução — Onda E: Portal do Cliente — Estabilidade, Dados Reais e Contratos (P1)
 
 ## 1. Objetivo
-Executar integralmente a **Onda D** do roadmap aprovado (`ux_and_bugs_master_roadmap.md`) para desbloquear todos os fluxos críticos P0 do **Portal do Cliente (`portalClientEmpresa`)** e os seus contratos no **Backend**:
-1. **Self-Service de Tickets do Cliente:** Endpoints seguros no backend (`POST /tickets/:id/client-action` para confirmar resolução ou reabrir, e `POST /tickets/:id/cancel` para cancelar pedidos `aguardando_aprovacao`/`novo`), ligando `TicketResolutionPanel` (com sincronização via `useEffect`) e adicionando o botão **"Cancelar Solicitação"** em `TicketDetail`.
-2. **Acompanhamento de Aprovações, Rejeições e Dashboard Real:** Alinhar `catalogControllerV2.js` (`getServiceRequests` / `getServiceRequestById`) com cancelamentos e estados reais de ticket; atualizar `Dashboard.jsx`, `TicketDetail.jsx` (badges `aguardando_aprovacao`/`cancelado`/`rejeitado` + banner de aprovação/rejeição/cancelamento com motivo e comentários do aprovador) e `RequestDetail.jsx` (corrigir crash `.toFixed(2)` e status/número de ticket).
-3. **Catálogo de Serviços Dinâmico & Crash Fixes (`ServiceCatalogHierarchical.jsx`):** Suportar todos os 18 tipos de campos customizados definidos em `CustomFieldsEditor`, ligar botão de envio ao `<form>` com validação real de campos obrigatórios, corrigir `Number(item.estimatedCost).toFixed(2)`, resetar completamente o modal ao fechar/abrir, preservar `itemCount` nas subcategorias, adicionar `relative` aos cards e implementar barra de pesquisa com busca server-side segura via `/catalog/items?search=...`.
-4. **RBAC Cliente & Rotas Legadas com Crash:** Unificar `read <-> view` e `manage`/`*` em `usePermissions.js`, corrigir `isClientAdmin` para incluir `hasRole('client-admin')`, expor alias `hasPermission`, alinhar `Sidebar.jsx` e `Organization.jsx` (suportando `?tab=`) e redirecionar as rotas legadas `/users`, `/directions`, `/departments` e `/sections` em `App.jsx` para `/organization?tab=...`.
+Corrigir todos os defeitos P1 de integridade de contratos, dados reais, paginação server-side, isolamento multi-cliente e estabilidade operacional no **Portal do Cliente** (`portalClientEmpresa`) e respetivos endpoints de suporte no **Backend**:
 
-## 2. Arquivos a Alterar / Criar
+1. **Perfil, Sessão e `ContextSwitcher` (E1):**
+   - Hidratar `Profile.jsx` via `GET /auth/profile` ao montar (telefone e dados reais) e permitir guardar sem telefone (`.allow('', null)`).
+   - Impedir auto-logout 401 em `/auth/change-password` / `/users/password` em `portalClientEmpresa/src/services/api.js`.
+   - Persistir `context` no `useAuthStore` e propagá-lo no `Login.jsx` e `ContextSwitcher.jsx` (exibindo o nome real da empresa cliente, destacando corretamente o contexto ativo via `contextType || type` e removendo heurística frágil por hostname).
+2. **`MyRequests.jsx` + `GET /api/tickets/my-tickets` (E2):**
+   - Implementar paginação, pesquisa com debounce, filtro por estado (incluindo estados derivados `cancelado` e `rejeitado`) e intervalo de datas (`dateFrom`/`dateTo`) 100% **server-side** (eliminando o truncamento silencioso nos 20 primeiros tickets) e retornar contagens reais por estado (`counts`).
+3. **`TimeTrackerReadOnly.jsx` + `timeTrackingController.js` (E3):**
+   - Validar isolamento de visibilidade do ticket para clientes em `getActiveTimer` e `getTicketTimers`, incluir nome do técnico no timer ativo, e alinhar `TimeTrackerReadOnly.jsx` com `timer.lastPauseAt || timer.lastPauseStart` (eliminando deriva do cronómetro pausado).
+4. **`KnowledgeBase.jsx` (E4):**
+   - Ler `article.catalogCategory` + `article.authorOrgUser` (com fallback seguro), achatar recursivamente categorias/subcategorias hierárquicas com filtragem por descendentes, proteger `article.title`/`article.content` nulos e sanitizar HTML renderizado via utilitário `sanitizeHtml.js`.
+5. **`HoursBank.jsx` (E5):**
+   - Exibir técnico via `performedByOrgUser || performedBy`, proteger `NaN%` quando `totalHours <= 0`, formatar todas as horas consistentemente com `.toFixed(1)` e corrigir sinal `+`/`-` em ajustes positivos/negativos.
+6. **`MyAssets.jsx` + `inventoryController.js` (E6):**
+   - Manter a barra de pesquisa/filtros sempre visível mesmo quando o filtro devolve 0 resultados (com botão "Limpar filtros").
+   - Filtrar `getStatistics`, `getLicenses` e `getLicenseById` por `clientId` para utilizadores cliente (eliminando fuga de contagem/dados de licenças de toda a organização).
+   - Limpar código morto de `/inventory/browser-collect` (404) em `MyAssets.jsx` e orientar `BrowserInventoryCollector.jsx` para o Desktop Agent.
+7. **Organização do Cliente — `DirectionsTab`, `DepartmentsTab`, `SectionsTab`, `UsersTab` + `clientStructureController.js` (E7):**
+   - Sanitizar UUIDs vazios (`""` → `null`) no frontend e backend (evita HTTP 500 PostgreSQL em direções/departamentos/secções/utilizadores).
+   - Mostrar mensagem real de erro (`error.response?.data?.error || error.response?.data?.message`).
+   - Permitir visualizar, filtrar e **reativar** utilizadores cliente inativos (`PUT /api/client/users/:id/activate`), definir senha opcional na criação e **redefinir senha** (`PUT /api/client/users/:id/reset-password`).
+8. **`FileUpload.jsx` + `TicketDetail.jsx` (E8):**
+   - Adicionar `resetTrigger` em `FileUpload.jsx` (limpando lista interna, `input.value` e object URLs) após envio de comentário para impedir reenvio duplicado de anexos.
+   - Em `TicketDetail.jsx`: exibir estado de erro de rede com botão **"Tentar novamente"** (em vez de ficar preso em `"Carregando ticket..."`) e substituir a caixa de resposta quando `status === 'resolvido'` por aviso claro direcionando para o painel de confirmação/reabertura.
 
-### Bloco D1 — Backend: Self-Service do Cliente & Contratos de Aprovação/Cancelamento
-- `backend/src/modules/tickets/ticketController.js` — Implementar `clientTicketAction` (`POST /tickets/:id/client-action`: `confirm_resolution` e `reopen` com isolamento multi-tenant, verificação `clientTicketVisibilityService`, histórico, comentário opcional de reabertura e notificação à equipa) e `cancelTicket` (`POST /tickets/:id/cancel`: apenas para `aguardando_aprovacao`/`novo`, apenas para solicitante ou `client-admin` da mesma empresa, persiste `status: 'fechado'`, `resolutionStatus: 'nao_resolvido'`, `approvalStatus: 'cancelled'` quando aplicável, `metadata.cancelledByClient` e motivo).
-- `backend/src/routes/index.js` — Registar `POST /tickets/:id/client-action` e `POST /tickets/:id/cancel` com `authenticate`, `validateContext`, `injectContext` e `auditLog`.
-- `backend/src/modules/catalog/catalogControllerV2.js` — Em `getServiceRequests` e `getServiceRequestById`: refletir corretamente `cancelled` (via `metadata.cancelledByClient` / `approvalStatus === 'cancelled'`), `completed` (`resolvido`/`fechado`) e `in_progress` (`em_progresso`/`aguardando_cliente`), além de devolver `metadata` de cancelamento.
+---
 
-### Bloco D2 — Portal do Cliente: TicketResolutionPanel, TicketDetail, Dashboard & RequestDetail
-- `portalClientEmpresa/src/services/api.js` — Adicionar métodos `clientAction(id, data)` e `cancel(id, data)` em `ticketService`.
-- `portalClientEmpresa/src/components/TicketResolutionPanel.jsx` — Trocar `PUT /tickets/:id` (403) por `POST /tickets/:id/client-action` (`confirm_resolution` / `reopen`), sincronizar `rating`/`comment`/`hoverRating` via `useEffect` por `ticket?.id`, ocultar painel para tickets rejeitados ou cancelados.
-- `portalClientEmpresa/src/pages/TicketDetail.jsx` — Adicionar badges `aguardando_aprovacao`, `cancelado` e `rejeitado`; exibir banner detalhado de estado de aprovação/rejeição (com comentários do aprovador / motivo da rejeição) e cancelamento; adicionar botão **"Cancelar Solicitação"** para tickets `aguardando_aprovacao`/`novo` com modal SweetAlert2 de confirmação e motivo opcional.
-- `portalClientEmpresa/src/pages/Dashboard.jsx` — Alinhar contadores (`pendentes`, `aprovadas`, `rejeitadas`, `canceladas`) com `status` / `approvalStatus` reais devolvidos pelo backend e melhorar rótulos de status.
-- `portalClientEmpresa/src/pages/RequestDetail.jsx` — Corrigir crash `Number(estimatedCost).toFixed(2)`, exibir `ticketNumber` em vez de UUID bruto, traduzir `ticket.status` e mostrar banner/motivo de cancelamento quando `cancelled`.
+## 2. Ficheiros a Criar / Alterar
 
-### Bloco D3 — Portal do Cliente: Catálogo Dinâmico (`ServiceCatalogHierarchical.jsx`)
-- `portalClientEmpresa/src/pages/ServiceCatalogHierarchical.jsx`:
-  - Renderizar todos os **18 tipos de campos customizados**: `text`, `textarea`, `number`, `email`, `phone`, `url`, `date`, `time`, `datetime`, `dropdown`/`select`, `radio`, `checkbox`, `multiselect`, `file`, `currency`, `rating`, `slider`, `color` (+ fallback `text`).
-  - Ligar botão de submissão ao `<form id="service-request-form">` via `form="service-request-form"` + validação completa de todos os campos `required` com mensagens claras em `formErrors`.
-  - Corrigir crash `Number(item.estimatedCost).toFixed(2)` (nos cards e no modal) e formatar `estimatedDeliveryTime` `< 24h` em horas (evitando `"0d"`).
-  - Resetar 100% do estado do modal ao abrir/fechar (`closeRequestModal`).
-  - Preservar `sub.itemCount ?? 0` ao navegar para subcategorias (em vez de zerar para `0`).
-  - Adicionar `relative` nos cards de subcategorias e itens (corrige badges flutuantes).
-  - Adicionar barra de pesquisa funcional no cabeçalho do catálogo (busca debounced via `GET /catalog/items?search=...` + filtro de categorias).
+### Backend (`d:\Dev\ticket\backend`)
+- **Alterar:** `backend/src/modules/tickets/ticketController.js` (`getMyTickets`: suporte a `dateFrom`, `dateTo`, pesquisa em `CatalogItem.name`, filtros `cancelado`/`rejeitado` e `counts` agregados por estado)
+- **Alterar:** `backend/src/modules/timeTracking/timeTrackingController.js` (`getActiveTimer` e `getTicketTimers`: verificação de visibilidade multi-cliente e inclusão de `OrganizationUser` no timer ativo)
+- **Alterar:** `backend/src/modules/inventory/inventoryController.js` (`getStatistics`, `getLicenses`, `getLicenseById`: isolamento por `clientId` para utilizadores cliente)
+- **Alterar:** `backend/src/modules/clients/clientStructureController.js` (sanitização de UUID vazio → `null`, listar ativos e inativos em `getClientUsers`, suporte a senha opcional em `createClientUser`, novos handlers `activateClientUser` e `resetClientUserPassword`)
+- **Alterar:** `backend/src/routes/index.js` (registar `PUT /client/users/:id/activate` e `PUT /client/users/:id/reset-password`)
+- **Criar:** `backend/tests/unit/waveEClientPortalP1.test.js`
+- **Alterar:** `backend/package.json` (incluir `waveEClientPortalP1.test.js` em `test:unit:fast`)
 
-### Bloco D4 — Portal do Cliente: RBAC Unificado & Rotas Legadas
-- `portalClientEmpresa/src/hooks/usePermissions.js` — Suportar equivalência bidirecional `read <-> view`, wildcards `manage`/`*`, permissões string/objeto, incluir `hasRole('client-admin')` em `isClientAdmin`, incluir `org-admin`/`admin`/`super-admin` em `isAdmin`, exportar alias `hasPermission`.
-- `portalClientEmpresa/src/components/Sidebar.jsx` — Alinhar item `Organização` para ser visível a `client-admin` ou utilizadores com qualquer permissão de gestão da organização (`client_users`/`directions`/`departments`/`sections`).
-- `portalClientEmpresa/src/pages/Organization.jsx` — Ler `?tab=` da URL via `useSearchParams`, permitir acesso às abas para `isClientAdmin` e utilizadores com permissão granular (`view`/`read`), manter URL sincronizada.
-- `portalClientEmpresa/src/App.jsx` — Redirecionar rotas legadas `/users`, `/directions`, `/departments` e `/sections` para `/organization?tab=...` eliminando os crashes `hasPermission is not a function`.
+### Portal do Cliente (`d:\Dev\ticket\portalClientEmpresa`)
+- **Criar:** `portalClientEmpresa/src/utils/sanitizeHtml.js`
+- **Alterar:** `portalClientEmpresa/src/store/authStore.js`
+- **Alterar:** `portalClientEmpresa/src/services/api.js`
+- **Alterar:** `portalClientEmpresa/src/services/organizationService.js`
+- **Alterar:** `portalClientEmpresa/src/pages/Login.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/Profile.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/ContextSwitcher.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/MyRequests.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/TimeTrackerReadOnly.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/KnowledgeBase.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/HoursBank.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/MyAssets.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/BrowserInventoryCollector.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/organization/DirectionsTab.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/organization/DepartmentsTab.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/organization/SectionsTab.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/organization/UsersTab.jsx`
+- **Alterar:** `portalClientEmpresa/src/components/FileUpload.jsx`
+- **Alterar:** `portalClientEmpresa/src/pages/TicketDetail.jsx`
 
-### Testes Automatizados
-- `backend/tests/unit/waveDClientPortalP0.test.js` — Testes Mocha cobrindo `clientTicketAction` (regras de validação, `confirm_resolution`, `reopen`, bloqueio em rejeitado/cancelado, isolamento multi-tenant), `cancelTicket` (bloqueio em `em_progresso`, permissão de requester/`client-admin`, gravação de `cancelledByClient`), registo das rotas em `routes/index.js`, derivação de status em `catalogControllerV2.js` e regressões estruturais do `portalClientEmpresa` (todos os 18 tipos de campo, `Number(...).toFixed(2)`, `client-action`, `usePermissions`, redirects em `App.jsx`).
+---
 
-## 3. Estratégia de Validação
-1. Executar `npm run check` (ESLint Backend + Vitest Portal Organização + Mocha Backend + Build dos 4 portais) com código de saída `0`.
-2. Versionar em branch `fix/wave-d-client-portal-p0`, push, merge em `QaS`, push em `QaS`, retornar à branch da tarefa.
+## 3. Estratégia de Testes e Validação
+1. **Testes Unitários Backend (Mocha + Chai):** `backend/tests/unit/waveEClientPortalP1.test.js` cobrindo:
+   - `schemas.updateProfile` aceitando `phone: ''` e `phone: null`.
+   - Isolamento de licenças por `clientId` em `inventoryController` (`getStatistics`, `getLicenses`, `getLicenseById`).
+   - `clientStructureController`: normalização de UUID vazio para `null`, listagem de inativos, reativação (`activateClientUser`), reset de senha (`resetClientUserPassword`) e registo de rotas em `routes/index.js`.
+   - `getMyTickets`: suporte a `dateFrom`/`dateTo`, estados `cancelado`/`rejeitado`, paginação real e `counts`.
+   - `timeTrackingController.getActiveTimer`: acesso de cliente sem filtro `userId` + validação de visibilidade + inclusão de técnico.
+2. **Qualidade Global:** executar `npm run check` na raiz (ESLint Backend + Vitest Portal Organização + Mocha Backend fast suite + Build dos 4 portais) exigindo código de saída `0`.
 
-## 4. Checklist Atômico
-- [ ] D1: `ticketController.js` (`clientTicketAction`, `cancelTicket`), `routes/index.js`, `catalogControllerV2.js`
-- [ ] D2: `portalClientEmpresa/src/services/api.js`, `TicketResolutionPanel.jsx`, `TicketDetail.jsx`, `Dashboard.jsx`, `RequestDetail.jsx`
-- [ ] D3: `ServiceCatalogHierarchical.jsx` (18 campos, validação form, `Number().toFixed(2)`, reset modal, `itemCount`, `relative`, pesquisa)
-- [ ] D4: `usePermissions.js`, `Sidebar.jsx`, `Organization.jsx`, `App.jsx`
-- [ ] Testes: `backend/tests/unit/waveDClientPortalP0.test.js` + `package.json` (`test:unit:fast`) + `npm run check` (exit 0)
-- [ ] DevOps: branch `fix/wave-d-client-portal-p0` -> commit -> push -> merge `QaS` -> push `QaS` -> checkout branch
+---
+
+## 4. Checklist Atômico de Implementação
+- [ ] Backend: atualizar `ticketController.js` (`getMyTickets`) com paginação/filtros reais e `counts`.
+- [ ] Backend: atualizar `timeTrackingController.js` (`getActiveTimer`/`getTicketTimers`) com visibilidade cliente + dados do técnico.
+- [ ] Backend: atualizar `inventoryController.js` (`getStatistics`/`getLicenses`/`getLicenseById`) com filtro `clientId`.
+- [ ] Backend: atualizar `clientStructureController.js` + `routes/index.js` (UUID `null`, inativos, reativar, senha opcional e reset de senha).
+- [ ] Portal Cliente: atualizar `authStore.js`, `api.js`, `Login.jsx`, `Profile.jsx`, `ContextSwitcher.jsx`.
+- [ ] Portal Cliente: atualizar `MyRequests.jsx` (server-side pagination/search/dates/counts).
+- [ ] Portal Cliente: atualizar `TimeTrackerReadOnly.jsx`, `sanitizeHtml.js`, `KnowledgeBase.jsx`, `HoursBank.jsx`, `MyAssets.jsx`, `BrowserInventoryCollector.jsx`.
+- [ ] Portal Cliente: atualizar `organizationService.js`, `DirectionsTab.jsx`, `DepartmentsTab.jsx`, `SectionsTab.jsx`, `UsersTab.jsx`.
+- [ ] Portal Cliente: atualizar `FileUpload.jsx` e `TicketDetail.jsx` (`resetTrigger`, erro de rede com retry, bloqueio guiado em `resolvido`).
+- [ ] Testes: criar `backend/tests/unit/waveEClientPortalP1.test.js` e executar `npm run check` com exit code `0`.
+- [ ] DevOps: criar branch `fix/wave-e-client-portal-p1`, commit, push, merge em `QaS`, push `QaS`, retornar à branch.

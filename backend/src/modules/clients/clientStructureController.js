@@ -1,6 +1,29 @@
 import { Direction, Department, Section, Client, ClientUser, User, OrganizationUser } from '../models/index.js';
 import { Op } from 'sequelize';
+import crypto from 'crypto';
 import logger from '../../config/logger.js';
+
+export const normalizeOptionalUuid = (value) => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+  }
+  return value;
+};
+
+export const normalizeOptionalText = (value) => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+  }
+  return value;
+};
+
+const generateTempPassword = () => crypto.randomBytes(6).toString('base64url').slice(0, 10);
 
 // ==================== DIRECTIONS ====================
 
@@ -49,10 +72,10 @@ export const createDirection = async (req, res, next) => {
     }
 
     const direction = await Direction.create({
-      name,
-      description,
-      code,
-      managerId,
+      name: name?.trim(),
+      description: normalizeOptionalText(description),
+      code: normalizeOptionalText(code),
+      managerId: normalizeOptionalUuid(managerId) ?? null,
       organizationId,
       clientId
     });
@@ -96,11 +119,11 @@ export const updateDirection = async (req, res, next) => {
     }
 
     await direction.update({
-      name,
-      description,
-      code,
-      managerId,
-      isActive
+      ...(name !== undefined ? { name: name?.trim() } : {}),
+      ...(description !== undefined ? { description: normalizeOptionalText(description) } : {}),
+      ...(code !== undefined ? { code: normalizeOptionalText(code) } : {}),
+      ...(managerId !== undefined ? { managerId: normalizeOptionalUuid(managerId) } : {}),
+      ...(isActive !== undefined ? { isActive } : {})
     });
 
     res.json({
@@ -239,12 +262,12 @@ export const createDepartment = async (req, res, next) => {
     }
 
     const department = await Department.create({
-      name,
-      description,
-      code,
-      directionId,
-      managerId,
-      email,
+      name: name?.trim(),
+      description: normalizeOptionalText(description),
+      code: normalizeOptionalText(code),
+      directionId: normalizeOptionalUuid(directionId) ?? null,
+      managerId: normalizeOptionalUuid(managerId) ?? null,
+      email: normalizeOptionalText(email),
       organizationId,
       clientId
     });
@@ -288,13 +311,13 @@ export const updateDepartment = async (req, res, next) => {
     }
 
     await department.update({
-      name,
-      description,
-      code,
-      directionId,
-      managerId,
-      email,
-      isActive
+      ...(name !== undefined ? { name: name?.trim() } : {}),
+      ...(description !== undefined ? { description: normalizeOptionalText(description) } : {}),
+      ...(code !== undefined ? { code: normalizeOptionalText(code) } : {}),
+      ...(directionId !== undefined ? { directionId: normalizeOptionalUuid(directionId) } : {}),
+      ...(managerId !== undefined ? { managerId: normalizeOptionalUuid(managerId) } : {}),
+      ...(email !== undefined ? { email: normalizeOptionalText(email) } : {}),
+      ...(isActive !== undefined ? { isActive } : {})
     });
 
     res.json({
@@ -440,11 +463,11 @@ export const createSection = async (req, res, next) => {
     }
 
     const section = await Section.create({
-      name,
-      description,
-      code,
-      departmentId,
-      managerId,
+      name: name?.trim(),
+      description: normalizeOptionalText(description),
+      code: normalizeOptionalText(code),
+      departmentId: normalizeOptionalUuid(departmentId) ?? null,
+      managerId: normalizeOptionalUuid(managerId) ?? null,
       organizationId,
       clientId
     });
@@ -488,12 +511,12 @@ export const updateSection = async (req, res, next) => {
     }
 
     await section.update({
-      name,
-      description,
-      code,
-      departmentId,
-      managerId,
-      isActive
+      ...(name !== undefined ? { name: name?.trim() } : {}),
+      ...(description !== undefined ? { description: normalizeOptionalText(description) } : {}),
+      ...(code !== undefined ? { code: normalizeOptionalText(code) } : {}),
+      ...(departmentId !== undefined ? { departmentId: normalizeOptionalUuid(departmentId) } : {}),
+      ...(managerId !== undefined ? { managerId: normalizeOptionalUuid(managerId) } : {}),
+      ...(isActive !== undefined ? { isActive } : {})
     });
 
     res.json({
@@ -581,11 +604,12 @@ export const reactivateSection = async (req, res, next) => {
 
 // ==================== USERS ====================
 
-// GET /api/client/users - Listar usuários do cliente
+// GET /api/client/users - Listar usuários do cliente (ativos e inativos)
 export const getClientUsers = async (req, res, next) => {
   try {
     const organizationId = req.user.organizationId;
     const clientId = req.user.clientId;
+    const { isActive } = req.query;
 
     logger.info(`🔍 [getClientUsers] Buscando usuários:`, {
       organizationId,
@@ -594,12 +618,19 @@ export const getClientUsers = async (req, res, next) => {
       userId: req.user.id
     });
 
+    const where = {
+      organizationId,
+      clientId
+    };
+
+    if (isActive === 'true') {
+      where.isActive = true;
+    } else if (isActive === 'false') {
+      where.isActive = false;
+    }
+
     const users = await ClientUser.findAll({
-      where: {
-        organizationId,
-        clientId,
-        isActive: true
-      },
+      where,
       include: [
         {
           model: Client,
@@ -626,7 +657,7 @@ export const getClientUsers = async (req, res, next) => {
         }
       ],
       attributes: { exclude: ['password'] },
-      order: [['name', 'ASC']]
+      order: [['isActive', 'DESC'], ['name', 'ASC']]
     });
 
     logger.info(`👥 [getClientUsers] Encontrados ${users.length} usuários`);
@@ -644,12 +675,20 @@ export const getClientUsers = async (req, res, next) => {
 // POST /api/client/users - Criar usuário cliente
 export const createClientUser = async (req, res, next) => {
   try {
-    const { name, email, phone, role, directionId, departmentId, sectionId } = req.body;
+    const { name, email, phone, password, role, directionId, departmentId, sectionId } = req.body;
     const organizationId = req.user.organizationId;
     const clientId = req.user.clientId;
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
-    // Verificar se email já existe
-    const existingUser = await ClientUser.findOne({ where: { email } });
+    if (!name?.trim() || !normalizedEmail) {
+      return res.status(400).json({
+        success: false,
+        error: 'Nome e email são obrigatórios'
+      });
+    }
+
+    // Verificar se email já existe na organização
+    const existingUser = await ClientUser.findOne({ where: { email: normalizedEmail, organizationId } });
     if (existingUser) {
       return res.status(400).json({
         success: false,
@@ -657,26 +696,34 @@ export const createClientUser = async (req, res, next) => {
       });
     }
 
-    // Senha temporária
-    const tempPassword = Math.random().toString(36).slice(-8);
+    const customPassword = typeof password === 'string' ? password.trim() : '';
+    if (customPassword && customPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'A senha deve ter no mínimo 6 caracteres'
+      });
+    }
+
+    const generatedPassword = customPassword ? null : generateTempPassword();
+    const initialPassword = customPassword || generatedPassword;
 
     const user = await ClientUser.create({
-      name,
-      email,
-      phone,
-      password: tempPassword,
+      name: name.trim(),
+      email: normalizedEmail,
+      phone: normalizeOptionalText(phone),
+      password: initialPassword,
       role: role || 'client-user',
       organizationId,
       clientId,
-      position: req.body.position || null,
-      departmentName: req.body.departmentName || null,
-      directionId: directionId || null,
-      departmentId: departmentId || null,
-      sectionId: sectionId || null,
+      position: normalizeOptionalText(req.body.position),
+      departmentName: normalizeOptionalText(req.body.departmentName),
+      directionId: normalizeOptionalUuid(directionId) ?? null,
+      departmentId: normalizeOptionalUuid(departmentId) ?? null,
+      sectionId: normalizeOptionalUuid(sectionId) ?? null,
       isActive: true,
       settings: {
         ...ClientUser.rawAttributes.settings.defaultValue,
-        mustChangePassword: true
+        mustChangePassword: !customPassword
       }
     });
 
@@ -687,7 +734,7 @@ export const createClientUser = async (req, res, next) => {
       message: 'Usuário criado com sucesso',
       user: {
         ...user.toJSON(),
-        tempPassword // Enviar senha temporária apenas na criação
+        ...(generatedPassword ? { tempPassword: generatedPassword } : {})
       }
     });
   } catch (error) {
@@ -727,14 +774,14 @@ export const updateClientUser = async (req, res, next) => {
     }
 
     await user.update({
-      name: name || user.name,
-      phone: phone !== undefined ? phone : user.phone,
+      name: name?.trim() || user.name,
+      phone: phone !== undefined ? normalizeOptionalText(phone) : user.phone,
       role: role || user.role,
-      position: position !== undefined ? position : user.position,
-      departmentName: departmentName !== undefined ? departmentName : user.departmentName,
-      directionId: directionId !== undefined ? (directionId || null) : user.directionId,
-      departmentId: departmentId !== undefined ? (departmentId || null) : user.departmentId,
-      sectionId: sectionId !== undefined ? (sectionId || null) : user.sectionId,
+      position: position !== undefined ? normalizeOptionalText(position) : user.position,
+      departmentName: departmentName !== undefined ? normalizeOptionalText(departmentName) : user.departmentName,
+      directionId: directionId !== undefined ? normalizeOptionalUuid(directionId) : user.directionId,
+      departmentId: departmentId !== undefined ? normalizeOptionalUuid(departmentId) : user.departmentId,
+      sectionId: sectionId !== undefined ? normalizeOptionalUuid(sectionId) : user.sectionId,
       isActive: isActive !== undefined ? isActive : user.isActive
     });
 
@@ -742,6 +789,97 @@ export const updateClientUser = async (req, res, next) => {
       success: true,
       message: 'Usuário atualizado com sucesso',
       user: user.toJSON()
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PUT /api/client/users/:id/activate - Reativar usuário cliente
+export const activateClientUser = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const organizationId = req.user.organizationId;
+    const clientId = req.user.clientId;
+
+    const user = await ClientUser.findOne({
+      where: { id, organizationId, clientId }
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: 'Usuário não encontrado'
+      });
+    }
+
+    await user.update({ isActive: true });
+
+    logger.info(`Usuário cliente reativado: ${user.email} por ${req.user.email}`);
+
+    res.json({
+      success: true,
+      message: 'Usuário reativado com sucesso',
+      user: user.toJSON()
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PUT /api/client/users/:id/reset-password - Redefinir senha de usuário cliente
+export const resetClientUserPassword = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { newPassword } = req.body || {};
+    const organizationId = req.user.organizationId;
+    const clientId = req.user.clientId;
+
+    const user = await ClientUser.scope('withPassword').findOne({
+      where: { id, organizationId, clientId }
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: 'Usuário não encontrado'
+      });
+    }
+
+    const trimmedPassword = typeof newPassword === 'string' ? newPassword.trim() : '';
+    if (trimmedPassword && trimmedPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'A nova senha deve ter no mínimo 6 caracteres'
+      });
+    }
+
+    const generatedPassword = trimmedPassword ? null : generateTempPassword();
+    const targetPassword = trimmedPassword || generatedPassword;
+
+    await user.update({
+      password: targetPassword,
+      settings: {
+        ...(user.settings || {}),
+        mustChangePassword: !trimmedPassword
+      }
+    });
+
+    // Sincronizar senha dentro da mesma organização (isolamento multi-tenant)
+    try {
+      const { syncPasswordAcrossContexts } = await import('../../utils/passwordSync.js');
+      await user.reload();
+      await syncPasswordAcrossContexts(user.email, user.password, { organizationId });
+    } catch (syncError) {
+      logger.warn(`Aviso ao sincronizar senha redefinida para ${user.email}: ${syncError.message}`);
+    }
+
+    logger.info(`Senha redefinida para usuário cliente ${user.email} por ${req.user.email}`);
+
+    res.json({
+      success: true,
+      message: 'Senha redefinida com sucesso',
+      ...(generatedPassword ? { tempPassword: generatedPassword } : {})
     });
   } catch (error) {
     next(error);

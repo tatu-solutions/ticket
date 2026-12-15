@@ -2674,6 +2674,16 @@ export const rejectTicket = async (req, res, next) => {
   }
 };
 
+const classifyMyTicketStatus = (ticket) => {
+  if (ticket?.metadata?.cancelledByClient || ticket?.approvalStatus === 'cancelled') {
+    return 'cancelado';
+  }
+  if (ticket?.approvalStatus === 'rejected') {
+    return 'rejeitado';
+  }
+  return ticket?.status || 'novo';
+};
+
 /**
  * 🆕 GET /api/tickets/my-tickets
  * Listar tickets do usuário (unificado - substitui /api/catalog/requests)
@@ -2681,122 +2691,222 @@ export const rejectTicket = async (req, res, next) => {
 export const getMyTickets = async (req, res, next) => {
   try {
     const { id: userId, organizationId, role, userType } = req.user;
-    const { 
-      status, 
-      source, 
+    const {
+      status,
+      source,
       approvalStatus,
-      page = 1, 
+      page = 1,
       limit = 20,
-      search 
+      search,
+      dateFrom,
+      dateTo
     } = req.query;
 
-    const where = { organizationId };
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const trimmedSearch = typeof search === 'string' ? search.trim() : '';
 
-    const andConditions = [];
+    const baseWhere = { organizationId };
+    const baseAndConditions = [];
 
     // Filtrar por requester baseado no tipo de usuário
     if (userType === 'client' || String(role || '').startsWith('client-')) {
-      where.requesterClientUserId = userId;
+      baseWhere.requesterClientUserId = userId;
     } else if (userType === 'organization' || ['org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'supervisor', 'agente', 'tecnico', 'gerente'].includes(role)) {
-      andConditions.push({
+      baseAndConditions.push({
         [Op.or]: [
           { requesterOrgUserId: userId },
           { requesterUserId: userId }
         ]
       });
     } else {
-      where.requesterUserId = userId;
+      baseWhere.requesterUserId = userId;
     }
 
-    // Filtros opcionais
-    if (status) where.status = status;
-    if (source) where.source = source;
-    if (approvalStatus) where.approvalStatus = approvalStatus;
+    if (source) baseWhere.source = source;
+    if (approvalStatus) baseWhere.approvalStatus = approvalStatus;
 
-    // Busca por texto (combinada via Op.and para nunca sobrescrever o filtro de propriedade!)
-    if (search) {
-      andConditions.push({
-        [Op.or]: [
-          { ticketNumber: { [Op.iLike]: `%${search}%` } },
-          { subject: { [Op.iLike]: `%${search}%` } }
-        ]
-      });
+    // Intervalo de datas (dateFrom / dateTo)
+    if (dateFrom || dateTo) {
+      const createdAtFilter = {};
+      if (dateFrom) {
+        const fromDate = new Date(dateFrom.includes('T') ? dateFrom : `${dateFrom}T00:00:00.000Z`);
+        if (!Number.isNaN(fromDate.getTime())) {
+          createdAtFilter[Op.gte] = fromDate;
+        }
+      }
+      if (dateTo) {
+        const toDate = new Date(dateTo.includes('T') ? dateTo : `${dateTo}T23:59:59.999Z`);
+        if (!Number.isNaN(toDate.getTime())) {
+          createdAtFilter[Op.lte] = toDate;
+        }
+      }
+      if (Object.keys(createdAtFilter).length > 0) {
+        baseWhere.createdAt = createdAtFilter;
+      }
+    }
+
+    // Busca por texto (ticketNumber, subject e nome do item de catálogo) combinada via Op.and
+    if (trimmedSearch) {
+      const searchOr = [
+        { ticketNumber: { [Op.iLike]: `%${trimmedSearch}%` } },
+        { subject: { [Op.iLike]: `%${trimmedSearch}%` } }
+      ];
+
+      try {
+        const matchingItems = await CatalogItem.findAll({
+          where: {
+            organizationId,
+            name: { [Op.iLike]: `%${trimmedSearch}%` }
+          },
+          attributes: ['id'],
+          raw: true
+        });
+        if (matchingItems.length > 0) {
+          searchOr.push({
+            catalogItemId: { [Op.in]: matchingItems.map((i) => i.id) }
+          });
+        }
+      } catch (catalogSearchErr) {
+        logger.warn('Aviso ao pesquisar CatalogItem em getMyTickets:', catalogSearchErr.message);
+      }
+
+      baseAndConditions.push({ [Op.or]: searchOr });
+    }
+
+    const countsWhere = { ...baseWhere };
+    if (baseAndConditions.length > 0) {
+      countsWhere[Op.and] = [...baseAndConditions];
+    }
+
+    // Aplicar filtro de status (incluindo estados derivados cancelado e rejeitado)
+    const where = { ...baseWhere };
+    const andConditions = [...baseAndConditions];
+
+    if (status && status !== 'all') {
+      if (status === 'cancelado') {
+        andConditions.push({
+          [Op.or]: [
+            { approvalStatus: 'cancelled' },
+            { metadata: { [Op.contains]: { cancelledByClient: true } } }
+          ]
+        });
+      } else if (status === 'rejeitado') {
+        where.approvalStatus = 'rejected';
+      } else if (status === 'fechado') {
+        where.status = 'fechado';
+        andConditions.push({
+          [Op.or]: [
+            { approvalStatus: null },
+            { approvalStatus: { [Op.notIn]: ['rejected', 'cancelled'] } }
+          ]
+        });
+      } else {
+        where.status = status;
+      }
     }
 
     if (andConditions.length > 0) {
       where[Op.and] = andConditions;
     }
 
-    const offset = (page - 1) * limit;
+    const offset = (parsedPage - 1) * parsedLimit;
 
-    const { rows: tickets, count } = await Ticket.findAndCountAll({
-      where,
-      limit: parseInt(limit),
-      offset,
-      order: [['createdAt', 'DESC']],
-      include: [
-        {
-          model: CatalogItem,
-          as: 'catalogItem',
-          attributes: ['id', 'name', 'icon', 'shortDescription'],
-          required: false
-        },
-        {
-          model: CatalogCategory,
-          as: 'catalogCategory',
-          attributes: ['id', 'name', 'icon', 'color'],
-          required: false
-        },
-        {
-          model: OrganizationUser,
-          as: 'assignee',
-          attributes: ['id', 'name', 'email', 'avatar'],
-          required: false
-        },
-        {
-          model: OrganizationUser,
-          as: 'approvedByUser',
-          attributes: ['id', 'name', 'email'],
-          required: false
-        },
-        {
-          model: OrganizationUser,
-          as: 'rejectedByUser',
-          attributes: ['id', 'name', 'email'],
-          required: false
-        },
-        // 🆕 Incluir dados do solicitante (polimórfico)
-        {
-          model: User,
-          as: 'requester',
-          attributes: ['id', 'name', 'email', 'avatar'],
-          required: false
-        },
-        {
-          model: OrganizationUser,
-          as: 'requesterOrgUser',
-          attributes: ['id', 'name', 'email', 'avatar'],
-          required: false
-        },
-        {
-          model: ClientUser,
-          as: 'requesterClientUser',
-          attributes: ['id', 'name', 'email', 'avatar'],
-          required: false
-        }
-      ]
-    });
+    const [{ rows: tickets, count }, statusSnapshot] = await Promise.all([
+      Ticket.findAndCountAll({
+        where,
+        limit: parsedLimit,
+        offset,
+        order: [['createdAt', 'DESC']],
+        include: [
+          {
+            model: CatalogItem,
+            as: 'catalogItem',
+            attributes: ['id', 'name', 'icon', 'shortDescription'],
+            required: false
+          },
+          {
+            model: CatalogCategory,
+            as: 'catalogCategory',
+            attributes: ['id', 'name', 'icon', 'color'],
+            required: false
+          },
+          {
+            model: OrganizationUser,
+            as: 'assignee',
+            attributes: ['id', 'name', 'email', 'avatar'],
+            required: false
+          },
+          {
+            model: OrganizationUser,
+            as: 'approvedByUser',
+            attributes: ['id', 'name', 'email'],
+            required: false
+          },
+          {
+            model: OrganizationUser,
+            as: 'rejectedByUser',
+            attributes: ['id', 'name', 'email'],
+            required: false
+          },
+          // 🆕 Incluir dados do solicitante (polimórfico)
+          {
+            model: User,
+            as: 'requester',
+            attributes: ['id', 'name', 'email', 'avatar'],
+            required: false
+          },
+          {
+            model: OrganizationUser,
+            as: 'requesterOrgUser',
+            attributes: ['id', 'name', 'email', 'avatar'],
+            required: false
+          },
+          {
+            model: ClientUser,
+            as: 'requesterClientUser',
+            attributes: ['id', 'name', 'email', 'avatar'],
+            required: false
+          }
+        ]
+      }),
+      Ticket.findAll({
+        where: countsWhere,
+        attributes: ['status', 'approvalStatus', 'metadata'],
+        raw: true
+      })
+    ]);
 
-    logger.info(`📋 Listando ${tickets.length} tickets para usuário ${userId}`);
+    const counts = {
+      all: statusSnapshot.length,
+      novo: 0,
+      aguardando_aprovacao: 0,
+      em_progresso: 0,
+      aguardando_cliente: 0,
+      resolvido: 0,
+      fechado: 0,
+      rejeitado: 0,
+      cancelado: 0
+    };
+
+    for (const row of statusSnapshot) {
+      const key = classifyMyTicketStatus(row);
+      if (Object.prototype.hasOwnProperty.call(counts, key)) {
+        counts[key] += 1;
+      }
+    }
+
+    logger.info(`📋 Listando ${tickets.length} de ${count} tickets para usuário ${userId}`);
 
     res.json({
       success: true,
       data: tickets,
+      counts,
       pagination: {
         total: count,
-        page: parseInt(page),
-        limit: parseInt(limit),
-        pages: Math.ceil(count / limit)
+        page: parsedPage,
+        limit: parsedLimit,
+        pages: Math.ceil(count / parsedLimit)
       }
     });
   } catch (error) {

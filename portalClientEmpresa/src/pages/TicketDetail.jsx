@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ticketService } from '../services/api'
-import { ArrowLeft, Clock, User, MessageSquare, Send, Paperclip, Download, FileText, Eye, CheckCircle2, XCircle, Ban, AlertCircle } from 'lucide-react'
+import { ArrowLeft, Clock, User, MessageSquare, Send, Paperclip, Download, FileText, Eye, CheckCircle2, XCircle, Ban, AlertCircle, RefreshCw } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
@@ -11,16 +11,19 @@ import RichTextEditor from '../components/RichTextEditor'
 import TimeTrackerReadOnly from '../components/TimeTrackerReadOnly'
 import AttachmentViewer from '../components/AttachmentViewer'
 import TicketResolutionPanel from '../components/TicketResolutionPanel'
+import sanitizeHtml from '../utils/sanitizeHtml'
 
 const TicketDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
   const [ticket, setTicket] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
   const [comment, setComment] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [attachments, setAttachments] = useState([])
   const [commentAttachments, setCommentAttachments] = useState([])
+  const [uploadResetKey, setUploadResetKey] = useState(0)
   const [viewingAttachment, setViewingAttachment] = useState(null)
   const [cancelling, setCancelling] = useState(false)
 
@@ -30,12 +33,14 @@ const TicketDetail = () => {
   }, [id])
 
   const loadTicket = async () => {
+    setLoading(true)
+    setLoadError(null)
     try {
       const data = await ticketService.getById(id)
       setTicket(data.ticket)
     } catch (error) {
       console.error('Erro ao carregar ticket:', error)
-      
+
       // Handle different error types
       if (error.response?.status === 403) {
         // Permission denied
@@ -60,7 +65,9 @@ const TicketDetail = () => {
         navigate('/my-requests') // Volta para Minhas Solicitações
         return
       } else {
-        // Other errors
+        // Other errors (rede / servidor)
+        const errorMsg = error.response?.data?.error || error.response?.data?.message || 'Não foi possível carregar os detalhes do ticket.'
+        setLoadError(errorMsg)
         toast.error('Erro ao carregar ticket. Tente novamente.')
       }
     } finally {
@@ -102,7 +109,8 @@ const TicketDetail = () => {
       
       setComment('')
       setCommentAttachments([])
-      toast.success(comment.trim() ? 'Resposta adicionada' : 'Anexos adicionados')
+      setUploadResetKey((prev) => prev + 1)
+      toast.success(!isCommentEmpty ? 'Resposta adicionada' : 'Anexos adicionados')
       loadTicket()
     } catch (error) {
       console.error('Erro ao adicionar comentário:', error)
@@ -219,9 +227,38 @@ const TicketDetail = () => {
 
   if (!ticket) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-center">
-          <p className="text-gray-500 dark:text-gray-400 mb-4">Carregando ticket...</p>
+      <div className="flex items-center justify-center min-h-[320px]">
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-8 max-w-md w-full text-center space-y-4 shadow-sm">
+          <AlertCircle className="w-12 h-12 text-red-500 mx-auto" />
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              {loadError ? 'Erro ao carregar ticket' : 'Ticket indisponível'}
+            </h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+              {loadError || 'Não foi possível obter os dados deste ticket no momento.'}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                loadTicket()
+                loadAttachments()
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/my-requests')}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Voltar às solicitações
+            </button>
+          </div>
         </div>
       </div>
     )
@@ -357,9 +394,9 @@ const TicketDetail = () => {
               <MessageSquare className="w-5 h-5" />
               Descrição
             </h2>
-            <div 
+            <div
               className="ticket-description-view text-gray-700 dark:text-gray-300"
-              dangerouslySetInnerHTML={{ __html: ticket.description }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(ticket.description || '') }}
             />
           </div>
 
@@ -492,9 +529,9 @@ const TicketDetail = () => {
                           </p>
                         </div>
                       </div>
-                      <div 
+                      <div
                         className="ticket-description-view text-gray-700 dark:text-gray-300 ml-13"
-                        dangerouslySetInnerHTML={{ __html: comment.content }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(comment.content || '') }}
                       />
                     </div>
                   );
@@ -503,7 +540,7 @@ const TicketDetail = () => {
             </div>
 
             {/* Add Comment Form */}
-            {ticket.status !== 'fechado' && !isRejected && !isCancelled && (
+            {ticket.status !== 'fechado' && ticket.status !== 'resolvido' && !isRejected && !isCancelled && (
               <form onSubmit={handleAddComment} className="space-y-4 pt-4 border-t border-gray-200 dark:border-gray-700">
                 <div>
                   <label className="block text-sm font-medium mb-2">
@@ -520,7 +557,7 @@ Você pode usar formatação para:
 • Adicionar links úteis"
                   />
                 </div>
-                
+
                 {/* File Upload */}
                 <div>
                   <label className="block text-sm font-medium mb-2">Anexos (opcional)</label>
@@ -528,6 +565,7 @@ Você pode usar formatação para:
                     onFilesChange={setCommentAttachments}
                     maxSize={20}
                     maxFiles={5}
+                    resetTrigger={uploadResetKey}
                   />
                 </div>
 
@@ -542,6 +580,17 @@ Você pode usar formatação para:
                   </button>
                 </div>
               </form>
+            )}
+
+            {ticket.status === 'resolvido' && !isRejected && !isCancelled && (
+              <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 text-center">
+                <p className="text-sm font-medium text-green-800 dark:text-green-200">
+                  Este ticket foi marcado como resolvido.
+                </p>
+                <p className="text-xs text-green-700 dark:text-green-300 mt-1">
+                  Se o problema persistir ou precisar adicionar novas informações, utilize o botão <strong>&ldquo;Reabrir Ticket&rdquo;</strong> no painel de resolução acima.
+                </p>
+              </div>
             )}
 
             {(ticket.status === 'fechado' || isRejected || isCancelled) && (

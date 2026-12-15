@@ -63,39 +63,82 @@ const MyRequests = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all');
-  const hasFetched = useRef(false);
 
   // Advanced filters
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
-  // Pagination
+  // Server-side pagination & counts
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [statusCounts, setStatusCounts] = useState({ all: 0 });
+  const activeRequestId = useRef(0);
 
+  // Debounce da pesquisa (350ms)
   useEffect(() => {
-    // Prevent duplicate calls in React.StrictMode
-    if (hasFetched.current) return;
-    hasFetched.current = true;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  // Resetar página ao alterar filtros
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterStatus, debouncedSearch, dateFrom, dateTo]);
+
+  // Carregar tickets com paginação, pesquisa e filtros server-side reais
+  useEffect(() => {
+    const requestId = ++activeRequestId.current;
+    const loadRequests = async () => {
+      setLoading(true);
+      try {
+        const params = {
+          page: currentPage,
+          limit: itemsPerPage,
+        };
+        if (filterStatus && filterStatus !== 'all') {
+          params.status = filterStatus;
+        }
+        if (debouncedSearch) {
+          params.search = debouncedSearch;
+        }
+        if (dateFrom) {
+          params.dateFrom = dateFrom;
+        }
+        if (dateTo) {
+          params.dateTo = dateTo;
+        }
+
+        const response = await api.get('/tickets/my-tickets', { params });
+        if (requestId !== activeRequestId.current) return;
+
+        const data = response.data?.data || [];
+        const pagination = response.data?.pagination || {};
+        setRequests(data);
+        setTotalItems(pagination.total ?? data.length);
+        setTotalPages(Math.max(1, pagination.pages ?? Math.ceil((pagination.total ?? data.length) / itemsPerPage)));
+        if (response.data?.counts) {
+          setStatusCounts(response.data.counts);
+        }
+      } catch (error) {
+        if (requestId !== activeRequestId.current) return;
+        console.error('Erro ao carregar tickets:', error);
+        toast.error('Erro ao carregar seus tickets');
+      } finally {
+        if (requestId === activeRequestId.current) {
+          setLoading(false);
+        }
+      }
+    };
+
     loadRequests();
-  }, []);
-
-  const loadRequests = async () => {
-    setLoading(true);
-    try {
-      // 🆕 Usar endpoint unificado que retorna todos os tickets
-      const response = await api.get('/tickets/my-tickets');
-      setRequests(response.data.data || []);
-    } catch (error) {
-      console.error('Erro ao carregar tickets:', error);
-      toast.error('Erro ao carregar seus tickets');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  }, [currentPage, itemsPerPage, filterStatus, debouncedSearch, dateFrom, dateTo]);
 
   // Status configs para tickets
   const ticketStatusConfig = {
@@ -135,11 +178,17 @@ const MyRequests = () => {
       color: 'text-gray-600 bg-gray-100 dark:bg-gray-900/20',
       iconColor: 'text-gray-600'
     },
-    cancelado: {
-      label: 'Cancelado',
+    rejeitado: {
+      label: 'Rejeitado',
       icon: XCircle,
       color: 'text-red-600 bg-red-100 dark:bg-red-900/20',
       iconColor: 'text-red-600'
+    },
+    cancelado: {
+      label: 'Cancelado',
+      icon: XCircle,
+      color: 'text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300',
+      iconColor: 'text-slate-600'
     },
     // Fallback para quando não há ticket ainda
     pending: {
@@ -148,6 +197,16 @@ const MyRequests = () => {
       color: 'text-gray-600 bg-gray-100 dark:bg-gray-900/20',
       iconColor: 'text-gray-600'
     }
+  };
+
+  const getEffectiveStatusKey = (request) => {
+    if (request?.metadata?.cancelledByClient || request?.approvalStatus === 'cancelled') {
+      return 'cancelado';
+    }
+    if (request?.approvalStatus === 'rejected') {
+      return 'rejeitado';
+    }
+    return request?.status || 'pending';
   };
 
   const formatDate = (date) => {
@@ -160,40 +219,8 @@ const MyRequests = () => {
     });
   };
 
-  // Filter requests client-side with advanced filters
-  const filteredRequests = requests.filter(request => {
-    // Status filter - usar status do ticket diretamente
-    if (filterStatus !== 'all' && request.status !== filterStatus) {
-      return false;
-    }
-
-    // Search filter
-    if (searchTerm) {
-      const searchLower = searchTerm.toLowerCase();
-      const matchesSearch = 
-        request.catalogItem?.name?.toLowerCase().includes(searchLower) ||
-        request.subject?.toLowerCase().includes(searchLower) ||
-        request.ticketNumber?.toLowerCase().includes(searchLower) ||
-        request.id?.toLowerCase().includes(searchLower);
-      
-      if (!matchesSearch) return false;
-    }
-
-    // Date range filter
-    if (dateFrom || dateTo) {
-      const requestDate = new Date(request.createdAt);
-      if (dateFrom && requestDate < new Date(dateFrom)) return false;
-      if (dateTo && requestDate > new Date(dateTo + 'T23:59:59')) return false;
-    }
-
-    return true;
-  });
-
-  // Pagination logic
-  const indexOfLastItem = currentPage * itemsPerPage;
-  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-  const currentRequests = filteredRequests.slice(indexOfFirstItem, indexOfLastItem);
-  const totalPages = Math.ceil(filteredRequests.length / itemsPerPage);
+  const indexOfFirstItem = totalItems === 0 ? 0 : (currentPage - 1) * itemsPerPage;
+  const indexOfLastItem = Math.min(currentPage * itemsPerPage, totalItems);
 
   const handlePageChange = (pageNumber) => {
     setCurrentPage(pageNumber);
@@ -204,26 +231,15 @@ const MyRequests = () => {
     setCurrentPage(1);
   };
 
-  // Reset to page 1 when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [filterStatus, searchTerm, dateFrom, dateTo]);
-
   const clearFilters = () => {
     setSearchTerm('');
+    setDebouncedSearch('');
     setDateFrom('');
     setDateTo('');
     setFilterStatus('all');
+    setCurrentPage(1);
     setShowAdvancedFilters(false);
   };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <Loader2 className="w-8 h-8 animate-spin text-primary-500" />
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
@@ -336,12 +352,12 @@ const MyRequests = () => {
             : 'bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600'
             }`}
         >
-          Todas ({requests.length})
+          Todas ({statusCounts.all ?? totalItems})
         </button>
 
         {Object.entries(ticketStatusConfig).filter(([status]) => status !== 'pending').map(([status, config]) => {
-          const count = requests.filter(r => r.status === status).length;
-          if (count === 0) return null;
+          const count = statusCounts[status] ?? 0;
+          if (count === 0 && filterStatus !== status) return null;
           return (
             <button
               key={status}
@@ -360,7 +376,11 @@ const MyRequests = () => {
       </div>
 
       {/* Requests List */}
-      {filteredRequests.length === 0 ? (
+      {loading ? (
+        <div className="flex items-center justify-center h-64 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
+          <Loader2 className="w-8 h-8 animate-spin text-primary-500" />
+        </div>
+      ) : requests.length === 0 ? (
         <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
           <ShoppingCart className="w-16 h-16 mx-auto text-gray-300 dark:text-gray-600 mb-4" />
           <h3 className="text-xl font-semibold mb-2">Nenhuma solicitação encontrada</h3>
@@ -382,9 +402,9 @@ const MyRequests = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {currentRequests.map((request) => {
-            // Usar status do ticket diretamente
-            const config = ticketStatusConfig[request.status] || ticketStatusConfig.pending;
+          {requests.map((request) => {
+            const effectiveStatus = getEffectiveStatusKey(request);
+            const config = ticketStatusConfig[effectiveStatus] || ticketStatusConfig.pending;
             const StatusIcon = config.icon;
             const CatalogIcon = getIconComponent(request.catalogItem?.icon);
 
@@ -520,7 +540,7 @@ const MyRequests = () => {
       )}
 
       {/* Pagination */}
-      {filteredRequests.length > 0 && (
+      {totalItems > 0 && (
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 px-4 py-3">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             {/* Items per page selector */}
@@ -541,7 +561,7 @@ const MyRequests = () => {
 
             {/* Page info */}
             <div className="text-sm text-gray-600 dark:text-gray-400">
-              A mostrar {indexOfFirstItem + 1} a {Math.min(indexOfLastItem, filteredRequests.length)} de {filteredRequests.length} solicitações
+              A mostrar {indexOfFirstItem + 1} a {indexOfLastItem} de {totalItems} solicitações
             </div>
 
             {/* Navigation */}

@@ -8,66 +8,23 @@ import {
   HardDrive,
   Package,
   Key,
-  Download,
   AlertCircle,
   CheckCircle,
   Search,
   Info
 } from 'lucide-react';
-import toast from 'react-hot-toast';
 import * as inventoryService from '../services/inventoryService';
 
 const MyAssets = () => {
   const [statistics, setStatistics] = useState(null);
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [autoCollecting, setAutoCollecting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('');
 
   useEffect(() => {
-    // Carregar dados do inventário
     loadData();
-  }, []);
-
-  useEffect(() => {
-    // Recarregar quando filtro muda (mas não na primeira vez)
-    if (!autoCollecting && statistics) {
-      loadData();
-    }
   }, [filterType]);
-
-  const autoCollectAndSend = async () => {
-    setAutoCollecting(true);
-    setLoading(true);
-    
-    try {
-      // Importar dynamicamente a função de coleta
-      const { collectBrowserInventory, sendInventoryToServer } = await import('../utils/browserInventory');
-      const apiClient = (await import('../services/api')).default;
-      
-      // Coletar informações
-      const inventory = await collectBrowserInventory();
-      
-      // Enviar para servidor automaticamente (silenciosamente)
-      try {
-        await sendInventoryToServer(apiClient);
-      } catch (error) {
-        // Se falhar, apenas logar mas não mostrar erro ao usuário
-        console.log('Atualização automática falhou:', error);
-      }
-      
-      // Aguardar um pouco para dar tempo do backend processar
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-    } catch (error) {
-      console.log('Auto-coleta falhou:', error);
-    } finally {
-      setAutoCollecting(false);
-      // Carregar dados após a coleta
-      loadData();
-    }
-  };
 
   const loadData = async () => {
     setLoading(true);
@@ -82,7 +39,7 @@ const MyAssets = () => {
       setStatistics(statsData.statistics);
       setAssets(assetsData.assets || []);
     } catch (error) {
-      console.log('Erro ao carregar inventário:', error);
+      console.error('Erro ao carregar inventário:', error);
       setStatistics(null);
       setAssets([]);
     } finally {
@@ -131,32 +88,10 @@ const MyAssets = () => {
     return true;
   });
 
-  const downloadScript = (type) => {
-    const scripts = {
-      windows: '/scripts/inventory-scan-windows.ps1',
-      linux: '/scripts/inventory-scan-unix.sh',
-      mac: '/scripts/inventory-scan-unix.sh'
-    };
-    
-    const link = document.createElement('a');
-    link.href = scripts[type];
-    link.download = type === 'windows' ? 'inventory-scan-windows.ps1' : 'inventory-scan-unix.sh';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    
-    toast.success(`Script de ${type} baixado!`);
-  };
-
   if (loading && !statistics) {
     return (
       <div className="flex flex-col items-center justify-center h-96 space-y-4">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
-        {autoCollecting && (
-          <p className="text-gray-600 dark:text-gray-400 animate-pulse">
-            A recolher informações do seu equipamento...
-          </p>
-        )}
       </div>
     );
   }
@@ -233,8 +168,8 @@ const MyAssets = () => {
         </div>
       )}
 
-      {/* Filters - Apenas mostrar se houver assets */}
-      {assets.length > 0 && (
+      {/* Filters - Sempre visíveis quando o inventário existe ou há filtros ativos */}
+      {(statistics || assets.length > 0 || filterType || searchTerm) && (
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -281,10 +216,22 @@ const MyAssets = () => {
             <HardDrive className="w-12 h-12 mx-auto mb-4 opacity-50" />
             <p>Nenhum equipamento encontrado</p>
             <p className="text-sm mt-2">
-              {searchTerm || filterType 
-                ? 'Tente ajustar os filtros de pesquisa' 
+              {searchTerm || filterType
+                ? 'Tente ajustar os filtros de pesquisa'
                 : 'O inventário de equipamentos ainda não foi configurado'}
             </p>
+            {(searchTerm || filterType) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setFilterType('');
+                }}
+                className="mt-4 inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         ) : (
           filteredAssets.map((asset) => (

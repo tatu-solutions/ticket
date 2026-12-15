@@ -22,10 +22,12 @@ export const deleteSection = (id) => api.delete(`/client/sections/${id}`)
 export const reactivateSection = (id) => api.put(`/client/sections/${id}/activate`)
 
 // USERS
-export const getClientUsers = () => api.get('/client/users')
+export const getClientUsers = (params = {}) => api.get('/client/users', { params })
 export const createClientUser = (data) => api.post('/client/users', data)
 export const updateClientUser = (id, data) => api.put(`/client/users/${id}`, data)
 export const deleteClientUser = (id) => api.delete(`/client/users/${id}`)
+export const activateClientUser = (id) => api.put(`/client/users/${id}/activate`)
+export const resetClientUserPassword = (id, data = {}) => api.put(`/client/users/${id}/reset-password`, data)
 
 export default {
   getDirections,
@@ -46,5 +48,7 @@ export default {
   getClientUsers,
   createClientUser,
   updateClientUser,
-  deleteClientUser
+  deleteClientUser,
+  activateClientUser,
+  resetClientUserPassword
 }

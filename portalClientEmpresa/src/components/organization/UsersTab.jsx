@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
-import { Plus, Search, Edit, Trash2, X, Save, UserPlus, Mail, Phone, Shield, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Plus, Search, Edit, X, Save, UserPlus, Mail, Phone, Shield, ChevronLeft, ChevronRight, Power, KeyRound, Lock } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import { confirmDelete, showSuccess, showError } from '../../utils/alerts'
+import Swal from 'sweetalert2'
+import { confirmAction } from '../../utils/alerts'
 import { usePermissions } from '../../hooks/usePermissions'
 import organizationService from '../../services/organizationService'
 import toast from 'react-hot-toast'
@@ -11,12 +12,14 @@ const UsersTab = () => {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
   const [showModal, setShowModal] = useState(false)
   const [editingUser, setEditingUser] = useState(null)
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
+    password: '',
     role: 'client-user',
     directionId: '',
     departmentId: '',
@@ -102,6 +105,7 @@ const UsersTab = () => {
         name: user.name,
         email: user.email,
         phone: user.phone || '',
+        password: '',
         role: user.role,
         directionId: user.directionId || '',
         departmentId: user.departmentId || '',
@@ -122,6 +126,7 @@ const UsersTab = () => {
         name: '',
         email: '',
         phone: '',
+        password: '',
         role: 'client-user',
         directionId: '',
         departmentId: '',
@@ -136,21 +141,14 @@ const UsersTab = () => {
   const handleCloseModal = () => {
     setShowModal(false)
     setEditingUser(null)
-    setFormData({ name: '', email: '', phone: '', role: 'client-user', directionId: '', departmentId: '', sectionId: '' })
+    setFormData({ name: '', email: '', phone: '', password: '', role: 'client-user', directionId: '', departmentId: '', sectionId: '' })
     setDepartments([])
     setSections([])
   }
 
   const filterDepartmentsByDirection = (directionId) => {
     if (directionId) {
-      console.log('Filtrando departamentos por directionId:', directionId)
-      console.log('Todos os departamentos:', allDepartments)
-      const filtered = allDepartments.filter(d => {
-        const match = String(d.directionId) === String(directionId)
-        console.log(`Dept ${d.name} (directionId: ${d.directionId}) matches: ${match}`)
-        return match
-      })
-      console.log('Departamentos filtrados:', filtered)
+      const filtered = allDepartments.filter(d => String(d.directionId) === String(directionId))
       setDepartments(filtered)
     } else {
       setDepartments([])
@@ -159,14 +157,7 @@ const UsersTab = () => {
 
   const filterSectionsByDepartment = (departmentId) => {
     if (departmentId) {
-      console.log('Filtrando secções por departmentId:', departmentId)
-      console.log('Todas as secções:', allSections)
-      const filtered = allSections.filter(s => {
-        const match = String(s.departmentId) === String(departmentId)
-        console.log(`Section ${s.name} (departmentId: ${s.departmentId}) matches: ${match}`)
-        return match
-      })
-      console.log('Secções filtradas:', filtered)
+      const filtered = allSections.filter(s => String(s.departmentId) === String(departmentId))
       setSections(filtered)
     } else {
       setSections([])
@@ -195,17 +186,43 @@ const UsersTab = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    const trimmedPassword = formData.password?.trim() || ''
+    if (!editingUser && trimmedPassword && trimmedPassword.length < 6) {
+      toast.error('A senha deve ter no mínimo 6 caracteres')
+      return
+    }
+
     setSaving(true)
+
+    const payload = {
+      name: formData.name.trim(),
+      email: formData.email.trim(),
+      phone: formData.phone?.trim() || null,
+      role: formData.role,
+      directionId: formData.directionId ? formData.directionId : null,
+      departmentId: formData.departmentId ? formData.departmentId : null,
+      sectionId: formData.sectionId ? formData.sectionId : null,
+      ...(!editingUser && trimmedPassword ? { password: trimmedPassword } : {})
+    }
 
     try {
       if (editingUser) {
-        await organizationService.updateClientUser(editingUser.id, formData)
+        await organizationService.updateClientUser(editingUser.id, payload)
         toast.success('Utilizador atualizado com sucesso!')
       } else {
-        const response = await organizationService.createClientUser(formData)
-        if (response.data.user.tempPassword) {
-          toast.success(`Utilizador criado! Senha temporária: ${response.data.user.tempPassword}`, {
-            duration: 10000
+        const response = await organizationService.createClientUser(payload)
+        const tempPassword = response.data?.user?.tempPassword
+        if (tempPassword) {
+          const isDark = document.documentElement.classList.contains('dark')
+          await Swal.fire({
+            icon: 'success',
+            title: 'Utilizador criado!',
+            html: `<p class="text-sm mb-2">Guarde a senha temporária gerada para <strong>${payload.email}</strong>:</p><div class="p-3 rounded-lg font-mono text-base font-bold bg-gray-100 dark:bg-gray-700 select-all">${tempPassword}</div>`,
+            confirmButtonText: 'Entendido',
+            confirmButtonColor: '#3B82F6',
+            background: isDark ? '#1f2937' : '#ffffff',
+            color: isDark ? '#f3f4f6' : '#111827',
           })
         } else {
           toast.success('Utilizador criado com sucesso!')
@@ -215,34 +232,105 @@ const UsersTab = () => {
       loadUsers()
     } catch (error) {
       console.error('Erro ao salvar utilizador:', error)
-      toast.error(error.response?.data?.error || 'Erro ao salvar utilizador')
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao salvar utilizador')
     } finally {
       setSaving(false)
     }
   }
 
-  const handleDelete = async (user) => {
-    const confirmed = await confirmDelete(
-      'Desativar utilizador?',
-      `Tem certeza que deseja desativar o utilizador ${user.name}?`
+  const handleToggleActive = async (user) => {
+    const isActive = user.isActive !== false
+    const action = isActive ? 'desativar' : 'reativar'
+    const confirmed = await confirmAction(
+      `${isActive ? 'Desativar' : 'Reativar'} utilizador?`,
+      `Tem certeza que deseja ${action} o utilizador "${user.name}"?`
     )
 
     if (!confirmed) return
 
     try {
-      await organizationService.deleteClientUser(user.id)
-      toast.success('Utilizador desativado com sucesso!')
+      if (isActive) {
+        await organizationService.deleteClientUser(user.id)
+        toast.success('Utilizador desativado com sucesso!')
+      } else {
+        await organizationService.activateClientUser(user.id)
+        toast.success('Utilizador reativado com sucesso!')
+      }
       loadUsers()
     } catch (error) {
-      console.error('Erro ao desativar utilizador:', error)
-      toast.error(error.response?.data?.error || 'Erro ao desativar utilizador')
+      console.error(`Erro ao ${action} utilizador:`, error)
+      toast.error(error.response?.data?.error || error.response?.data?.message || `Erro ao ${action} utilizador`)
     }
   }
 
-  const filteredUsers = users.filter(user =>
-    user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    user.email?.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+  const handleResetPassword = async (user) => {
+    const isDark = document.documentElement.classList.contains('dark')
+    const result = await Swal.fire({
+      title: `Redefinir senha de ${user.name}`,
+      text: 'Digite uma nova senha (mín. 6 caracteres) ou deixe em branco para gerar uma senha temporária automática:',
+      input: 'password',
+      inputPlaceholder: 'Nova senha (opcional)',
+      inputAttributes: {
+        minlength: 6,
+        autocapitalize: 'off',
+        autocorrect: 'off'
+      },
+      showCancelButton: true,
+      confirmButtonText: 'Redefinir Senha',
+      cancelButtonText: 'Cancelar',
+      reverseButtons: true,
+      confirmButtonColor: '#3B82F6',
+      cancelButtonColor: '#6b7280',
+      background: isDark ? '#1f2937' : '#ffffff',
+      color: isDark ? '#f3f4f6' : '#111827',
+      preConfirm: (value) => {
+        const trimmed = (value || '').trim()
+        if (trimmed && trimmed.length < 6) {
+          Swal.showValidationMessage('A senha deve ter no mínimo 6 caracteres')
+          return false
+        }
+        return trimmed
+      }
+    })
+
+    if (!result.isConfirmed) return
+
+    try {
+      const response = await organizationService.resetClientUserPassword(
+        user.id,
+        result.value ? { newPassword: result.value } : {}
+      )
+      const tempPassword = response.data?.tempPassword
+      if (tempPassword) {
+        await Swal.fire({
+          icon: 'success',
+          title: 'Senha redefinida!',
+          html: `<p class="text-sm mb-2">Nova senha temporária para <strong>${user.email}</strong>:</p><div class="p-3 rounded-lg font-mono text-base font-bold bg-gray-100 dark:bg-gray-700 select-all">${tempPassword}</div>`,
+          confirmButtonText: 'Entendido',
+          confirmButtonColor: '#3B82F6',
+          background: isDark ? '#1f2937' : '#ffffff',
+          color: isDark ? '#f3f4f6' : '#111827',
+        })
+      } else {
+        toast.success('Senha redefinida com sucesso!')
+      }
+    } catch (error) {
+      console.error('Erro ao redefinir senha:', error)
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao redefinir senha')
+    }
+  }
+
+  const filteredUsers = users.filter(user => {
+    const matchesSearch =
+      user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      user.email?.toLowerCase().includes(searchTerm.toLowerCase())
+    const isActive = user.isActive !== false
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'active' && isActive) ||
+      (statusFilter === 'inactive' && !isActive)
+    return matchesSearch && matchesStatus
+  })
 
   // Pagination logic
   const indexOfLastItem = currentPage * itemsPerPage
@@ -254,10 +342,10 @@ const UsersTab = () => {
     setCurrentPage(pageNumber)
   }
 
-  // Reset to page 1 when search changes or items per page changes
+  // Reset to page 1 when search, status filter or items per page changes
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, itemsPerPage])
+  }, [searchTerm, statusFilter, itemsPerPage])
 
   const handleItemsPerPageChange = (newItemsPerPage) => {
     setItemsPerPage(newItemsPerPage)
@@ -281,6 +369,15 @@ const UsersTab = () => {
             className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700"
           />
         </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-sm focus:ring-2 focus:ring-primary-500"
+        >
+          <option value="all">Todos os estados</option>
+          <option value="active">Apenas ativos</option>
+          <option value="inactive">Apenas inativos</option>
+        </select>
         {can('client_users', 'create') && (
           <button
             onClick={() => handleOpenModal()}
@@ -302,7 +399,7 @@ const UsersTab = () => {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Email</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Telefone</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Organização</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Role</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Perfil</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Ações</th>
               </tr>
             </thead>
@@ -314,58 +411,82 @@ const UsersTab = () => {
                   </td>
                 </tr>
               ) : (
-                currentUsers.map((user) => (
-                  <tr key={user.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                    <td className="px-6 py-4 font-medium">{user.name}</td>
-                    <td className="px-6 py-4 text-gray-600 dark:text-gray-300">{user.email}</td>
-                    <td className="px-6 py-4 text-gray-600 dark:text-gray-300">{user.phone || '-'}</td>
-                    <td className="px-6 py-4 text-xs">
-                      {user.direction && (
-                        <div className="text-blue-600 dark:text-blue-400">📍 {user.direction.name}</div>
-                      )}
-                      {user.department && (
-                        <div className="text-orange-600 dark:text-orange-400">🏢 {user.department.name}</div>
-                      )}
-                      {user.section && (
-                        <div className="text-green-600 dark:text-green-400">📁 {user.section.name}</div>
-                      )}
-                      {!user.direction && !user.department && !user.section && '-'}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2 py-1 text-xs rounded-full ${user.role === 'client-admin'
-                          ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
-                          : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                        }`}>
-                        {user.role === 'client-admin' ? 'Administrador' : 'Utilizador'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        {can('client_users', 'update') && (
-                          <button
-                            onClick={() => handleOpenModal(user)}
-                            className="p-1 hover:bg-gray-200 dark:hover:bg-gray-600 rounded"
-                            title="Editar"
-                          >
-                            <Edit className="w-4 h-4 text-gray-600 dark:text-gray-300" />
-                          </button>
+                currentUsers.map((user) => {
+                  const isActive = user.isActive !== false
+                  return (
+                    <tr key={user.id} className={`hover:bg-gray-50 dark:hover:bg-gray-700/50 ${!isActive ? 'opacity-60' : ''}`}>
+                      <td className="px-6 py-4 font-medium">
+                        <div className="flex items-center gap-2">
+                          <span>{user.name}</span>
+                          {!isActive && (
+                            <span className="px-2 py-0.5 text-xs font-medium bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded">
+                              Inativo
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-gray-600 dark:text-gray-300">{user.email}</td>
+                      <td className="px-6 py-4 text-gray-600 dark:text-gray-300">{user.phone || '-'}</td>
+                      <td className="px-6 py-4 text-xs">
+                        {user.direction && (
+                          <div className="text-blue-600 dark:text-blue-400">📍 {user.direction.name}</div>
                         )}
-                        {can('client_users', 'delete') && (
-                          <button
-                            onClick={() => handleDelete(user)}
-                            className="p-1 hover:bg-red-100 dark:hover:bg-red-900/30 rounded"
-                            title="Desativar"
-                          >
-                            <Trash2 className="w-4 h-4 text-red-600 dark:text-red-400" />
-                          </button>
+                        {user.department && (
+                          <div className="text-orange-600 dark:text-orange-400">🏢 {user.department.name}</div>
                         )}
-                        {!can('client_users', 'update') && !can('client_users', 'delete') && (
-                          <span className="text-xs text-gray-400">Sem ações</span>
+                        {user.section && (
+                          <div className="text-green-600 dark:text-green-400">📁 {user.section.name}</div>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        {!user.direction && !user.department && !user.section && '-'}
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className={`px-2 py-1 text-xs rounded-full ${user.role === 'client-admin'
+                            ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
+                            : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                          }`}>
+                          {user.role === 'client-admin' ? 'Administrador' : 'Utilizador'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-1.5">
+                          {can('client_users', 'update') && (
+                            <>
+                              <button
+                                onClick={() => handleOpenModal(user)}
+                                className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded"
+                                title="Editar"
+                              >
+                                <Edit className="w-4 h-4 text-gray-600 dark:text-gray-300" />
+                              </button>
+                              <button
+                                onClick={() => handleResetPassword(user)}
+                                className="p-1.5 hover:bg-amber-100 dark:hover:bg-amber-900/30 rounded"
+                                title="Redefinir senha"
+                              >
+                                <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                              </button>
+                            </>
+                          )}
+                          {(isActive ? can('client_users', 'delete') : can('client_users', 'update')) && (
+                            <button
+                              onClick={() => handleToggleActive(user)}
+                              className={`p-1.5 rounded ${isActive
+                                ? 'hover:bg-red-100 dark:hover:bg-red-900/30'
+                                : 'hover:bg-green-100 dark:hover:bg-green-900/30'
+                              }`}
+                              title={isActive ? 'Desativar' : 'Reativar'}
+                            >
+                              <Power className={`w-4 h-4 ${isActive ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`} />
+                            </button>
+                          )}
+                          {!can('client_users', 'update') && !can('client_users', 'delete') && (
+                            <span className="text-xs text-gray-400">Sem ações</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
@@ -379,69 +500,91 @@ const UsersTab = () => {
             Nenhum utilizador encontrado
           </div>
         ) : (
-          currentUsers.map((user) => (
-            <div key={user.id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex-1">
-                  <h3 className="font-semibold text-lg">{user.name}</h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">{user.email}</p>
+          currentUsers.map((user) => {
+            const isActive = user.isActive !== false
+            return (
+              <div key={user.id} className={`bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 ${!isActive ? 'opacity-65' : ''}`}>
+                <div className="flex items-start justify-between mb-3 gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-semibold text-lg">{user.name}</h3>
+                      {!isActive && (
+                        <span className="px-2 py-0.5 text-xs font-medium bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded">
+                          Inativo
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-gray-600 dark:text-gray-400 truncate">{user.email}</p>
+                  </div>
+                  <span className={`px-2 py-1 text-xs rounded-full whitespace-nowrap ${user.role === 'client-admin'
+                      ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
+                      : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                    }`}>
+                    {user.role === 'client-admin' ? 'Administrador' : 'Utilizador'}
+                  </span>
                 </div>
-                <span className={`px-2 py-1 text-xs rounded-full whitespace-nowrap ${user.role === 'client-admin'
-                    ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
-                    : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                  }`}>
-                  {user.role === 'client-admin' ? 'Admin' : 'User'}
-                </span>
-              </div>
-              
-              <div className="space-y-2 text-sm">
-                {user.phone && (
-                  <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
-                    <Phone className="w-4 h-4" />
-                    <span>{user.phone}</span>
-                  </div>
-                )}
-                
-                {(user.direction || user.department || user.section) && (
-                  <div className="space-y-1">
-                    {user.direction && (
-                      <div className="text-blue-600 dark:text-blue-400 text-xs">📍 {user.direction.name}</div>
-                    )}
-                    {user.department && (
-                      <div className="text-orange-600 dark:text-orange-400 text-xs">🏢 {user.department.name}</div>
-                    )}
-                    {user.section && (
-                      <div className="text-green-600 dark:text-green-400 text-xs">📁 {user.section.name}</div>
-                    )}
-                  </div>
-                )}
-              </div>
 
-              <div className="flex items-center gap-2 mt-4 pt-3 border-t border-gray-200 dark:border-gray-700">
-                {can('client_users', 'update') && (
-                  <button
-                    onClick={() => handleOpenModal(user)}
-                    className="flex-1 px-3 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg flex items-center justify-center gap-2 text-sm"
-                  >
-                    <Edit className="w-4 h-4" />
-                    Editar
-                  </button>
-                )}
-                {can('client_users', 'delete') && (
-                  <button
-                    onClick={() => handleDelete(user)}
-                    className="flex-1 px-3 py-2 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg flex items-center justify-center gap-2 text-sm"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Desativar
-                  </button>
-                )}
-                {!can('client_users', 'update') && !can('client_users', 'delete') && (
-                  <div className="flex-1 text-center text-xs text-gray-400">Sem ações disponíveis</div>
-                )}
+                <div className="space-y-2 text-sm">
+                  {user.phone && (
+                    <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
+                      <Phone className="w-4 h-4" />
+                      <span>{user.phone}</span>
+                    </div>
+                  )}
+
+                  {(user.direction || user.department || user.section) && (
+                    <div className="space-y-1">
+                      {user.direction && (
+                        <div className="text-blue-600 dark:text-blue-400 text-xs">📍 {user.direction.name}</div>
+                      )}
+                      {user.department && (
+                        <div className="text-orange-600 dark:text-orange-400 text-xs">🏢 {user.department.name}</div>
+                      )}
+                      {user.section && (
+                        <div className="text-green-600 dark:text-green-400 text-xs">📁 {user.section.name}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-gray-200 dark:border-gray-700">
+                  {can('client_users', 'update') && (
+                    <>
+                      <button
+                        onClick={() => handleOpenModal(user)}
+                        className="flex-1 px-3 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg flex items-center justify-center gap-2 text-sm"
+                      >
+                        <Edit className="w-4 h-4" />
+                        Editar
+                      </button>
+                      <button
+                        onClick={() => handleResetPassword(user)}
+                        className="flex-1 px-3 py-2 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 dark:hover:bg-amber-900/30 text-amber-700 dark:text-amber-300 rounded-lg flex items-center justify-center gap-2 text-sm"
+                      >
+                        <KeyRound className="w-4 h-4" />
+                        Senha
+                      </button>
+                    </>
+                  )}
+                  {(isActive ? can('client_users', 'delete') : can('client_users', 'update')) && (
+                    <button
+                      onClick={() => handleToggleActive(user)}
+                      className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center gap-2 text-sm ${isActive
+                        ? 'bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400'
+                        : 'bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30 text-green-600 dark:text-green-400'
+                      }`}
+                    >
+                      <Power className="w-4 h-4" />
+                      {isActive ? 'Desativar' : 'Reativar'}
+                    </button>
+                  )}
+                  {!can('client_users', 'update') && !can('client_users', 'delete') && (
+                    <div className="flex-1 text-center text-xs text-gray-400">Sem ações disponíveis</div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))
+            )
+          })
         )}
       </div>
 
@@ -762,16 +905,29 @@ const UsersTab = () => {
                     <p className="text-xs text-gray-500 dark:text-gray-400">Defina a hierarquia organizacional do utilizador: Direção → Departamento → Secção</p>
                   </div>
 
-                  {/* Card: Informação sobre senha */}
+                  {/* Card: Credenciais (apenas na criação) */}
                   {!editingUser && (
-                    <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-5">
-                      <h3 className="text-lg font-semibold text-blue-800 dark:text-blue-200 mb-2 flex items-center gap-2">
-                        <Shield className="w-5 h-5" />
-                        Credenciais
+                    <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+                      <h3 className="text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2">
+                        <Lock className="w-5 h-5 text-primary-500" />
+                        Credenciais de Acesso
                       </h3>
-                      <p className="text-sm text-blue-800 dark:text-blue-200">
-                        Uma senha temporária será gerada automaticamente e exibida após a criação do utilizador.
-                      </p>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                          Senha Inicial (Opcional)
+                        </label>
+                        <input
+                          type="password"
+                          value={formData.password}
+                          onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                          minLength={6}
+                          placeholder="Mínimo 6 caracteres (ou deixe vazio para gerar automaticamente)"
+                          className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+                        />
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                          Se deixar em branco, uma senha temporária será gerada automaticamente e exibida após a criação.
+                        </p>
+                      </div>
                     </div>
                   )}
 

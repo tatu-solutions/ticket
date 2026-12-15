@@ -1,11 +1,39 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { Upload, X, File, Image as ImageIcon, FileText, Film } from 'lucide-react'
 import toast from 'react-hot-toast'
 
-const FileUpload = ({ onFilesChange, maxSize = 20, maxFiles = 5, accept = "*/*" }) => {
+const FileUpload = ({ onFilesChange, maxSize = 20, maxFiles = 5, accept = "*/*", resetTrigger = 0 }) => {
   const [files, setFiles] = useState([])
   const [dragActive, setDragActive] = useState(false)
   const inputRef = useRef(null)
+  const filesRef = useRef([])
+
+  useEffect(() => {
+    filesRef.current = files
+  }, [files])
+
+  // Limpar lista interna, object URLs e input file quando resetTrigger mudar
+  useEffect(() => {
+    if (resetTrigger > 0) {
+      filesRef.current.forEach((f) => {
+        if (f.preview) URL.revokeObjectURL(f.preview)
+      })
+      setFiles([])
+      if (inputRef.current) {
+        inputRef.current.value = ''
+      }
+      onFilesChange?.([])
+    }
+  }, [resetTrigger])
+
+  // Cleanup de previews ao desmontar
+  useEffect(() => {
+    return () => {
+      filesRef.current.forEach((f) => {
+        if (f.preview) URL.revokeObjectURL(f.preview)
+      })
+    }
+  }, [])
 
   const maxSizeBytes = maxSize * 1024 * 1024 // Convert MB to bytes
 
@@ -62,10 +90,16 @@ const FileUpload = ({ onFilesChange, maxSize = 20, maxFiles = 5, accept = "*/*" 
   const handleChange = (e) => {
     if (e.target.files && e.target.files.length > 0) {
       handleFiles(e.target.files)
+      // Permitir selecionar novamente o mesmo ficheiro se removido
+      e.target.value = ''
     }
   }
 
   const removeFile = (id) => {
+    const target = files.find(f => f.id === id)
+    if (target?.preview) {
+      URL.revokeObjectURL(target.preview)
+    }
     const updatedFiles = files.filter(f => f.id !== id)
     setFiles(updatedFiles)
     onFilesChange?.(updatedFiles.map(f => f.file))
