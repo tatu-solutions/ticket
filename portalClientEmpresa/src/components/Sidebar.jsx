@@ -90,7 +90,7 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
         } ${isMobile && isOpen ? 'translate-x-0' : ''}`}
       >
         {/* Logo */}
-        <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+        <div className={`h-16 flex items-center ${isOpen || isMobile ? 'justify-between px-4' : 'justify-center px-2'} border-b border-gray-200 dark:border-gray-700 flex-shrink-0`}>
           {isOpen && (
             <img 
               src="/TDESK.png" 
@@ -100,9 +100,11 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
           )}
           {!isMobile && (
             <button
+              type="button"
               onClick={() => setIsOpen(!isOpen)}
               className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
               aria-label={isOpen ? 'Recolher menu' : 'Expandir menu'}
+              title={isOpen ? 'Recolher menu' : 'Expandir menu'}
             >
               {isOpen ? (
                 <ChevronLeft className="w-5 h-5" />

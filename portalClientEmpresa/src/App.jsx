@@ -15,7 +15,6 @@ const TicketDetail = lazy(() => import('./pages/TicketDetail'))
 const KnowledgeBase = lazy(() => import('./pages/KnowledgeBase'))
 const Profile = lazy(() => import('./pages/Profile'))
 const HoursBank = lazy(() => import('./pages/HoursBank'))
-const ServiceCatalog = lazy(() => import('./pages/ServiceCatalog'))
 const ServiceCatalogHierarchical = lazy(() => import('./pages/ServiceCatalogHierarchical'))
 const CatalogAccessDenied = lazy(() => import('./pages/CatalogAccessDenied'))
 const MyRequests = lazy(() => import('./pages/MyRequests'))
@@ -104,7 +103,7 @@ function App() {
                             </ProtectedRoute>
                           }
                         />
-                        <Route path="/catalog" element={<ServiceCatalog />} />
+                        <Route path="/catalog" element={<Navigate to="/service-catalog" replace />} />
                         <Route path="/catalog/access-denied" element={<CatalogAccessDenied />} />
                         <Route path="/service-catalog" element={<ServiceCatalogHierarchical />} />
                         <Route path="/my-requests" element={<MyRequests />} />

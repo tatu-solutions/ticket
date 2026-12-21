@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 
 // Icon mapping for catalog items
 const iconMap = {
@@ -60,9 +60,21 @@ const getIconComponent = (iconName) => {
 
 const MyRequests = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterStatus, setFilterStatus] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get('status') || 'all';
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const statusParam = params.get('status');
+    if (statusParam) {
+      setFilterStatus(statusParam);
+    }
+  }, [location.search]);
 
   // Advanced filters
   const [searchTerm, setSearchTerm] = useState('');

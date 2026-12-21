@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { BookOpen, Search, Eye, Calendar, User, Tag, X } from 'lucide-react'
-import { createPortal } from 'react-dom'
+import Modal from '../components/Modal'
 import api from '../services/api'
 import { showError } from '../utils/alerts'
 import DynamicIcon from '../components/DynamicIcon'
@@ -395,29 +395,17 @@ const KnowledgeBase = () => {
       )}
 
       {/* Article Modal */}
-      {showArticleModal && selectedArticle && createPortal(
-        <div 
-          className="fixed bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200" 
-          style={{ 
-            zIndex: 999999,
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            width: '100vw',
-            height: '100vh',
-            margin: 0,
-            padding: '16px'
-          }}
-          onClick={() => {
-            setShowArticleModal(false)
-            setSelectedArticle(null)
-          }}
-        >
-          <div 
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-h-[calc(100vh-32px)] overflow-hidden"
-            style={{ maxWidth: '1024px' }}
-            onClick={(e) => e.stopPropagation()}
+      <Modal
+        isOpen={Boolean(showArticleModal && selectedArticle)}
+        onClose={() => {
+          setShowArticleModal(false)
+          setSelectedArticle(null)
+        }}
+        ariaLabel={selectedArticle?.title || 'Artigo da Base de Conhecimento'}
+      >
+        {selectedArticle && (
+          <div
+            className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-4xl max-h-[calc(100vh-32px)] overflow-hidden"
           >
             {/* Header */}
             <div className="sticky top-0 bg-gradient-to-r from-primary-500 to-primary-600 text-white px-6 py-5 z-10">
@@ -510,9 +498,8 @@ const KnowledgeBase = () => {
               </div>
             </div>
           </div>
-        </div>,
-        document.getElementById('modal-root') || document.body
-      )}
+        )}
+      </Modal>
     </div>
   )
 }

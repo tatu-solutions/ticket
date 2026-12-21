@@ -2,8 +2,18 @@ import { useState, useEffect } from 'react'
 import Sidebar from './Sidebar'
 import Header from './Header'
 
+const SIDEBAR_STORAGE_KEY = 'tdesk-client-sidebar-collapsed'
+
+const readDesktopCollapsedPref = () => {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
 const Layout = ({ children }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(false) // Iniciar fechada no mobile
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
 
   useEffect(() => {
@@ -11,9 +21,9 @@ const Layout = ({ children }) => {
       const mobile = window.innerWidth < 1024
       setIsMobile(mobile)
       if (!mobile) {
-        setSidebarOpen(true) // Abrir automaticamente no desktop
+        setSidebarOpen(!readDesktopCollapsedPref())
       } else {
-        setSidebarOpen(false) // Fechar automaticamente no mobile
+        setSidebarOpen(false)
       }
     }
 
@@ -22,8 +32,22 @@ const Layout = ({ children }) => {
     return () => window.removeEventListener('resize', checkMobile)
   }, [])
 
+  const handleSetSidebarOpen = (nextValue) => {
+    setSidebarOpen((prev) => {
+      const resolved = typeof nextValue === 'function' ? nextValue(prev) : nextValue
+      if (!isMobile) {
+        try {
+          localStorage.setItem(SIDEBAR_STORAGE_KEY, String(!resolved))
+        } catch {
+          // Ignorar erro de localStorage
+        }
+      }
+      return resolved
+    })
+  }
+
   const handleSidebarToggle = () => {
-    setSidebarOpen(!sidebarOpen)
+    handleSetSidebarOpen((prev) => !prev)
   }
 
   const handleCloseSidebar = () => {
@@ -42,16 +66,16 @@ const Layout = ({ children }) => {
         />
       )}
 
-      <Sidebar 
-        isOpen={sidebarOpen} 
-        setIsOpen={setSidebarOpen}
+      <Sidebar
+        isOpen={sidebarOpen}
+        setIsOpen={handleSetSidebarOpen}
         isMobile={isMobile}
         onClose={handleCloseSidebar}
       />
-      
+
       <div className={`transition-all duration-300 ${sidebarOpen && !isMobile ? 'lg:pl-64' : 'lg:pl-20'}`}>
         <Header toggleSidebar={handleSidebarToggle} />
-        
+
         <main className="p-3 sm:p-4 md:p-6">
           <div className="max-w-7xl mx-auto">
             {children}

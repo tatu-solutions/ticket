@@ -1,53 +1,49 @@
-# Plano de Implementação — Onda I: Portal da Organização (Produtividade, Ergonomia, Dark Mode & Limpeza)
+# Plano de Implementação — Onda J: Portal do Cliente (Dashboard Unificado, Z-Index Mobile, Modais & Limpeza)
 
 ## 1. Objetivo da Tarefa
-Elevar a ergonomia diária e clareza visual do **Portal da Organização (`portalOrganizaçãoTenant`)** através de pesquisa rápida descobrível (`Ctrl+K`) + breadcrumbs dinâmicos no Header, Dashboard operacional com KPIs clicáveis/aprovações/tickets recentes/skeletons/retry, refactor da toolbar congestionada de Tickets (com fecho por clique fora/ESC no Exportar e suporte a filtros via URL `?status=`), responsividade da tabela de `ServiceCatalog`, Dark Mode nos componentes de gráficos e `AttachmentViewer`, persistência do estado da Sidebar e remoção dos 11 ficheiros órfãos.
+Corrigir a discrepância de dados entre o `Dashboard` e `Minhas Solicitações` no **Portal do Cliente (`portalClientEmpresa`)** (alinhando o Dashboard com `GET /tickets/my-tickets` para refletir todos os canais: catálogo, email, abertura assistida e Desktop Agent), corrigir o bug de `z-index` no `Header` mobile, adicionar CTA rápido `+ Nova Solicitação` e persistência da Sidebar, unificar os 6 modais manuais no componente `<Modal>` acessível (com `ESC`, backdrop e `aria-modal`), redirecionar `/catalog` para `/service-catalog`, corrigir Dark Mode no `AttachmentViewer` e eliminar os 6 ficheiros legados sem referências.
 
 ## 2. Ficheiros a Criar, Alterar e Remover
 
 ### Criar
-- `portalOrganizaçãoTenant/tests/waveIOrgPortalUx.test.js`
+- `portalOrganizaçãoTenant/tests/waveJClientPortalUx.test.js`
 
 ### Alterar
-- `portalOrganizaçãoTenant/src/components/CommandPalette.jsx` — ouvir evento customizado `tdesk:open-command-palette` para abertura via clique no Header.
-- `portalOrganizaçãoTenant/src/components/Header.jsx` — adicionar breadcrumbs dinâmicos baseados na rota atual e botão visível de pesquisa rápida (`Pesquisar... Ctrl+K`) que dispara `tdesk:open-command-palette`.
-- `portalOrganizaçãoTenant/src/components/Layout.jsx` — persistir preferência de sidebar recolhida no desktop em `localStorage` (`tdesk-org-sidebar-collapsed`).
-- `portalOrganizaçãoTenant/src/components/Sidebar.jsx` — centralizar o controlo de expansão quando recolhida no desktop (`justify-center`).
-- `portalOrganizaçãoTenant/src/pages/Dashboard.jsx` — skeleton loaders, estado de erro com retry, 5 KPIs clicáveis com drill-down (incluindo `Aguardando Aprovação`), gráfico atualizado e secção de Tickets Recentes.
-- `portalOrganizaçãoTenant/src/pages/Tickets.jsx` — ler `?status=` e `?origin=` da URL para drill-down a partir do Dashboard; refatorar a toolbar do cabeçalho com hierarquia visual clara (1 CTA primário `+ Novo Ticket`, botão secundário `Em Nome de Cliente`, toggle compacto `Lista | Kanban`, menu `Exportar` com click-outside + `ESC`, e remoção de ambiguidade entre *Atribuídos a Mim* e *Criados por Mim*).
-- `portalOrganizaçãoTenant/src/pages/ServiceCatalog.jsx` — envolver a `<table>` de itens em `<div className="overflow-x-auto">` para evitar overflow horizontal em mobile/tablet.
-- `portalOrganizaçãoTenant/src/components/charts/BarChartComponent.jsx` — Dark Mode completo (`dark:bg-gray-800`, `dark:text-white`, tooltip e grelha adaptativos via `useThemeStore`).
-- `portalOrganizaçãoTenant/src/components/charts/LineChartComponent.jsx` — Dark Mode completo via `useThemeStore`.
-- `portalOrganizaçãoTenant/src/components/charts/PieChartComponent.jsx` — Dark Mode completo via `useThemeStore`.
-- `portalOrganizaçãoTenant/src/components/AttachmentViewer.jsx` — Dark Mode no container de pré-visualização de texto (`dark:bg-gray-900`).
+- `portalClientEmpresa/src/pages/Dashboard.jsx` — consultar `GET /tickets/my-tickets?page=1&limit=5`, usar `counts` agregados do servidor em 4 KPIs clicáveis com drill-down (`/my-requests?status=...`), renderizar ícones nos itens recentes, adicionar skeleton loader e estado de erro com retry.
+- `portalClientEmpresa/src/pages/MyRequests.jsx` — ler `?status=` da URL (`useLocation`) para suportar drill-down a partir do Dashboard.
+- `portalClientEmpresa/src/components/Header.jsx` — baixar `z-20` → `z-10` (corrigindo sobreposição ao overlay mobile), adicionar botão rápido `+ Nova Solicitação` e fecho por `Escape` no menu do utilizador.
+- `portalClientEmpresa/src/components/Layout.jsx` — persistir preferência de sidebar recolhida no desktop em `localStorage` (`tdesk-client-sidebar-collapsed`).
+- `portalClientEmpresa/src/components/Sidebar.jsx` — centralizar botão de expansão quando recolhida no desktop (`justify-center`).
+- `portalClientEmpresa/src/components/Modal.jsx` — adicionar `role="dialog" aria-modal="true"` e wrapper responsivo `w-full flex justify-center`.
+- `portalClientEmpresa/src/components/AttachmentViewer.jsx` — adicionar `dark:bg-gray-900` na pré-visualização de texto.
+- `portalClientEmpresa/src/App.jsx` — redirecionar `/catalog` → `/service-catalog` (eliminando rota duplicada de catálogo).
+- `portalClientEmpresa/src/pages/HoursBank.jsx` — migrar modal inline `position: 'fixed'` para `<Modal>`.
+- `portalClientEmpresa/src/pages/KnowledgeBase.jsx` — migrar modal `createPortal` manual (`zIndex: 999999`) para `<Modal>`.
+- `portalClientEmpresa/src/components/organization/DirectionsTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
+- `portalClientEmpresa/src/components/organization/DepartmentsTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
+- `portalClientEmpresa/src/components/organization/SectionsTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
+- `portalClientEmpresa/src/components/organization/UsersTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
 
-### Remover (11 Ficheiros Órfãos Verificados com 0 Importações)
-- `portalOrganizaçãoTenant/src/components/AttachmentList.jsx`
-- `portalOrganizaçãoTenant/src/components/CustomFieldsEditor.jsx`
-- `portalOrganizaçãoTenant/src/components/FeatureGate.jsx`
-- `portalOrganizaçãoTenant/src/components/RemoteAccessSession.jsx`
-- `portalOrganizaçãoTenant/src/components/TaskList.jsx`
-- `portalOrganizaçãoTenant/src/components/TimeHistory.jsx`
-- `portalOrganizaçãoTenant/src/components/Timer.jsx`
-- `portalOrganizaçãoTenant/src/pages/ClientesB2B/ClientesB2BList.jsx`
-- `portalOrganizaçãoTenant/src/templates/ModalExamples.jsx`
-- `portalOrganizaçãoTenant/src/templates/ModalTemplate.jsx`
-- `portalOrganizaçãoTenant/src/utils/browserInventory.js`
+### Remover (6 Ficheiros Legados Verificados com 0 Referências em Código e Testes)
+- `portalClientEmpresa/src/pages/MyTickets.jsx`
+- `portalClientEmpresa/src/pages/Users/UsersList.jsx`
+- `portalClientEmpresa/src/pages/Settings/RoleManagement.jsx`
+- `portalClientEmpresa/src/pages/Departments.jsx`
+- `portalClientEmpresa/src/pages/Directions.jsx`
+- `portalClientEmpresa/src/pages/Sections.jsx`
 
 ## 3. Estratégia de Testes
-- **Vitest (`portalOrganizaçãoTenant/tests/waveIOrgPortalUx.test.js`):**
-  1. Verificar evento `tdesk:open-command-palette` em `CommandPalette.jsx` e gatilho visível `Ctrl+K` + breadcrumbs em `Header.jsx`.
-  2. Verificar persistência `tdesk-org-sidebar-collapsed` em `Layout.jsx`.
-  3. Verificar KPIs clicáveis (incluindo `aguardandoAprovacao`), tickets recentes, skeleton e retry em `Dashboard.jsx`.
-  4. Verificar suporte a `?status=` na URL e fecho por click-outside/`Escape` do dropdown `Exportar` em `Tickets.jsx`.
-  5. Verificar `overflow-x-auto` na tabela de `ServiceCatalog.jsx` e suporte Dark Mode nos 3 componentes de gráficos e `AttachmentViewer.jsx`.
-  6. Verificar remoção de todos os 11 ficheiros órfãos.
-- **Validação Completa:** `npm run check` + verificação pós-build `buildChunksIntegrity.test.js`.
+- **Vitest (`portalOrganizaçãoTenant/tests/waveJClientPortalUx.test.js`):**
+  1. Verificar que `Dashboard.jsx` consulta `/tickets/my-tickets`, inclui skeleton, erro com retry e drill-down para `/my-requests?status=...`, e que `MyRequests.jsx` lê `?status=` da URL.
+  2. Verificar `z-10` e botão `+ Nova Solicitação` em `Header.jsx`, persistência `tdesk-client-sidebar-collapsed` em `Layout.jsx` e redirect `/catalog` → `/service-catalog` em `App.jsx`.
+  3. Verificar `role="dialog"` / `aria-modal="true"` em `Modal.jsx` e eliminação de `zIndex: 999999` e `position: 'fixed'` nos 6 ecrãs migrados (`HoursBank`, `KnowledgeBase`, `DirectionsTab`, `DepartmentsTab`, `SectionsTab`, `UsersTab`).
+  4. Verificar Dark Mode em `AttachmentViewer.jsx` e remoção dos 6 ficheiros legados.
+- **Validação Completa:** `npm run check` (ESLint backend + Vitest + 182 testes Mocha incluindo `waveD/E/F` + builds 4/4) + `buildChunksIntegrity.test.js`.
 
 ## 4. Checklist Atómico
-- [ ] Atualizar `CommandPalette.jsx`, `Header.jsx`, `Layout.jsx`, `Sidebar.jsx` e `Dashboard.jsx`.
-- [ ] Atualizar `Tickets.jsx`, `ServiceCatalog.jsx`, `BarChartComponent.jsx`, `LineChartComponent.jsx`, `PieChartComponent.jsx` e `AttachmentViewer.jsx`.
-- [ ] Eliminar os 11 ficheiros órfãos.
-- [ ] Criar suite Vitest `waveIOrgPortalUx.test.js`.
+- [ ] Atualizar `Dashboard.jsx`, `MyRequests.jsx`, `Header.jsx`, `Layout.jsx`, `Sidebar.jsx`, `Modal.jsx`, `AttachmentViewer.jsx` e `App.jsx`.
+- [ ] Migrar os 6 modais (`HoursBank`, `KnowledgeBase`, `DirectionsTab`, `DepartmentsTab`, `SectionsTab`, `UsersTab`) para `<Modal>`.
+- [ ] Eliminar os 6 ficheiros legados.
+- [ ] Criar suite Vitest `waveJClientPortalUx.test.js`.
 - [ ] Executar `npm run check` + integridade de chunks pós-build com exit code `0`.
-- [ ] Criar branch `feat/wave-i-org-portal-ux`, push, merge em `QaS` e push para deploy.
+- [ ] Criar branch `feat/wave-j-client-portal-ux`, push, merge em `QaS` e push para deploy.

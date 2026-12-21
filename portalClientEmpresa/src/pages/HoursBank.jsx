@@ -4,6 +4,7 @@ import api from '../services/api'
 import toast from 'react-hot-toast'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
+import Modal from '../components/Modal'
 
 const HoursBank = () => {
   const [hoursBanks, setHoursBanks] = useState([])
@@ -249,15 +250,13 @@ const HoursBank = () => {
       </div>
 
       {/* Transactions Modal */}
-      {showTransactionsModal && (
-        <div
-          className="flex items-center justify-center bg-black/50 p-4"
-          style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 9999 }}
-          onClick={() => setShowTransactionsModal(false)}
-        >
+      <Modal
+        isOpen={showTransactionsModal}
+        onClose={() => setShowTransactionsModal(false)}
+        ariaLabel="Histórico de Transações"
+      >
           <div
-            className="bg-white dark:bg-gray-800 rounded-xl max-w-3xl w-full p-6 max-h-[80vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-gray-800 rounded-xl max-w-3xl w-full p-6 max-h-[85vh] overflow-y-auto shadow-2xl border border-gray-200 dark:border-gray-700"
           >
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-bold text-gray-900 dark:text-white">
@@ -331,8 +330,7 @@ const HoursBank = () => {
               )}
             </div>
           </div>
-        </div>
-      )}
+      </Modal>
     </div>
   )
 }

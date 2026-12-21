@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Plus, Edit, Building, Search, X, Power } from 'lucide-react'
-import { createPortal } from 'react-dom'
+import Modal from '../Modal'
 import { confirmAction, showSuccess, showError } from '../../utils/alerts'
 import organizationService from '../../services/organizationService'
 import toast from 'react-hot-toast'
@@ -233,26 +233,13 @@ const DirectionsTab = () => {
       </div>
 
       {/* Modal */}
-      {showModal && createPortal(
-        <div 
-          className="fixed bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 animate-in fade-in duration-200" 
-          style={{ 
-            zIndex: 999999,
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            width: '100vw',
-            height: '100vh',
-            margin: 0,
-            padding: '8px'
-          }}
-          onClick={handleCloseModal}
-        >
-          <div 
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-h-[calc(100vh-16px)] overflow-hidden"
-            style={{ maxWidth: '600px' }}
-            onClick={(e) => e.stopPropagation()}
+      <Modal
+        isOpen={showModal}
+        onClose={handleCloseModal}
+        ariaLabel={editingDirection ? 'Editar Direção' : 'Nova Direção'}
+      >
+          <div
+            className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-[600px] max-h-[calc(100vh-24px)] overflow-y-auto"
           >
             {/* Header com gradiente */}
             <div className="bg-gradient-to-r from-primary-500 to-primary-600 text-white px-6 py-5">
@@ -353,9 +340,7 @@ const DirectionsTab = () => {
               </div>
             </div>
           </div>
-        </div>,
-        document.getElementById('modal-root') || document.body
-      )}
+      </Modal>
     </div>
   )
 }
