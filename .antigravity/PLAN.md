@@ -1,36 +1,44 @@
-# Plano de Implementação — Onda M (Experiência Core de Tickets & Produtividade Diária)
+# Plano de Implementação — Onda N (Pesquisa, Filtros, Paginação & Performance Percebida)
 
 ## 1. Objetivo da Tarefa
-Elevar a ergonomia, segurança operacional e velocidade de resposta nos ecrãs de detalhe de ticket do **Portal Organização** e do **Portal Cliente**, eliminando risco de envio duplo, vazamento acidental de notas internas, perda de rascunhos e fricção no envio de capturas de ecrã e atalhos de teclado.
+Eliminar chamadas redundantes na paginação de tickets, tornar os filtros ativos transparentes e sincronizados com a URL, introduzir paginação integrada com contador no componente `Table` do Backoffice (beneficiando 10 ecrãs), adicionar botão limpar (`X`) nas barras de pesquisa principais e eliminar `catch` silenciosos críticos com feedback real e retry.
 
 ## 2. Ficheiros a Criar ou Alterar
-- `portalOrganizaçãoTenant/src/components/RichTextEditor.jsx` — Alterar: adicionar `onSubmitShortcut` (`Ctrl+Enter` / `Cmd+Enter`), colar imagens (`Ctrl+V` / `paste` com validação de 5MB e feedback toast), validação 5MB no upload de imagem pela toolbar e prop `className`.
-- `portalClientEmpresa/src/components/RichTextEditor.jsx` — Alterar: adicionar `onSubmitShortcut` (`Ctrl+Enter` / `Cmd+Enter`) e colar imagens (`Ctrl+V` / `paste` com validação de 5MB e feedback toast).
-- `portalOrganizaçãoTenant/src/pages/TicketDetail.jsx` — Alterar:
-  - Estado `submitting` + spinner + bloqueio de duplo clique em `handleAddComment`.
-  - Estado `loadError` + ecrã de erro recuperável com botão **Tentar novamente** e **Voltar aos Tickets**.
-  - Skeleton estrutural de 2 colunas durante o carregamento (`loading`).
-  - Seletor visual de abas **Resposta Pública** vs **Nota Interna** com superfície/borda âmbar de alto contraste, aviso anti-fuga e CTA adaptado (*Guardar Nota Interna*).
-  - Atalho `Ctrl+Enter` ligado ao `RichTextEditor` + dica de atalhos (`Ctrl+Enter` e `Ctrl+V`).
-  - Botões 1-clique **Copiar `#TKT`** e **Copiar link** no cabeçalho com feedback visual `Check`.
-  - Proteção `beforeunload` quando há rascunho ou anexos por enviar.
-- `portalClientEmpresa/src/pages/TicketDetail.jsx` — Alterar:
-  - Skeleton estrutural de 2 colunas durante o carregamento (`loading`).
-  - Atalho `Ctrl+Enter` ligado ao `RichTextEditor` + guarda `if (submitting) return` + dica de atalhos (`Ctrl+Enter` e `Ctrl+V`).
-  - Botões 1-clique **Copiar `#TKT`** e **Copiar link** no cabeçalho com feedback visual `Check`.
-  - Proteção `beforeunload` quando há rascunho ou anexos por enviar.
-- `portalOrganizaçãoTenant/tests/waveMTicketDailyProductivity.test.js` — Criar: suite Vitest validando todas as garantias da Onda M nos 2 portais.
+- `portalOrganizaçãoTenant/src/pages/Tickets.jsx` — Alterar:
+  - Separar carregamento único de metadados (`loadSLAs`, `loadPriorities`, `loadTypes`) no mount (`useEffect(..., [])`), eliminando 3 chamadas redundantes por cada clique de paginação/filtro.
+  - Passar `externalFilters={activeFilters}` para `<AdvancedSearch />` e limpar query params da URL ao limpar filtros.
+  - Adicionar estado `loadError` com toast + banner recuperável com botão **Tentar novamente** e skeleton na tabela.
+  - Remover `console.log` de debug verbosos na listagem.
+- `portalOrganizaçãoTenant/src/components/AdvancedSearch.jsx` — Alterar:
+  - Sincronizar estado interno com `externalFilters` (incluindo URL `?status=` / `?unassigned=true` e pesquisas guardadas).
+  - Substituir `onKeyPress` (obsoleto) por `onKeyDown`.
+  - Adicionar botão limpar `X` dentro do campo de pesquisa rápida.
+  - Renderizar chips clicáveis para cada filtro ativo (mesmo com painel recolhido) + botão **Limpar tudo**.
+  - Tratar falha em `loadFiltersData` com `toast.error`.
+- `portalBackofficeSis/src/components/common/Table.jsx` — Alterar:
+  - Adicionar paginação integrada opcional (`paginate = true`, `pageSize = 15`, `pageSizeOptions = [10, 15, 25, 50]`), contador *"A mostrar X–Y de Z"*, controlos Anterior/Números/Seguinte e Dark Mode completo.
+- `portalBackofficeSis/src/pages/Organizations/OrganizationsList.jsx` — Alterar: adicionar botão limpar `X` no campo de pesquisa.
+- `portalBackofficeSis/src/pages/Subscriptions/SubscriptionsList.jsx` — Alterar: adicionar botão limpar `X` no campo de pesquisa.
+- `portalBackofficeSis/src/pages/Users/UsersList.jsx` — Alterar: adicionar botão limpar `X` no campo de pesquisa e corrigir classes Dark Mode em falta.
+- `portalOrganizaçãoTenant/src/pages/Clients.jsx` — Alterar: botão limpar `X` na pesquisa + corrigir `catch` silencioso em `loadClients()` com `toast.error`.
+- `portalOrganizaçãoTenant/src/pages/Users.jsx` — Alterar: botão limpar `X` na pesquisa.
+- `portalOrganizaçãoTenant/src/pages/Knowledge.jsx` — Alterar: botão limpar `X` na pesquisa + corrigir `catch` silencioso em `loadData()` com `toast.error`.
+- `portalOrganizaçãoTenant/src/pages/Projects.jsx` — Alterar: botão limpar `X` na pesquisa.
+- `portalOrganizaçãoTenant/src/pages/ClientDetails.jsx` — Alterar: corrigir `catch` silencioso em `loadUsers()` com `toast.error`.
+- `portalClientEmpresa/src/pages/MyRequests.jsx` — Alterar: botão limpar `X` dentro do input de pesquisa.
+- `portalClientEmpresa/src/pages/KnowledgeBase.jsx` — Alterar: botão limpar `X` dentro do input de pesquisa.
+- `portalOrganizaçãoTenant/tests/waveNSearchPaginationPerf.test.js` — Criar: suite Vitest validando todas as garantias da Onda N.
 
 ## 3. Estratégia de Testes
-- Vitest (Frontend): `portalOrganizaçãoTenant/tests/waveMTicketDailyProductivity.test.js` + suite completa (`npm test`).
+- Vitest: `portalOrganizaçãoTenant/tests/waveNSearchPaginationPerf.test.js` + suite completa (`npm test`).
 - Backend ESLint + Mocha unit fast + 4 builds Vite (`npm run check`).
-- Pós-build: `vitest run tests/buildChunksIntegrity.test.js` (0 ciclos entre chunks).
+- Pós-build: `vitest run tests/buildChunksIntegrity.test.js`.
 
 ## 4. Checklist Atômico de Implementação
-- [ ] Atualizar `RichTextEditor.jsx` (Org) com `Ctrl+Enter`, `Ctrl+V` colar print (máx 5MB), limite 5MB na toolbar e `className`.
-- [ ] Atualizar `RichTextEditor.jsx` (Cliente) com `Ctrl+Enter` e `Ctrl+V` colar print (máx 5MB).
-- [ ] Atualizar `TicketDetail.jsx` (Org): `submitting`, `loadError` + retry, skeleton, abas *Resposta Pública* vs *Nota Interna* âmbar, `Ctrl+Enter`, copiar `#TKT`/link e `beforeunload`.
-- [ ] Atualizar `TicketDetail.jsx` (Cliente): skeleton, `Ctrl+Enter`, copiar `#TKT`/link e `beforeunload`.
-- [ ] Criar `waveMTicketDailyProductivity.test.js`.
+- [ ] Separar `loadSLAs/loadPriorities/loadTypes` do `loadTickets` em `Tickets.jsx`, adicionar `loadError` + retry + skeleton e sincronizar `externalFilters`.
+- [ ] Atualizar `AdvancedSearch.jsx` com `externalFilters`, chips de filtros ativos, botão `X`, `onKeyDown` e erro via `toast`.
+- [ ] Adicionar paginação integrada com contador e Dark Mode em Backoffice `Table.jsx`.
+- [ ] Adicionar botão limpar `X` nas pesquisas principais (Org, Cliente, Backoffice) e eliminar `catch` silenciosos críticos.
+- [ ] Criar `waveNSearchPaginationPerf.test.js`.
 - [ ] Executar `npm run check` + `buildChunksIntegrity.test.js` (exit code 0).
-- [ ] Criar branch `feat/wave-m-ticket-daily-productivity`, commit, push, merge em `QaS`, push `QaS` e voltar à branch da tarefa.
+- [ ] Criar branch `feat/wave-n-search-pagination-perf`, commit, push, merge em `QaS`, push `QaS` e voltar à branch da tarefa.

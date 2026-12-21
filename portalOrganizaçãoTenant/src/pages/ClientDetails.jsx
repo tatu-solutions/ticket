@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Plus, Edit2, UserX, UserCheck, Mail, Phone, Key, Shield, X, Eye, EyeOff, User, Lock, Save, Settings, UserPlus, FolderOpen } from 'lucide-react'
 import api from '../services/api'
+import toast from 'react-hot-toast'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
 import Modal from '../components/Modal'
 import CatalogAccessTab from '../components/CatalogAccessTab'
@@ -63,6 +64,7 @@ const ClientDetails = () => {
       setUsers(response.data.users || [])
     } catch (error) {
       console.error('Erro ao carregar utilizadores:', error)
+      toast.error(error.response?.data?.error || 'Erro ao carregar utilizadores do cliente')
     }
   }
 

@@ -299,8 +299,18 @@ const Users = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Pesquisar por nome ou email..."
-              className="w-full pl-10 pr-4 py-2 border rounded-lg dark:bg-gray-700"
+              className="w-full pl-10 pr-10 py-2 border rounded-lg dark:bg-gray-700"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Limpar pesquisa"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
           <select
             value={filterRole}

@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import api, { ticketService } from '../services/api'
-import { Plus, Search, Filter, Eye, User, X, LayoutGrid, FileDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, PhoneCall, CheckSquare } from 'lucide-react'
+import { Plus, Search, Filter, Eye, User, X, LayoutGrid, FileDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, PhoneCall, CheckSquare, AlertCircle, RefreshCw } from 'lucide-react'
 import AssistedTicketModal from '../components/AssistedTicketModal'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
@@ -20,6 +20,7 @@ const Tickets = () => {
   const [priorities, setPriorities] = useState([])
   const [types, setTypes] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
   const [showMyTickets, setShowMyTickets] = useState(false)
   const [showExportMenu, setShowExportMenu] = useState(false)
   const exportMenuRef = useRef(null)
@@ -73,8 +74,14 @@ const Tickets = () => {
     }
   }, [])
 
+  // Carregar metadados estáticos (SLAs, Prioridades, Tipos) apenas uma vez no mount
   useEffect(() => {
-    loadData()
+    Promise.all([loadSLAs(), loadPriorities(), loadTypes()])
+  }, [])
+
+  // Carregar apenas a página/filtro atual de tickets sem refazer chamadas de metadados
+  useEffect(() => {
+    loadTickets()
   }, [activeFilters, showMyTickets, ticketOriginFilter, currentPage, itemsPerPage])
 
   useEffect(() => {
@@ -83,10 +90,6 @@ const Tickets = () => {
       setSavedSearches(JSON.parse(saved));
     }
   }, [])
-
-  const loadData = async () => {
-    await Promise.all([loadTickets(), loadSLAs(), loadPriorities(), loadTypes()])
-  }
 
   const loadSLAs = async () => {
     try {
@@ -117,6 +120,7 @@ const Tickets = () => {
 
   const loadTickets = async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const params = { ...activeFilters }
       
@@ -151,18 +155,17 @@ const Tickets = () => {
       params.page = currentPage
       params.limit = itemsPerPage
       
-      console.log('🔍 Carregando tickets com params:', params)
       const data = await ticketService.getAll(params)
-      console.log('📊 Resposta da API:', data)
-      console.log('🎫 Total de tickets:', data.tickets?.length)
-      console.log('📈 Paginação:', data.pagination)
       
-      setTickets(data.tickets)
+      setTickets(data.tickets || [])
       setSelectedTicketIds([])
       // Use pagination.total from backend response
-      setTotalItems(data.pagination?.total || data.tickets.length)
+      setTotalItems(data.pagination?.total || (data.tickets || []).length)
     } catch (error) {
-      console.error('❌ Erro ao carregar tickets:', error)
+      console.error('Erro ao carregar tickets:', error)
+      const message = error.response?.data?.error || 'Não foi possível carregar a lista de tickets.'
+      setLoadError(message)
+      toast.error(message)
     } finally {
       setLoading(false)
     }
@@ -171,6 +174,9 @@ const Tickets = () => {
   const handleSearch = (filters) => {
     setActiveFilters(filters)
     setCurrentPage(1) // Reset to first page on new search
+    if (Object.keys(filters || {}).length === 0 && location.search) {
+      navigate('/tickets', { replace: true })
+    }
   }
 
   const toggleSelectTicket = (ticketId) => {
@@ -559,6 +565,7 @@ const Tickets = () => {
       <AdvancedSearch
         onSearch={handleSearch}
         onSaveSearch={handleSaveSearch}
+        externalFilters={activeFilters}
       />
 
       {/* Saved Searches */}
@@ -666,9 +673,24 @@ const Tickets = () => {
 
       {/* Tickets Table */}
       <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
+        {loadError && !loading ? (
+          <div className="p-8 text-center space-y-3">
+            <AlertCircle className="w-10 h-10 text-red-500 mx-auto" />
+            <p className="text-sm font-medium text-gray-900 dark:text-white">{loadError}</p>
+            <button
+              type="button"
+              onClick={loadTickets}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Tentar novamente
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="p-6 space-y-3 animate-pulse" aria-busy="true" aria-label="A carregar tickets">
+            {[...Array(6)].map((_, idx) => (
+              <div key={idx} className="h-12 bg-gray-100 dark:bg-gray-700/60 rounded-lg" />
+            ))}
           </div>
         ) : tickets.length === 0 ? (
           <div className="text-center py-12">

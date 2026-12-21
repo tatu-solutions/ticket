@@ -77,14 +77,15 @@ const Projects = () => {
     setSearchParams(params)
   }, [filters, sortConfig])
 
-  const loadProjects = async () => {
+  const loadProjects = async (overrideFilters) => {
     setLoading(true)
     try {
+      const effectiveFilters = overrideFilters && !overrideFilters.nativeEvent ? overrideFilters : filters
       const params = {
         page: pagination.page,
         limit: pagination.limit,
         ...sortConfig,
-        ...filters
+        ...effectiveFilters
       }
       
       // Remove empty params
@@ -124,15 +125,16 @@ const Projects = () => {
   }
 
   const clearFilters = () => {
-    setFilters({
+    const empty = {
       search: '',
       status: '',
       methodology: '',
       startDate: '',
       endDate: ''
-    })
+    }
+    setFilters(empty)
     setPagination(prev => ({ ...prev, page: 1 }))
-    setTimeout(() => loadProjects(), 0)
+    loadProjects(empty)
   }
 
   const handleSort = (field) => {
@@ -242,8 +244,23 @@ const Projects = () => {
                 placeholder="Pesquisar por nome ou código..."
                 value={filters.search}
                 onChange={(e) => handleFilterChange('search', e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                className="w-full pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               />
+              {filters.search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextFilters = { ...filters, search: '' }
+                    setFilters(nextFilters)
+                    setPagination((prev) => ({ ...prev, page: 1 }))
+                    loadProjects(nextFilters)
+                  }}
+                  aria-label="Limpar pesquisa"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </form>
 

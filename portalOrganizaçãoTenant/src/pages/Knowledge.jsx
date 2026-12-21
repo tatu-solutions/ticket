@@ -39,7 +39,8 @@ const Knowledge = () => {
       setArticles(articlesRes.data.articles || [])
       setCategories(categoriesRes.data.categories || [])
     } catch (error) {
-      console.error('Erro:', error)
+      console.error('Erro ao carregar base de conhecimento:', error)
+      toast.error(error.response?.data?.error || 'Erro ao carregar base de conhecimento')
     } finally {
       setLoading(false)
     }
@@ -130,8 +131,18 @@ const Knowledge = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Pesquisar artigos..."
-            className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700"
+            className="w-full pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Limpar pesquisa"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 

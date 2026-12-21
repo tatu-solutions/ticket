@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
@@ -53,8 +53,8 @@ const UsersList = () => {
       accessor: 'name',
       render: (user) => (
         <div>
-          <div className="font-medium text-gray-900">{user.name}</div>
-          <div className="text-sm text-gray-500">{user.email}</div>
+          <div className="font-medium text-gray-900 dark:text-white">{user.name}</div>
+          <div className="text-sm text-gray-500 dark:text-gray-400">{user.email}</div>
         </div>
       )
     },
@@ -128,10 +128,10 @@ const UsersList = () => {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Usuários Provider</h1>
-          <p className="text-gray-600 mt-1">Gerencie os usuários do sistema SaaS</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Usuários Provider</h1>
+          <p className="text-gray-600 dark:text-gray-400 mt-1">Gerencie os usuários do sistema SaaS</p>
         </div>
         <Button
           icon={<Plus className="w-4 h-4" />}
@@ -142,7 +142,7 @@ const UsersList = () => {
       </div>
 
       <Card>
-        <div className="mb-4 flex gap-4">
+        <div className="mb-4 flex flex-col sm:flex-row gap-3">
           <div className="flex-1 relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
@@ -150,13 +150,23 @@ const UsersList = () => {
               placeholder="Buscar usuários..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Limpar pesquisa"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="all">Todas as Roles</option>
             <option value="super-admin">Super Admin</option>

@@ -1,23 +1,55 @@
 import { useState, useEffect } from 'react';
-import { Search, Filter, X, Save, BookmarkPlus } from 'lucide-react';
+import { Search, Filter, X, BookmarkPlus } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../services/api';
 import CategoryTreeSelect from './CategoryTreeSelect';
 import { promptInput } from '../utils/alerts';
 
-const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
+const EMPTY_FILTERS = {
+  search: '',
+  status: '',
+  priority: '',
+  type: '',
+  categoryId: '',
+  departmentId: '',
+  assigneeId: '',
+  clientId: '',
+  dateFrom: '',
+  dateTo: ''
+};
+
+const STATUS_LABELS = {
+  novo: 'Novo',
+  aguardando_aprovacao: 'Aguardando Aprovação',
+  em_progresso: 'Em Progresso',
+  aguardando_cliente: 'Aguardando Cliente',
+  resolvido: 'Resolvido',
+  fechado: 'Fechado'
+};
+
+const TYPE_LABELS = {
+  incidente: 'Incidente',
+  requisicao: 'Requisição',
+  problema: 'Problema',
+  mudanca: 'Mudança'
+};
+
+const FILTER_LABELS = {
+  search: 'Pesquisa',
+  status: 'Status',
+  priority: 'Prioridade',
+  type: 'Tipo',
+  categoryId: 'Categoria',
+  departmentId: 'Departamento',
+  assigneeId: 'Atribuído a',
+  clientId: 'Solicitante',
+  dateFrom: 'De',
+  dateTo: 'Até'
+};
+
+const AdvancedSearch = ({ onSearch, onSaveSearch, externalFilters }) => {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [filters, setFilters] = useState({
-    search: '',
-    status: '',
-    priority: '',
-    type: '',
-    categoryId: '',
-    departmentId: '',
-    assigneeId: '',
-    clientId: '',
-    dateFrom: '',
-    dateTo: ''
-  });
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
 
   const [categories, setCategories] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -27,6 +59,19 @@ const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
   useEffect(() => {
     loadFiltersData();
   }, []);
+
+  // Sincronizar filtros vindos da URL (?status=, ?unassigned=true) ou pesquisas guardadas
+  useEffect(() => {
+    if (!externalFilters) return;
+    const normalized = { ...EMPTY_FILTERS, ...externalFilters };
+    if (normalized.assigneeId === 'null') {
+      normalized.assigneeId = 'unassigned';
+    }
+    setFilters((prev) => {
+      const changed = Object.keys(EMPTY_FILTERS).some((k) => (prev[k] || '') !== (normalized[k] || ''));
+      return changed ? normalized : prev;
+    });
+  }, [externalFilters]);
 
   const loadFiltersData = async () => {
     try {
@@ -43,38 +88,66 @@ const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
       setClients(clientsRes.data.clients || []);
     } catch (error) {
       console.error('Erro ao carregar dados dos filtros:', error);
+      toast.error('Algumas opções de filtro não puderam ser carregadas.');
     }
   };
+
+  const toActiveFilters = (source) =>
+    Object.entries(source).reduce((acc, [key, value]) => {
+      if (value) acc[key] = value;
+      return acc;
+    }, {});
 
   const handleFilterChange = (key, value) => {
     setFilters(prev => ({ ...prev, [key]: value }));
   };
 
-  const handleSearch = () => {
-    // Remove filtros vazios
-    const activeFilters = Object.entries(filters).reduce((acc, [key, value]) => {
-      if (value) acc[key] = value;
-      return acc;
-    }, {});
+  const handleSearch = (overrideFilters) => {
+    const target = overrideFilters && typeof overrideFilters === 'object' && !overrideFilters.nativeEvent
+      ? overrideFilters
+      : filters;
+    onSearch(toActiveFilters(target));
+  };
 
-    onSearch(activeFilters);
+  const handleRemoveSingleFilter = (key) => {
+    const next = { ...filters, [key]: '' };
+    setFilters(next);
+    onSearch(toActiveFilters(next));
   };
 
   const handleClear = () => {
-    setFilters({
-      search: '',
-      status: '',
-      priority: '',
-      type: '',
-      categoryId: '',
-      departmentId: '',
-      assigneeId: '',
-      clientId: '',
-      dateFrom: '',
-      dateTo: ''
-    });
+    setFilters(EMPTY_FILTERS);
     onSearch({});
   };
+
+  const resolveFilterChipValue = (key, value) => {
+    if (key === 'status') return STATUS_LABELS[value] || value;
+    if (key === 'type') return TYPE_LABELS[value] || value;
+    if (key === 'assigneeId') {
+      if (value === 'unassigned' || value === 'null') return 'Não atribuído';
+      return users.find((u) => String(u.id) === String(value))?.name || value;
+    }
+    if (key === 'departmentId') {
+      return departments.find((d) => String(d.id) === String(value))?.name || value;
+    }
+    if (key === 'clientId') {
+      return clients.find((c) => String(c.id) === String(value))?.name || value;
+    }
+    if (key === 'categoryId') {
+      const findInTree = (list) => {
+        for (const item of list || []) {
+          if (String(item.id) === String(value)) return item.name;
+          const nested = findInTree(item.subcategories);
+          if (nested) return nested;
+        }
+        return null;
+      };
+      return findInTree(categories) || value;
+    }
+    return value;
+  };
+
+  const activeFilterEntries = Object.entries(filters).filter(([, value]) => Boolean(value));
 
   const handleSave = async () => {
     const activeFilters = Object.entries(filters).reduce((acc, [key, value]) => {
@@ -122,23 +195,70 @@ const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
       </div>
 
       {/* Quick Search */}
-      <div className="flex gap-2 mb-4">
-        <input
-          type="text"
-          value={filters.search}
-          onChange={(e) => handleFilterChange('search', e.target.value)}
-          onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
-          placeholder="Pesquisar por número ou assunto..."
-          className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700"
-        />
+      <div className="flex gap-2 mb-3">
+        <div className="relative flex-1">
+          <input
+            type="text"
+            value={filters.search}
+            onChange={(e) => handleFilterChange('search', e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSearch();
+            }}
+            placeholder="Pesquisar por número ou assunto..."
+            className="w-full pl-4 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+          />
+          {filters.search && (
+            <button
+              type="button"
+              onClick={() => handleRemoveSingleFilter('search')}
+              aria-label="Limpar pesquisa"
+              title="Limpar pesquisa"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
         <button
-          onClick={handleSearch}
-          className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg flex items-center gap-2"
+          type="button"
+          onClick={() => handleSearch()}
+          className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg flex items-center gap-2 transition-colors"
         >
           <Search className="w-4 h-4" />
           Buscar
         </button>
       </div>
+
+      {/* Chips de filtros ativos */}
+      {activeFilterEntries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          {activeFilterEntries.map(([key, value]) => (
+            <span
+              key={key}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800"
+            >
+              <span>
+                <strong>{FILTER_LABELS[key] || key}:</strong> {resolveFilterChipValue(key, value)}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleRemoveSingleFilter(key)}
+                aria-label={`Remover filtro ${FILTER_LABELS[key] || key}`}
+                className="p-0.5 rounded-full hover:bg-primary-200/70 dark:hover:bg-primary-800/70 transition-colors"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={handleClear}
+            className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline px-1.5 py-1"
+          >
+            Limpar tudo
+          </button>
+        </div>
+      )}
 
       {/* Advanced Filters */}
       {isExpanded && (
@@ -277,7 +397,8 @@ const AdvancedSearch = ({ onSearch, onSaveSearch }) => {
           {/* Actions */}
           <div className="flex gap-2 pt-4">
             <button
-              onClick={handleSearch}
+              type="button"
+              onClick={() => handleSearch()}
               className="flex-1 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg flex items-center justify-center gap-2"
             >
               <Search className="w-4 h-4" />
