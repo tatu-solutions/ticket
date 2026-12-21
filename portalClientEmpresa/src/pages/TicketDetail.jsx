@@ -41,6 +41,13 @@ const TicketDetail = () => {
     loadAttachments()
   }, [id])
 
+  // Atualizar título do separador do browser com número e assunto do ticket
+  useEffect(() => {
+    if (!ticket?.ticketNumber) return
+    const shortSubject = ticket.subject ? ` — ${ticket.subject.slice(0, 60)}` : ''
+    document.title = `#${ticket.ticketNumber}${shortSubject} • Portal Cliente T-Desk`
+  }, [ticket?.ticketNumber, ticket?.subject])
+
   useEffect(() => () => {
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
   }, [])

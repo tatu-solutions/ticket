@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
+import ThemedToaster from './components/common/ThemedToaster';
+import PageTitleManager from './components/common/PageTitleManager';
 import Layout from './components/layout/Layout';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 import ErrorBoundary from './components/common/ErrorBoundary';
@@ -44,7 +45,8 @@ function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
-      <Toaster position="top-right" />
+      <PageTitleManager />
+      <ThemedToaster />
       <Suspense fallback={<PageLoader />}>
         <Routes>
           {/* Public Routes */}

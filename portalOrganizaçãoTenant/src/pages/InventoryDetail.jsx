@@ -171,8 +171,8 @@ const InventoryDetail = () => {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex gap-6">
+      <div className="border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <nav className="flex gap-6 min-w-max">
           {[
             { id: 'overview', label: 'Visão Geral' },
             { id: 'hardware', label: 'Hardware' },
@@ -183,7 +183,7 @@ const InventoryDetail = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`pb-3 px-1 border-b-2 font-medium transition-colors ${activeTab === tab.id
+              className={`pb-3 px-1 border-b-2 font-medium whitespace-nowrap transition-colors ${activeTab === tab.id
                   ? 'border-primary-600 text-primary-600'
                   : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
                 }`}

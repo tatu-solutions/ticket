@@ -113,44 +113,44 @@ const OrganizationDetail = () => {
       </div>
 
       {/* Tabs */}
-      <div className="mb-6 border-b border-gray-200">
-        <nav className="flex gap-8">
+      <div className="mb-6 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <nav className="flex gap-6 sm:gap-8 min-w-max">
           <button
             onClick={() => setActiveTab('info')}
-            className={`pb-4 px-1 border-b-2 font-medium text-sm ${
+            className={`pb-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
               activeTab === 'info'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
             }`}
           >
             Informações
           </button>
           <button
             onClick={() => setActiveTab('users')}
-            className={`pb-4 px-1 border-b-2 font-medium text-sm ${
+            className={`pb-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
               activeTab === 'users'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
             }`}
           >
             Usuários ({users.length})
           </button>
           <button
             onClick={() => setActiveTab('clients')}
-            className={`pb-4 px-1 border-b-2 font-medium text-sm ${
+            className={`pb-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
               activeTab === 'clients'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
             }`}
           >
             Clientes ({clients.length})
           </button>
           <button
             onClick={() => setActiveTab('email')}
-            className={`pb-4 px-1 border-b-2 font-medium text-sm ${
+            className={`pb-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
               activeTab === 'email'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
             }`}
           >
             Email (SMTP / API)

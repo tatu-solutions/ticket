@@ -1,7 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
 import { useEffect } from 'react';
 import { Home as HomeIcon, ArrowLeft } from 'lucide-react';
+import ThemedToaster from './components/ThemedToaster';
+import PageTitleManager from './components/PageTitleManager';
 
 // Layout
 import Layout from './components/Layout';
@@ -63,11 +64,12 @@ function App() {
   return (
     <ErrorBoundary>
       <div className="App">
-        <Toaster position="top-right" containerStyle={{ zIndex: 99999 }} />
+        <ThemedToaster />
         <BrowserRouter future={{
           v7_startTransition: true,
           v7_relativeSplatPath: true
         }}>
+          <PageTitleManager />
           <Routes>
             {/* Public Routes with Layout */}
             <Route path="/" element={<Layout />}>

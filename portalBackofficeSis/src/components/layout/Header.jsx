@@ -1,15 +1,60 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Bell, Search, Menu, Building2, Users, Clock, X, Loader2, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Bell, Search, Menu, Building2, Users, Clock, X, Loader2, CheckCircle2, ChevronRight } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import organizationService from '../../services/organizationService';
 import userService from '../../services/userService';
 import subscriptionService from '../../services/subscriptionService';
 import ThemeToggle from './ThemeToggle';
 
+const ROUTE_SEGMENT_LABELS = {
+  dashboard: 'Dashboard',
+  organizations: 'Organizações',
+  users: 'Utilizadores',
+  plans: 'Planos',
+  subscriptions: 'Subscrições',
+  pending: 'Aprovações',
+  monitoring: 'Monitorização',
+  logs: 'Logs',
+  performance: 'Performance',
+  reports: 'Relatórios',
+  financial: 'Financeiro',
+  support: 'Suporte',
+  settings: 'Configurações',
+  email: 'Email',
+  security: 'Segurança',
+  integrations: 'Integrações',
+  'landing-page': 'Landing Page',
+  audit: 'Auditoria',
+  history: 'Histórico',
+  downloads: 'Downloads',
+  'desktop-agent': 'Desktop Agent',
+  new: 'Novo',
+  edit: 'Editar',
+};
+
+const isDynamicId = (segment) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(segment) || /^\d+$/.test(segment);
+
 const Header = ({ onToggleSidebar }) => {
   const { user } = useAuthStore();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const breadcrumbs = useMemo(() => {
+    const parts = location.pathname.split('/').filter(Boolean);
+    if (parts.length === 0) return [{ label: 'Dashboard', path: '/dashboard' }];
+    const items = [];
+    let accPath = '';
+    for (const part of parts) {
+      accPath += `/${part}`;
+      const label = isDynamicId(part)
+        ? 'Detalhe'
+        : ROUTE_SEGMENT_LABELS[part] || part.charAt(0).toUpperCase() + part.slice(1);
+      items.push({ label, path: accPath });
+    }
+    return items;
+  }, [location.pathname]);
 
   // Pesquisa global
   const [searchQuery, setSearchQuery] = useState('');
@@ -132,6 +177,30 @@ const Header = ({ onToggleSidebar }) => {
           <Menu className="w-6 h-6" />
         </button>
       )}
+
+      {/* Breadcrumbs estruturais (Desktop) */}
+      <nav aria-label="Navegação estrutural" className="hidden xl:flex items-center gap-1 text-sm min-w-0 shrink-0">
+        {breadcrumbs.map((crumb, idx) => {
+          const isLast = idx === breadcrumbs.length - 1;
+          return (
+            <div key={crumb.path} className="flex items-center gap-1 min-w-0">
+              {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />}
+              {isLast ? (
+                <span className="font-semibold text-gray-900 dark:text-white truncate max-w-[180px]">
+                  {crumb.label}
+                </span>
+              ) : (
+                <Link
+                  to={crumb.path}
+                  className="text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 truncate max-w-[140px] transition-colors"
+                >
+                  {crumb.label}
+                </Link>
+              )}
+            </div>
+          );
+        })}
+      </nav>
 
       {/* Pesquisa Global Funcional */}
       <div className="flex-1 max-w-xl relative" ref={searchRef}>

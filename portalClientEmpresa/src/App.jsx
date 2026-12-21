@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
-import { Toaster } from 'react-hot-toast'
+import ThemedToaster from './components/ThemedToaster'
+import PageTitleManager from './components/PageTitleManager'
 import { useAuthStore } from './store/authStore'
 import { SocketProvider } from './contexts/SocketContext'
 import { NotificationProvider } from './contexts/NotificationContext'
@@ -49,31 +50,8 @@ function App() {
     >
       <SocketProvider>
         <NotificationProvider>
-          <Toaster
-            position="top-right"
-            containerStyle={{
-              zIndex: 99999,
-            }}
-            toastOptions={{
-              duration: 3000,
-              style: {
-                background: '#363636',
-                color: '#fff',
-              },
-              success: {
-                iconTheme: {
-                  primary: '#0ea5e9',
-                  secondary: '#fff',
-                },
-              },
-              error: {
-                iconTheme: {
-                  primary: '#ef4444',
-                  secondary: '#fff',
-                },
-              },
-            }}
-          />
+          <PageTitleManager />
+          <ThemedToaster />
 
           <Routes>
             <Route path="/login" element={<Login />} />

@@ -1,44 +1,46 @@
-# Plano de Implementação — Onda N (Pesquisa, Filtros, Paginação & Performance Percebida)
+# Plano de Implementação — Onda O (Orientação, Navegação, Mobile Tabs & Toasts Adaptativos)
 
 ## 1. Objetivo da Tarefa
-Eliminar chamadas redundantes na paginação de tickets, tornar os filtros ativos transparentes e sincronizados com a URL, introduzir paginação integrada com contador no componente `Table` do Backoffice (beneficiando 10 ecrãs), adicionar botão limpar (`X`) nas barras de pesquisa principais e eliminar `catch` silenciosos críticos com feedback real e retry.
+Concluir o plano de polimento profundo de Micro-UX nos 4 portais web: atualizar dinamicamente `document.title` em todas as rotas (incluindo número do ticket em `TicketDetail`), tornar os toasts adaptativos ao tema Claro/Escuro (`ThemedToaster`) nos 4 portais, adicionar Breadcrumbs + `CommandPalette` (`Ctrl+K`) ao Portal Cliente, adicionar Sidebar recolhível persistente no Desktop + Breadcrumbs ao Portal Backoffice e garantir `overflow-x-auto` com `whitespace-nowrap` nas 5 barras de tabs horizontais mobile.
 
 ## 2. Ficheiros a Criar ou Alterar
-- `portalOrganizaçãoTenant/src/pages/Tickets.jsx` — Alterar:
-  - Separar carregamento único de metadados (`loadSLAs`, `loadPriorities`, `loadTypes`) no mount (`useEffect(..., [])`), eliminando 3 chamadas redundantes por cada clique de paginação/filtro.
-  - Passar `externalFilters={activeFilters}` para `<AdvancedSearch />` e limpar query params da URL ao limpar filtros.
-  - Adicionar estado `loadError` com toast + banner recuperável com botão **Tentar novamente** e skeleton na tabela.
-  - Remover `console.log` de debug verbosos na listagem.
-- `portalOrganizaçãoTenant/src/components/AdvancedSearch.jsx` — Alterar:
-  - Sincronizar estado interno com `externalFilters` (incluindo URL `?status=` / `?unassigned=true` e pesquisas guardadas).
-  - Substituir `onKeyPress` (obsoleto) por `onKeyDown`.
-  - Adicionar botão limpar `X` dentro do campo de pesquisa rápida.
-  - Renderizar chips clicáveis para cada filtro ativo (mesmo com painel recolhido) + botão **Limpar tudo**.
-  - Tratar falha em `loadFiltersData` com `toast.error`.
-- `portalBackofficeSis/src/components/common/Table.jsx` — Alterar:
-  - Adicionar paginação integrada opcional (`paginate = true`, `pageSize = 15`, `pageSizeOptions = [10, 15, 25, 50]`), contador *"A mostrar X–Y de Z"*, controlos Anterior/Números/Seguinte e Dark Mode completo.
-- `portalBackofficeSis/src/pages/Organizations/OrganizationsList.jsx` — Alterar: adicionar botão limpar `X` no campo de pesquisa.
-- `portalBackofficeSis/src/pages/Subscriptions/SubscriptionsList.jsx` — Alterar: adicionar botão limpar `X` no campo de pesquisa.
-- `portalBackofficeSis/src/pages/Users/UsersList.jsx` — Alterar: adicionar botão limpar `X` no campo de pesquisa e corrigir classes Dark Mode em falta.
-- `portalOrganizaçãoTenant/src/pages/Clients.jsx` — Alterar: botão limpar `X` na pesquisa + corrigir `catch` silencioso em `loadClients()` com `toast.error`.
-- `portalOrganizaçãoTenant/src/pages/Users.jsx` — Alterar: botão limpar `X` na pesquisa.
-- `portalOrganizaçãoTenant/src/pages/Knowledge.jsx` — Alterar: botão limpar `X` na pesquisa + corrigir `catch` silencioso em `loadData()` com `toast.error`.
-- `portalOrganizaçãoTenant/src/pages/Projects.jsx` — Alterar: botão limpar `X` na pesquisa.
-- `portalOrganizaçãoTenant/src/pages/ClientDetails.jsx` — Alterar: corrigir `catch` silencioso em `loadUsers()` com `toast.error`.
-- `portalClientEmpresa/src/pages/MyRequests.jsx` — Alterar: botão limpar `X` dentro do input de pesquisa.
-- `portalClientEmpresa/src/pages/KnowledgeBase.jsx` — Alterar: botão limpar `X` dentro do input de pesquisa.
-- `portalOrganizaçãoTenant/tests/waveNSearchPaginationPerf.test.js` — Criar: suite Vitest validando todas as garantias da Onda N.
+- **Toasts Adaptativos (`ThemedToaster`) nos 4 Portais:**
+  - Criar `portalOrganizaçãoTenant/src/components/ThemedToaster.jsx`
+  - Criar `portalClientEmpresa/src/components/ThemedToaster.jsx`
+  - Criar `portalBackofficeSis/src/components/common/ThemedToaster.jsx`
+  - Criar `portalSaaS/src/components/ThemedToaster.jsx`
+- **Títulos Dinâmicos (`PageTitleManager` + `document.title` com `#TKT`):**
+  - Criar `portalOrganizaçãoTenant/src/components/PageTitleManager.jsx` e ligar em `App.jsx` + `TicketDetail.jsx` (`#TKT-... • T-Desk`)
+  - Criar `portalClientEmpresa/src/components/PageTitleManager.jsx` e ligar em `App.jsx` + `TicketDetail.jsx` (`#TKT-... • Portal Cliente T-Desk`)
+  - Criar `portalBackofficeSis/src/components/common/PageTitleManager.jsx` e ligar em `App.jsx` (`... • T-Desk Backoffice`)
+  - Criar `portalSaaS/src/components/PageTitleManager.jsx` e ligar em `App.jsx` (`... • T-Desk`)
+- **Portal Cliente — Breadcrumbs + `CommandPalette` (`Ctrl+K`):**
+  - Criar `portalClientEmpresa/src/components/CommandPalette.jsx`
+  - Alterar `portalClientEmpresa/src/components/Layout.jsx` (montar `<CommandPalette />`)
+  - Alterar `portalClientEmpresa/src/components/Header.jsx` (adicionar Breadcrumbs estruturais + botão pesquisar `Ctrl+K` visível)
+- **Portal Backoffice — Sidebar Recolhível Desktop + Breadcrumbs:**
+  - Alterar `portalBackofficeSis/src/components/layout/Layout.jsx` (estado `desktopCollapsed` persistido em `localStorage`, passando props para `Sidebar` e `Header`)
+  - Alterar `portalBackofficeSis/src/components/layout/Sidebar.jsx` (suporte a `collapsed`, `onToggleCollapse`, largura `w-64` vs `w-20`, tooltips nativos `title` nos ícones recolhidos e botão de recolher/expandir)
+  - Alterar `portalBackofficeSis/src/components/layout/Header.jsx` (Breadcrumbs estruturais acima/ao lado da pesquisa global)
+- **5 Barras de Tabs Mobile com `overflow-x-auto` + `whitespace-nowrap`:**
+  - `portalOrganizaçãoTenant/src/pages/Profile.jsx`
+  - `portalOrganizaçãoTenant/src/pages/InventoryDetail.jsx`
+  - `portalOrganizaçãoTenant/src/pages/Reports.jsx`
+  - `portalOrganizaçãoTenant/src/pages/ServiceCatalog.jsx`
+  - `portalBackofficeSis/src/pages/Organizations/OrganizationDetail.jsx` (também com Dark Mode nos tabs)
+- **Testes:**
+  - Criar `portalOrganizaçãoTenant/tests/waveOOrientationNavigationToasts.test.js`
 
 ## 3. Estratégia de Testes
-- Vitest: `portalOrganizaçãoTenant/tests/waveNSearchPaginationPerf.test.js` + suite completa (`npm test`).
+- Vitest: `portalOrganizaçãoTenant/tests/waveOOrientationNavigationToasts.test.js` + suite completa (`npm test`).
 - Backend ESLint + Mocha unit fast + 4 builds Vite (`npm run check`).
 - Pós-build: `vitest run tests/buildChunksIntegrity.test.js`.
 
 ## 4. Checklist Atômico de Implementação
-- [ ] Separar `loadSLAs/loadPriorities/loadTypes` do `loadTickets` em `Tickets.jsx`, adicionar `loadError` + retry + skeleton e sincronizar `externalFilters`.
-- [ ] Atualizar `AdvancedSearch.jsx` com `externalFilters`, chips de filtros ativos, botão `X`, `onKeyDown` e erro via `toast`.
-- [ ] Adicionar paginação integrada com contador e Dark Mode em Backoffice `Table.jsx`.
-- [ ] Adicionar botão limpar `X` nas pesquisas principais (Org, Cliente, Backoffice) e eliminar `catch` silenciosos críticos.
-- [ ] Criar `waveNSearchPaginationPerf.test.js`.
+- [ ] Criar `ThemedToaster.jsx` e `PageTitleManager.jsx` nos 4 portais e integrá-los nos 4 `App.jsx` + `document.title` com `#TKT` nos 2 `TicketDetail.jsx`.
+- [ ] Criar `CommandPalette.jsx` no Portal Cliente e adicionar Breadcrumbs + trigger `Ctrl+K` no `Header.jsx` + montar no `Layout.jsx`.
+- [ ] Implementar Sidebar recolhível desktop persistente (`Layout.jsx` + `Sidebar.jsx`) e Breadcrumbs (`Header.jsx`) no Portal Backoffice.
+- [ ] Adicionar `overflow-x-auto` e `whitespace-nowrap` nas 5 barras de tabs mobile (`Profile`, `InventoryDetail`, `Reports`, `ServiceCatalog`, `OrganizationDetail`).
+- [ ] Criar `waveOOrientationNavigationToasts.test.js`.
 - [ ] Executar `npm run check` + `buildChunksIntegrity.test.js` (exit code 0).
-- [ ] Criar branch `feat/wave-n-search-pagination-perf`, commit, push, merge em `QaS`, push `QaS` e voltar à branch da tarefa.
+- [ ] Criar branch `feat/wave-o-orientation-nav-toasts`, commit, push, merge em `QaS`, push `QaS` e voltar à branch da tarefa.

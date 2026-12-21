@@ -4,14 +4,37 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import useThemeStore from '../../store/themeStore';
 
+const SIDEBAR_STORAGE_KEY = 'tdesk-backoffice-sidebar-collapsed';
+
+const readCollapsedPref = () => {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+
 const Layout = () => {
   const { initTheme } = useThemeStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(readCollapsedPref);
 
   useEffect(() => {
     // Inicializar tema ao montar o componente
     initTheme();
   }, [initTheme]);
+
+  const handleToggleDesktopCollapse = () => {
+    setDesktopCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Ignorar erro de localStorage
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="flex h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden">
@@ -29,7 +52,11 @@ const Layout = () => {
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <Sidebar onNavigate={() => setMobileMenuOpen(false)} />
+        <Sidebar
+          onNavigate={() => setMobileMenuOpen(false)}
+          collapsed={desktopCollapsed}
+          onToggleCollapse={handleToggleDesktopCollapse}
+        />
       </div>
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
