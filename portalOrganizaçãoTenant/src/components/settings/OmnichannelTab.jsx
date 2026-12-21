@@ -12,6 +12,7 @@ import {
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { confirmDelete } from '../../utils/alerts'
+import PasswordInput from '../PasswordInput'
 
 const CHANNEL_TYPES = [
   { value: 'slack', label: 'Slack (Incoming Webhook)', hint: 'https://hooks.slack.com/services/...' },
@@ -202,22 +203,22 @@ const OmnichannelTab = () => {
             )}
             <div>
               <label className="block text-xs font-medium mb-1">Bearer Token / API Key (Opcional)</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={form.apiToken}
                 onChange={(e) => setForm({ ...form, apiToken: e.target.value })}
+                autoComplete="new-password"
                 placeholder="Token de autenticação HTTP"
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
+                className="py-2 text-sm"
               />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Segredo HMAC-SHA256 (Opcional)</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={form.signingSecret}
                 onChange={(e) => setForm({ ...form, signingSecret: e.target.value })}
+                autoComplete="new-password"
                 placeholder="Assina header X-TDesk-Signature"
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
+                className="py-2 text-sm"
               />
             </div>
           </div>

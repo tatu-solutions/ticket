@@ -4,8 +4,18 @@ import { useForm } from 'react-hook-form'
 import { authService } from '../services/api'
 import { useAuthStore } from '../store/authStore'
 import toast from 'react-hot-toast'
-import { LogIn, Mail, Lock, ArrowLeft } from 'lucide-react'
+import { LogIn, Mail, ArrowLeft } from 'lucide-react'
 import ContextSelector from '../components/ContextSelector'
+import ThemeToggle from '../components/ThemeToggle'
+import PasswordInput from '../components/PasswordInput'
+
+const resolveClientPortalUrl = () => {
+  if (import.meta.env.VITE_CLIENT_PORTAL_URL) return import.meta.env.VITE_CLIENT_PORTAL_URL
+  if (typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    return 'http://localhost:5174'
+  }
+  return 'https://tdesk-cliente.tatusolutions.com'
+}
 
 const Login = () => {
   const navigate = useNavigate()
@@ -162,8 +172,7 @@ const Login = () => {
       // Redirect to appropriate portal based on context type
       const ctxType = context.contextType || context.type
       if (ctxType === 'client') {
-        const clientPortalUrl = import.meta.env.VITE_CLIENT_PORTAL_URL || 'http://localhost:5174'
-        window.location.href = clientPortalUrl
+        window.location.href = resolveClientPortalUrl()
       } else {
         navigate('/', { replace: true })
       }
@@ -185,7 +194,10 @@ const Login = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 dark:from-gray-900 dark:to-gray-800 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 dark:from-gray-900 dark:to-gray-800 flex items-center justify-center p-4 relative">
+      <div className="fixed top-4 right-4 z-20 bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm rounded-xl p-1 shadow-md border border-gray-200 dark:border-gray-700">
+        <ThemeToggle />
+      </div>
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="text-center mb-8">
@@ -240,6 +252,7 @@ const Login = () => {
                     <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                     <input
                       type="email"
+                      autoComplete="email"
                       {...registerLogin('email', { 
                         required: 'Email é obrigatório',
                         pattern: {
@@ -259,15 +272,13 @@ const Login = () => {
                 {/* Password */}
                 <div>
                   <label className="block text-sm font-medium mb-2">Senha</label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                    <input
-                      type="password"
-                      {...registerLogin('password', { required: 'Senha é obrigatória' })}
-                      className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700"
-                      placeholder="••••••••"
-                    />
-                  </div>
+                  <PasswordInput
+                    showLockIcon
+                    autoComplete="current-password"
+                    {...registerLogin('password', { required: 'Senha é obrigatória' })}
+                    className="py-3"
+                    placeholder="••••••••"
+                  />
                   {loginErrors.password && (
                     <p className="text-red-500 text-sm mt-1">{loginErrors.password.message}</p>
                   )}
@@ -366,10 +377,12 @@ const Login = () => {
 
                   <div>
                     <label className="block text-sm font-medium mb-2">Nova senha</label>
-                    <input
-                      type="password"
+                    <PasswordInput
+                      showLockIcon
+                      showStrength
+                      autoComplete="new-password"
                       {...registerResetPassword('newPassword', { required: 'Senha é obrigatória', minLength: { value: 6, message: 'Mínimo 6 caracteres' } })}
-                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700"
+                      className="py-3"
                       placeholder="••••••••"
                     />
                     {resetErrors.newPassword && (
@@ -379,10 +392,11 @@ const Login = () => {
 
                   <div>
                     <label className="block text-sm font-medium mb-2">Confirmar senha</label>
-                    <input
-                      type="password"
+                    <PasswordInput
+                      showLockIcon
+                      autoComplete="new-password"
                       {...registerResetPassword('confirmPassword', { required: 'Confirmação obrigatória' })}
-                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700"
+                      className="py-3"
                       placeholder="••••••••"
                     />
                     {resetErrors.confirmPassword && (

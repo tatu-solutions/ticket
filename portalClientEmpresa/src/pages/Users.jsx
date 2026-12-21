@@ -4,6 +4,7 @@ import api, { clientUserService } from '../services/api'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
 import { useAuthStore } from '../store/authStore'
 import Modal from '../components/Modal'
+import PasswordInput from '../components/PasswordInput'
 
 const Users = () => {
   const { user } = useAuthStore()
@@ -375,14 +376,15 @@ const Users = () => {
                         <Lock className="w-4 h-4 text-gray-400" />
                         Password *
                       </label>
-                      <input
-                        type="password"
+                      <PasswordInput
                         value={formData.password}
                         onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                         required
                         minLength={6}
+                        showStrength
+                        autoComplete="new-password"
                         placeholder="Mínimo 6 caracteres"
-                        className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                        className="py-3 text-base"
                       />
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Use uma password forte com letras, números e caracteres especiais</p>
                     </div>

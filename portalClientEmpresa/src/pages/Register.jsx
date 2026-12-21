@@ -4,7 +4,9 @@ import { useForm } from 'react-hook-form'
 import { authService } from '../services/api'
 import { useAuthStore } from '../store/authStore'
 import toast from 'react-hot-toast'
-import { UserPlus, Mail, Lock, User } from 'lucide-react'
+import { UserPlus, Mail, User } from 'lucide-react'
+import ThemeToggle from '../components/ThemeToggle'
+import PasswordInput from '../components/PasswordInput'
 
 const Register = () => {
   const navigate = useNavigate()
@@ -15,6 +17,7 @@ const Register = () => {
   const password = watch('password')
 
   const onSubmit = async (data) => {
+    if (loading) return
     setLoading(true)
     try {
       const response = await authService.register({
@@ -26,47 +29,62 @@ const Register = () => {
       toast.success('Conta criada com sucesso!')
       navigate('/')
     } catch (error) {
-      console.error('Erro no registo:', error)
+      const msg =
+        error?.response?.data?.error ||
+        error?.response?.data?.message ||
+        'Não foi possível criar a conta. Verifique os dados e tente novamente.'
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 dark:from-gray-900 dark:to-gray-800 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 dark:from-gray-900 dark:to-gray-800 flex items-center justify-center p-4 relative">
+      <div className="fixed top-4 right-4 z-20 bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm rounded-xl p-1 shadow-md border border-gray-200 dark:border-gray-700">
+        <ThemeToggle />
+      </div>
+
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold bg-gradient-to-r from-primary-600 to-primary-400 bg-clip-text text-transparent">
-            T-Desk
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400 mt-2">
-            Criar Nova Conta
+          <img
+            src="/TDESK.png"
+            alt="T-Desk"
+            className="h-14 sm:h-16 w-auto mx-auto mb-3"
+          />
+          <p className="text-gray-600 dark:text-gray-400">
+            Portal do Cliente — Criar Nova Conta
           </p>
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-8">
+        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-6 sm:p-8 border border-gray-100 dark:border-gray-700">
           <div className="flex items-center justify-center mb-6">
             <div className="p-3 bg-primary-100 dark:bg-primary-900/20 rounded-full">
               <UserPlus className="w-6 h-6 text-primary-600 dark:text-primary-400" />
             </div>
           </div>
 
-          <h2 className="text-2xl font-bold text-center mb-6">Registar-se</h2>
+          <h2 className="text-2xl font-bold text-center text-gray-900 dark:text-white mb-6">
+            Registar-se
+          </h2>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {/* Name */}
             <div>
-              <label className="block text-sm font-medium mb-2">Nome Completo</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Nome Completo
+              </label>
               <div className="relative">
                 <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                 <input
                   type="text"
-                  {...register('name', { 
+                  autoComplete="name"
+                  {...register('name', {
                     required: 'Nome é obrigatório',
                     minLength: { value: 3, message: 'Mínimo 3 caracteres' }
                   })}
-                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700"
-                  placeholder="Seu nome"
+                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                  placeholder="O seu nome completo"
                 />
               </div>
               {errors.name && (
@@ -76,19 +94,22 @@ const Register = () => {
 
             {/* Email */}
             <div>
-              <label className="block text-sm font-medium mb-2">Email</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Email
+              </label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                 <input
                   type="email"
-                  {...register('email', { 
+                  autoComplete="email"
+                  {...register('email', {
                     required: 'Email é obrigatório',
                     pattern: {
                       value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
                       message: 'Email inválido'
                     }
                   })}
-                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700"
+                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                   placeholder="seu@email.com"
                 />
               </div>
@@ -99,19 +120,21 @@ const Register = () => {
 
             {/* Password */}
             <div>
-              <label className="block text-sm font-medium mb-2">Senha</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="password"
-                  {...register('password', { 
-                    required: 'Senha é obrigatória',
-                    minLength: { value: 6, message: 'Mínimo 6 caracteres' }
-                  })}
-                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700"
-                  placeholder="••••••••"
-                />
-              </div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Senha
+              </label>
+              <PasswordInput
+                showLockIcon
+                showStrength
+                strengthValue={password || ''}
+                autoComplete="new-password"
+                {...register('password', {
+                  required: 'Senha é obrigatória',
+                  minLength: { value: 6, message: 'Mínimo 6 caracteres' }
+                })}
+                className="py-3"
+                placeholder="••••••••"
+              />
               {errors.password && (
                 <p className="text-red-500 text-sm mt-1">{errors.password.message}</p>
               )}
@@ -119,19 +142,19 @@ const Register = () => {
 
             {/* Confirm Password */}
             <div>
-              <label className="block text-sm font-medium mb-2">Confirmar Senha</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="password"
-                  {...register('confirmPassword', { 
-                    required: 'Confirme a senha',
-                    validate: value => value === password || 'As senhas não coincidem'
-                  })}
-                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700"
-                  placeholder="••••••••"
-                />
-              </div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Confirmar Senha
+              </label>
+              <PasswordInput
+                showLockIcon
+                autoComplete="new-password"
+                {...register('confirmPassword', {
+                  required: 'Confirme a senha',
+                  validate: (value) => value === password || 'As senhas não coincidem'
+                })}
+                className="py-3"
+                placeholder="••••••••"
+              />
               {errors.confirmPassword && (
                 <p className="text-red-500 text-sm mt-1">{errors.confirmPassword.message}</p>
               )}

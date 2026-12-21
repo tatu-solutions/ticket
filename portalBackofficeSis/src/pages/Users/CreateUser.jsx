@@ -116,6 +116,8 @@ const CreateUser = () => {
                 value={formData.password}
                 onChange={handleChange}
                 required
+                showStrength
+                autoComplete="new-password"
                 placeholder="Mínimo 8 caracteres"
                 helperText="A senha deve ter no mínimo 8 caracteres"
               />
@@ -126,6 +128,7 @@ const CreateUser = () => {
                 value={formData.confirmPassword}
                 onChange={handleChange}
                 required
+                autoComplete="new-password"
                 placeholder="Digite a senha novamente"
               />
             </div>

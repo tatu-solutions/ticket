@@ -6,6 +6,7 @@ import { confirmDelete, showSuccess, showError } from '../utils/alerts'
 import Modal from '../components/Modal'
 import CatalogAccessTab from '../components/CatalogAccessTab'
 import UserCatalogAccessTab from '../components/UserCatalogAccessTab'
+import PasswordInput from '../components/PasswordInput'
 
 const ClientDetails = () => {
   const { id } = useParams()
@@ -477,13 +478,13 @@ const ClientDetails = () => {
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Password *</label>
-                      <input
-                        type="password"
+                      <PasswordInput
                         value={userForm.password}
                         onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
                         required
                         minLength={6}
-                        className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+                        showStrength
+                        autoComplete="new-password"
                         placeholder="Mínimo 6 caracteres"
                       />
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Use uma password forte com letras, números e caracteres especiais</p>

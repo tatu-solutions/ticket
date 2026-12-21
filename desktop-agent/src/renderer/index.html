@@ -62,7 +62,16 @@
             
             <div class="form-group">
               <label for="loginPassword">Senha</label>
-              <input type="password" id="loginPassword" placeholder="Digite sua senha" required autocomplete="current-password" />
+              <div class="password-input-wrapper">
+                <input type="password" id="loginPassword" placeholder="Digite a sua senha" required autocomplete="current-password" />
+                <button type="button" id="toggleLoginPasswordBtn" class="password-toggle-btn" aria-label="Mostrar senha" title="Mostrar senha">
+                  <svg id="loginPasswordEyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+              <div id="loginCapsLockWarning" class="caps-lock-warning" style="display: none;">⚠️ Caps Lock está ativado</div>
             </div>
             
             <button type="submit" class="btn btn-primary btn-block" id="loginBtn" style="text-align: center;">

@@ -24,6 +24,7 @@ import { saasAPI } from '../services/api';
 import PaymentMethodSelector from '../components/payments/PaymentMethodSelector';
 import PaymentInstructions from '../components/payments/PaymentInstructions';
 import ThemeToggle from '../components/ThemeToggle';
+import PasswordInput from '../components/PasswordInput';
 import paymentService from '../services/paymentService';
 
 // Input memoizado para evitar perda de foco
@@ -97,17 +98,17 @@ const PasswordStepComponent = memo(({ onSubmit, register, handleSubmit, watchPas
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
+        <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-2">
           Senha *
         </label>
-        <input
+        <PasswordInput
           key="password-input-field"
+          showStrength
+          strengthValue={watchPassword || ''}
           {...register('password', { 
             required: 'Senha é obrigatória',
             minLength: { value: 8, message: 'Mínimo 8 caracteres' }
           })}
-          type="password"
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           placeholder="Digite uma senha segura"
           autoComplete="new-password"
         />
@@ -117,17 +118,15 @@ const PasswordStepComponent = memo(({ onSubmit, register, handleSubmit, watchPas
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
+        <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-2">
           Confirmar Senha *
         </label>
-        <input
+        <PasswordInput
           key="confirm-password-input-field"
           {...register('confirmPassword', { 
             required: 'Confirmação de senha é obrigatória',
             validate: value => value === watchPassword || 'Senhas não coincidem'
           })}
-          type="password"
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           placeholder="Confirme a senha"
           autoComplete="new-password"
         />
@@ -1117,16 +1116,15 @@ const OnboardingNew = () => {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-2">
             Senha *
           </label>
-          <input
+          <PasswordInput
+            showStrength
             {...register('password', { 
               required: 'Senha é obrigatória',
               minLength: { value: 8, message: 'Mínimo 8 caracteres' }
             })}
-            type="password"
-            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             placeholder="Digite uma senha segura"
             autoComplete="new-password"
           />
@@ -1136,15 +1134,13 @@ const OnboardingNew = () => {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-2">
             Confirmar Senha *
           </label>
-          <input
+          <PasswordInput
             {...register('confirmPassword', { 
               required: 'Confirmação de senha é obrigatória'
             })}
-            type="password"
-            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             placeholder="Confirme a senha"
             autoComplete="new-password"
           />

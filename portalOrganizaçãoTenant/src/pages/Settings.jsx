@@ -28,6 +28,7 @@ import EmailTemplatesTab from '../components/settings/EmailTemplatesTab';
 import EmailLogsDnsTab from '../components/settings/EmailLogsDnsTab';
 import EmailAutomationTab from '../components/settings/EmailAutomationTab';
 import BusinessHoursTab from '../components/settings/BusinessHoursTab';
+import PasswordInput from '../components/PasswordInput';
 import ScheduledReportsTab from '../components/settings/ScheduledReportsTab';
 import OmnichannelTab from '../components/settings/OmnichannelTab';
 
@@ -392,15 +393,15 @@ const Settings = () => {
                         ? `API Key (${meta.maskedApiKey} — deixe vazio para manter)`
                         : 'API Key'}
                     </label>
-                    <input
-                      type="password"
+                    <PasswordInput
                       name="apiKey"
                       value={formData.apiKey}
                       onChange={handleChange}
+                      autoComplete="new-password"
                       placeholder={
                         formData.outboundProvider === 'resend' ? 're_xxxxxxxxxxxx' : 'xkeysib-xxxxxxxxxxxx'
                       }
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                      className="py-2"
                     />
                   </div>
                 </div>
@@ -463,13 +464,13 @@ const Settings = () => {
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                         {meta.hasSmtpPassword ? 'Senha SMTP (✓ guardada — vazio para manter)' : 'Senha SMTP'}
                       </label>
-                      <input
-                        type="password"
+                      <PasswordInput
                         name="smtpPassword"
                         value={formData.smtpPassword}
                         onChange={handleChange}
+                        autoComplete="new-password"
                         placeholder="••••••••"
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                        className="py-2"
                       />
                     </div>
                   </div>
@@ -644,12 +645,12 @@ const Settings = () => {
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     {meta.hasImapPassword ? 'Senha IMAP (✓ guardada — vazio para manter)' : 'Senha IMAP'}
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     name="imapPassword"
                     value={formData.imapPassword}
                     onChange={handleChange}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                    autoComplete="new-password"
+                    className="py-2"
                   />
                 </div>
                 <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">

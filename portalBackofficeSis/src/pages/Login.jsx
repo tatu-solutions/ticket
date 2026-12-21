@@ -4,7 +4,8 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '../store/authStore';
 import { authService } from '../services/authService';
 import ThemeToggle from '../components/layout/ThemeToggle';
-import { ArrowLeft, KeyRound, Lock, Mail, Loader2, Eye, EyeOff } from 'lucide-react';
+import { evaluatePasswordStrength } from '../components/common/Input';
+import { ArrowLeft, KeyRound, Lock, Mail, Loader2, Eye, EyeOff, AlertTriangle } from 'lucide-react';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -14,6 +15,7 @@ export default function Login() {
     password: ''
   });
   const [showPassword, setShowPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
 
   // Fluxo de recuperação de senha
   const [showRecovery, setShowRecovery] = useState(false);
@@ -23,8 +25,17 @@ export default function Login() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [recoveryLoading, setRecoveryLoading] = useState(false);
   const [recoveryError, setRecoveryError] = useState('');
+
+  const handleCapsLockEvent = (event) => {
+    if (typeof event.getModifierState === 'function') {
+      setCapsLockOn(Boolean(event.getModifierState('CapsLock')));
+    }
+  };
+
+  const resetPasswordStrength = evaluatePasswordStrength(newPassword);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -196,6 +207,8 @@ export default function Login() {
                       name="password"
                       value={formData.password}
                       onChange={handleChange}
+                      onKeyUp={handleCapsLockEvent}
+                      onKeyDown={handleCapsLockEvent}
                       className="w-full pl-10 pr-11 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                       placeholder="••••••••"
                       autoComplete="current-password"
@@ -203,13 +216,21 @@ export default function Login() {
                     />
                     <button
                       type="button"
+                      tabIndex={-1}
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
                     >
                       {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                     </button>
                   </div>
+                  {capsLockOn && (
+                    <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                      Caps Lock está ativado
+                    </p>
+                  )}
                 </div>
 
                 {/* Botão */}
@@ -321,20 +342,48 @@ export default function Login() {
                         type={showNewPassword ? 'text' : 'password'}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
+                        onKeyUp={handleCapsLockEvent}
+                        onKeyDown={handleCapsLockEvent}
                         minLength={6}
+                        autoComplete="new-password"
                         className="w-full pl-10 pr-11 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                         placeholder="Mínimo 6 caracteres"
                         required
                       />
                       <button
                         type="button"
+                        tabIndex={-1}
                         onClick={() => setShowNewPassword((prev) => !prev)}
                         aria-label={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        title={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
                       >
                         {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                       </button>
                     </div>
+                    {capsLockOn && (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                        <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                        Caps Lock está ativado
+                      </p>
+                    )}
+                    {newPassword && (
+                      <div className="mt-2 space-y-1">
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[1, 2, 3, 4].map((level) => (
+                            <div
+                              key={level}
+                              className={`h-1.5 rounded-full transition-colors ${
+                                resetPasswordStrength.score >= level ? resetPasswordStrength.barColor : 'bg-gray-200 dark:bg-gray-700'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <p className={`text-xs font-medium ${resetPasswordStrength.textColor}`}>
+                          Força da senha: {resetPasswordStrength.label}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -344,14 +393,27 @@ export default function Login() {
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
                       <input
-                        type={showNewPassword ? 'text' : 'password'}
+                        type={showConfirmPassword ? 'text' : 'password'}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
+                        onKeyUp={handleCapsLockEvent}
+                        onKeyDown={handleCapsLockEvent}
                         minLength={6}
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        autoComplete="new-password"
+                        className="w-full pl-10 pr-11 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                         placeholder="Repita a nova senha"
                         required
                       />
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={showConfirmPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        title={showConfirmPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                      >
+                        {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                      </button>
                     </div>
                   </div>
 

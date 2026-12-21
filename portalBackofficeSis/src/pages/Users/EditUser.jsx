@@ -148,6 +148,8 @@ const EditUser = () => {
                 type="password"
                 value={formData.newPassword}
                 onChange={handleChange}
+                showStrength
+                autoComplete="new-password"
                 placeholder="Deixe em branco para manter a senha atual"
                 helperText="Mínimo 8 caracteres"
               />
@@ -157,6 +159,7 @@ const EditUser = () => {
                 type="password"
                 value={formData.confirmPassword}
                 onChange={handleChange}
+                autoComplete="new-password"
                 placeholder="Digite a nova senha novamente"
               />
             </div>

@@ -1,44 +1,48 @@
-# Plano de Implementação — Onda K: Desktop Agent (CSP, HTML/DOM, Dark Mode, Modais Internos & Identidade T-Desk)
+# Plano de Implementação — Onda L: Autenticação, Senhas & Segurança de Entrada (Todos os 5 Apps)
 
 ## 1. Objetivo da Tarefa
-Resolver os bugs estruturais, visuais e de usabilidade do **Desktop Agent (`desktop-agent`)**: corrigir a CSP desatualizada (`localhost:3000`) e remover dependência externa de CDN para `Chart.js` (declarando `chart.js` localmente nas dependências do Electron), eliminar os IDs DOM duplicados (`userName`/`userRole`) e a tag órfã `</header>`, substituir os 7 `confirm()`/`prompt()` nativos bloqueantes por modais internos assíncronos acessíveis, eliminar mais de 100 estilos inline claros hardcoded em `index.html` e `app.js` que quebravam o Modo Escuro, alinhar a paleta primária com **T-Desk Blue (`#2563eb`)**, permitir largura mínima responsiva (`minWidth: 720`) e remover o ficheiro React órfão `RemoteAccessNotification.jsx`.
+Eliminar completamente a fricção de digitar senhas e segredos "às cegas" em todo o ecossistema T-Desk (os 4 portais web + Desktop Agent), adicionando botão **Mostrar/Ocultar senha (`Eye`/`EyeOff`)**, deteção automática de **Caps Lock**, indicador visual de **força da senha** nos ecrãs de criação/redefinição, `ThemeToggle` nos ecrãs de Login/Registo, `autoComplete` correto, tratamento visível de erro em `Register.jsx` e URLs de fallback de produção nos redirecionamentos de contexto.
 
-## 2. Ficheiros a Criar, Alterar e Remover
+## 2. Ficheiros a Criar e Alterar
 
 ### Criar
-- `portalOrganizaçãoTenant/tests/waveKDesktopAgentUx.test.js`
+- `portalOrganizaçãoTenant/src/components/PasswordInput.jsx`
+- `portalClientEmpresa/src/components/PasswordInput.jsx`
+- `portalSaaS/src/components/PasswordInput.jsx`
+- `portalOrganizaçãoTenant/tests/waveLPasswordAndAuthUx.test.js`
 
 ### Alterar
-- `desktop-agent/package.json` — adicionar dependência local `chart.js`, corrigir `publish.owner` de placeholder `your-github-username` para `tatu-solutions`.
-- `desktop-agent/src/main/main.js` — ajustar `minWidth: 720, minHeight: 560` para ativar corretamente os breakpoints responsivos de `styles.css`.
-- `desktop-agent/src/renderer/index.html` —
-  - Corrigir CSP (`connect-src` com `localhost:4003`, `ws://localhost:4003`, `https://*.tatusolutions.com`, `wss://*.tatusolutions.com`, `https://*.t-desk.com`, `wss://*.t-desk.com`; remover CDN `https://cdn.jsdelivr.net` de `script-src`).
-  - Trocar script CDN por `../../node_modules/chart.js/dist/chart.umd.js` (`defer`).
-  - Remover tag órfã `</header>` (linha 210) e renomear IDs duplicados do cabeçalho para `headerUserName` e `headerUserRole`.
-  - Substituir todas as ocorrências hardcoded de `color: #1e293b`, `color: #64748b` e `background: white` pelas variáveis CSS de `themes.css` (`var(--text-primary)`, `var(--text-secondary)`, `var(--bg-primary)`).
-  - Padronizar labels PT-PT (`Utilizador`, `A carregar...`).
-- `desktop-agent/src/renderer/themes.css` — alinhar paleta primária com **T-Desk Blue** (`#2563eb` claro / `#3b82f6` escuro) em vez de roxo legado (`#667eea`) e adicionar estilos acessíveis para os modais internos `.app-dialog-overlay` / `.app-dialog-card`.
-- `desktop-agent/src/renderer/app.js` —
-  - Atualizar `#headerUserName` e `#headerUserRole` em conjunto com `#userName` e `#userRole` (resolvendo o cabeçalho eternamente preso em `"-"`).
-  - Adicionar helpers assíncronos acessíveis `showConfirmDialog()` e `showPromptDialog()` (com suporte a `ESC`, backdrop click, foco automático e Dark Mode).
-  - Substituir todas as 7 chamadas nativas `confirm()` e `prompt()` (`handleLogout`, `resolveTicketBtn`, `reopenTicketBtn`, `linkBtn` com validação de protocolo `http/https`, `clearFailedQueueItems`, `clearAllQueueItems`, `deleteAttachment`).
-  - Substituir todas as cores inline claras hardcoded (`#1e293b`, `#64748b`, `#334155`, `#475569`, `#94a3b8`, `background: white`, `#f8fafc`, `#f1f5f9`, `#e0e7ff`, `#667eea`, `#4c51bf`) pelas variáveis CSS de `themes.css`.
-
-### Remover (Ficheiro React Órfão com 2 `alert()` num Renderer Vanilla JS)
-- `desktop-agent/src/renderer/components/RemoteAccessNotification.jsx`
+- **Portal Backoffice:**
+  - `portalBackofficeSis/src/components/common/Input.jsx` — suporte automático a toggle `Eye`/`EyeOff`, deteção de Caps Lock e prop `showStrength` em qualquer `<Input type="password" />` (cobrindo automaticamente `EmailConfigForm`, `IntegrationSettings`, `CreateUser` e `EditUser`).
+  - `portalBackofficeSis/src/pages/Login.jsx` — adicionar aviso de Caps Lock e indicador de força da senha na redefinição.
+  - `portalBackofficeSis/src/pages/Users/CreateUser.jsx` e `EditUser.jsx` — ativar `showStrength` no campo de nova senha.
+- **Portal Organização:**
+  - `portalOrganizaçãoTenant/src/pages/Login.jsx` — aplicar `PasswordInput` nos 3 campos (Login, Nova Senha com `showStrength`, Confirmar Senha), adicionar `<ThemeToggle />`, `autoComplete` e corrigir fallback `localhost:5174` → `https://tdesk-cliente.tatusolutions.com`.
+  - `portalOrganizaçãoTenant/src/pages/Clients.jsx` — aplicar `PasswordInput` (com `showStrength`) na senha inicial do cliente B2B.
+  - `portalOrganizaçãoTenant/src/pages/Settings.jsx` — aplicar `PasswordInput` em API Key, Senha SMTP e Senha IMAP.
+  - `portalOrganizaçãoTenant/src/components/settings/OmnichannelTab.jsx` — aplicar `PasswordInput` em Bearer Token e Segredo HMAC-SHA256.
+- **Portal Cliente:**
+  - `portalClientEmpresa/src/pages/Login.jsx` — aplicar `PasswordInput` nos 3 campos (Login, Nova Senha com `showStrength`, Confirmar Senha), adicionar `<ThemeToggle />`, `autoComplete` e corrigir fallback `localhost:5173` → `https://tdesk-organizacao.tatusolutions.com`.
+  - `portalClientEmpresa/src/pages/Register.jsx` — aplicar `PasswordInput` (com `showStrength`), adicionar `<ThemeToggle />`, logótipo `/TDESK.png`, `autoComplete` e `toast.error()` visível no `catch`.
+  - `portalClientEmpresa/src/components/organization/UsersTab.jsx` — aplicar `PasswordInput` (com `showStrength`) na senha inicial do utilizador cliente.
+- **Portal SaaS:**
+  - `portalSaaS/src/pages/OnboardingNew.jsx` — aplicar `PasswordInput` (com `showStrength`) nos campos de senha e confirmação da criação de organização.
+- **Desktop Agent:**
+  - `desktop-agent/src/renderer/index.html` — adicionar botão toggle `#toggleLoginPasswordBtn` e aviso `#loginCapsLockWarning` no campo `#loginPassword`.
+  - `desktop-agent/src/renderer/themes.css` — estilizar `.password-input-wrapper`, `.password-toggle-btn` e `.caps-lock-warning`.
+  - `desktop-agent/src/renderer/app.js` — ligar evento de mostrar/ocultar senha e deteção de Caps Lock no login.
 
 ## 3. Estratégia de Testes
-- **Vitest (`portalOrganizaçãoTenant/tests/waveKDesktopAgentUx.test.js`):**
-  1. Verificar CSP corrigida (sem `localhost:3000` nem `cdn.jsdelivr.net`), sem `</header>` órfão, sem IDs duplicados `id="userName"` / `id="userRole"`, e sem cores inline claras `#1e293b`/`#64748b`/`background: white` em `index.html`.
-  2. Verificar zero chamadas nativas `alert`/`confirm`/`prompt` em todo `desktop-agent/src/renderer`.
-  3. Verificar remoção de `RemoteAccessNotification.jsx` e presença de `showConfirmDialog`/`showPromptDialog`, atualização de `headerUserName`/`headerUserRole` e substituição de estilos inline claros em `app.js`.
-  4. Verificar paleta T-Desk Blue (`#2563eb`) e estilos `.app-dialog-overlay` em `themes.css`, `chart.js` em `package.json`, `minWidth: 720` em `main.js`, e validar sintaxe JS de `app.js` (`node --check`).
-- **Validação Completa:** `node --check desktop-agent/src/renderer/app.js`, `node --check desktop-agent/src/main/main.js`, `npm run check` + verificação pós-build `buildChunksIntegrity.test.js`.
+- **Vitest (`portalOrganizaçãoTenant/tests/waveLPasswordAndAuthUx.test.js`):**
+  1. Garantir que 100% dos ficheiros com campos `password` em todos os 4 portais + Desktop Agent possuem toggle Mostrar/Ocultar (`EyeOff` / `PasswordInput` / `Input` com `EyeOff` / `toggleLoginPasswordBtn`) — ZERO campos de senha cegos em todo o ecossistema!
+  2. Verificar `PasswordInput` (Caps Lock, `showStrength`, `aria-label`) nos 3 portais e `Input.jsx` no Backoffice.
+  3. Verificar `ThemeToggle`, `autoComplete`, ausência de fallback `localhost:5173/5174` nos Logins Org/Cliente, e `toast.error` + `/TDESK.png` em `Register.jsx`.
+  4. Verificar sintaxe JS de `desktop-agent/src/renderer/app.js` + `npm run check` + `buildChunksIntegrity.test.js`.
 
 ## 4. Checklist Atómico
-- [ ] Atualizar `desktop-agent/package.json`, `src/main/main.js`, `src/renderer/themes.css` e `src/renderer/index.html`.
-- [ ] Atualizar `desktop-agent/src/renderer/app.js` (header user IDs, `showConfirmDialog`/`showPromptDialog`, substituição dos 7 `confirm`/`prompt` e substituição dos estilos inline claros por variáveis CSS).
-- [ ] Remover `desktop-agent/src/renderer/components/RemoteAccessNotification.jsx`.
-- [ ] Criar suite Vitest `waveKDesktopAgentUx.test.js`.
-- [ ] Validar sintaxe (`node --check`) e executar `npm run check` + integridade pós-build com exit code `0`.
-- [ ] Criar branch `feat/wave-k-desktop-agent-ux`, push, merge em `QaS` e push para deploy.
+- [ ] Criar `PasswordInput.jsx` em Org, Cliente e SaaS e atualizar `Input.jsx` no Backoffice.
+- [ ] Atualizar Logins (Org, Cliente, Backoffice), `Register.jsx`, `OnboardingNew.jsx` e Desktop Agent.
+- [ ] Atualizar `Clients.jsx`, `Settings.jsx`, `OmnichannelTab.jsx`, `UsersTab.jsx`, `CreateUser.jsx` e `EditUser.jsx`.
+- [ ] Criar suite Vitest `waveLPasswordAndAuthUx.test.js`.
+- [ ] Executar validação de sintaxe + `npm run check` + pós-build `buildChunksIntegrity.test.js` com exit code `0`.
+- [ ] Criar branch `feat/wave-l-password-auth-ux`, push, merge em `QaS` e push para deploy.

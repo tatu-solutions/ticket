@@ -5,6 +5,7 @@ import api from '../services/api'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
 import Modal from '../components/Modal'
 import PermissionGate from '../components/PermissionGate'
+import PasswordInput from '../components/PasswordInput'
 
 const Clients = () => {
   const navigate = useNavigate()
@@ -322,12 +323,13 @@ const Clients = () => {
 
                     <div className="max-w-2xl">
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Password *</label>
-                      <input
-                        type="password"
+                      <PasswordInput
                         value={formData.password}
                         onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                         required
-                        className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
+                        showStrength
+                        autoComplete="new-password"
+                        className="py-3 text-base"
                         placeholder="••••••••••••"
                       />
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Esta será a senha inicial do administrador do cliente</p>

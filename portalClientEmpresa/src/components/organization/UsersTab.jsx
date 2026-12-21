@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Plus, Search, Edit, X, Save, UserPlus, Mail, Phone, Shield, ChevronLeft, ChevronRight, Power, KeyRound, Lock } from 'lucide-react'
 import Modal from '../Modal'
+import PasswordInput from '../PasswordInput'
 import Swal from 'sweetalert2'
 import { confirmAction } from '../../utils/alerts'
 import { usePermissions } from '../../hooks/usePermissions'
@@ -903,13 +904,14 @@ const UsersTab = () => {
                         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                           Senha Inicial (Opcional)
                         </label>
-                        <input
-                          type="password"
+                        <PasswordInput
                           value={formData.password}
                           onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                           minLength={6}
+                          showStrength
+                          autoComplete="new-password"
                           placeholder="Mínimo 6 caracteres (ou deixe vazio para gerar automaticamente)"
-                          className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+                          className="py-3"
                         />
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                           Se deixar em branco, uma senha temporária será gerada automaticamente e exibida após a criação.

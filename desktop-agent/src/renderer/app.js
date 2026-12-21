@@ -616,6 +616,39 @@ function setupEventListeners() {
   // Login
   document.getElementById('loginForm').addEventListener('submit', handleLogin);
   document.getElementById('forgotPasswordLink').addEventListener('click', openForgotPassword);
+
+  // Toggle Mostrar/Ocultar senha + deteção de Caps Lock no login
+  const loginPasswordInput = document.getElementById('loginPassword');
+  const toggleLoginPasswordBtn = document.getElementById('toggleLoginPasswordBtn');
+  const loginPasswordEyeIcon = document.getElementById('loginPasswordEyeIcon');
+  const loginCapsLockWarning = document.getElementById('loginCapsLockWarning');
+
+  if (loginPasswordInput && toggleLoginPasswordBtn) {
+    toggleLoginPasswordBtn.addEventListener('click', () => {
+      const willShow = loginPasswordInput.type === 'password';
+      loginPasswordInput.type = willShow ? 'text' : 'password';
+      const label = willShow ? 'Ocultar senha' : 'Mostrar senha';
+      toggleLoginPasswordBtn.setAttribute('aria-label', label);
+      toggleLoginPasswordBtn.setAttribute('title', label);
+      if (loginPasswordEyeIcon) {
+        loginPasswordEyeIcon.innerHTML = willShow
+          ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>'
+          : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+      }
+      loginPasswordInput.focus();
+    });
+
+    const updateCapsLockState = (event) => {
+      if (!loginCapsLockWarning) return;
+      const isCapsOn = typeof event.getModifierState === 'function' && event.getModifierState('CapsLock');
+      loginCapsLockWarning.style.display = isCapsOn ? 'flex' : 'none';
+    };
+    loginPasswordInput.addEventListener('keydown', updateCapsLockState);
+    loginPasswordInput.addEventListener('keyup', updateCapsLockState);
+    loginPasswordInput.addEventListener('blur', () => {
+      if (loginCapsLockWarning) loginCapsLockWarning.style.display = 'none';
+    });
+  }
   
   // Navegação
   document.querySelectorAll('.nav-item').forEach(item => {
