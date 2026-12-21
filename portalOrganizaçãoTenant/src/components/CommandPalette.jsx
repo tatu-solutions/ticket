@@ -58,8 +58,16 @@ const CommandPalette = () => {
       }
     };
 
+    const onOpenPalette = () => {
+      setOpen(true);
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('tdesk:open-command-palette', onOpenPalette);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('tdesk:open-command-palette', onOpenPalette);
+    };
   }, []);
 
   const filtered = useMemo(() => {

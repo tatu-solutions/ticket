@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import api, { ticketService } from '../services/api'
 import { Plus, Search, Filter, Eye, User, X, LayoutGrid, FileDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, PhoneCall, CheckSquare } from 'lucide-react'
@@ -22,6 +22,7 @@ const Tickets = () => {
   const [loading, setLoading] = useState(true)
   const [showMyTickets, setShowMyTickets] = useState(false)
   const [showExportMenu, setShowExportMenu] = useState(false)
+  const exportMenuRef = useRef(null)
   const [activeFilters, setActiveFilters] = useState({})
   const [savedSearches, setSavedSearches] = useState([])
   const [ticketOriginFilter, setTicketOriginFilter] = useState('all') // 'all', 'catalog', 'manual'
@@ -37,11 +38,40 @@ const Tickets = () => {
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search)
     const unassigned = searchParams.get('unassigned')
+    const status = searchParams.get('status')
+    const origin = searchParams.get('origin')
 
-    if (unassigned === 'true') {
-      setActiveFilters(prev => ({ ...prev, assigneeId: 'null' }))
+    if (unassigned === 'true' || status) {
+      setActiveFilters((prev) => ({
+        ...prev,
+        ...(unassigned === 'true' ? { assigneeId: 'null' } : {}),
+        ...(status ? { status } : {}),
+      }))
+    }
+
+    if (origin === 'assigned' || origin === 'catalog' || origin === 'all') {
+      setTicketOriginFilter(origin)
     }
   }, [location.search])
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
+        setShowExportMenu(false)
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setShowExportMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
 
   useEffect(() => {
     loadData()
@@ -376,84 +406,58 @@ const Tickets = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Tickets</h1>
-          <p className="text-gray-600 dark:text-gray-400 mt-1">
-            Gerencie todos os tickets e solicitações
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">Tickets</h1>
+          <p className="text-gray-600 dark:text-gray-400 mt-1 text-sm sm:text-base">
+            Gerir todos os tickets e solicitações da organização
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Origin Filter Toggle */}
-          <div className="flex items-center bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
-            <button
-              onClick={() => handleOriginFilterChange('all')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
-                ticketOriginFilter === 'all'
-                  ? 'bg-white dark:bg-gray-600 text-primary-600 dark:text-primary-400 shadow-sm'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-              title="Mostrar todos os tickets"
-            >
-              Todos
-            </button>
-            <button
-              onClick={() => handleOriginFilterChange('catalog')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
-                ticketOriginFilter === 'catalog'
-                  ? 'bg-white dark:bg-gray-600 text-primary-600 dark:text-primary-400 shadow-sm'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-              title="Apenas solicitações de serviço do catálogo"
-            >
-              Solicitações
-            </button>
-            <button
-              onClick={() => handleOriginFilterChange('assigned')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
-                ticketOriginFilter === 'assigned'
-                  ? 'bg-white dark:bg-gray-600 text-primary-600 dark:text-primary-400 shadow-sm'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-              }`}
-              title="Tickets atribuídos a mim"
-            >
-              Atribuídos a Mim
-            </button>
-          </div>
 
+        {/* Hierarquia limpa de ações */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => { setShowMyTickets(!showMyTickets); setCurrentPage(1); }}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${showMyTickets
-              ? 'bg-primary-600 text-white hover:bg-primary-700'
-              : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-              }`}
+            type="button"
+            onClick={() => navigate('/tickets/kanban')}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium whitespace-nowrap transition-colors"
+            title="Visualização Kanban"
           >
-            <User className="w-4 h-4 shrink-0" />
-            Meus Tickets
+            <LayoutGrid className="w-4 h-4 shrink-0" />
+            Kanban
           </button>
 
           {/* Export Menu */}
-          <div className="relative">
+          <div className="relative" ref={exportMenuRef}>
             <button
-              onClick={() => setShowExportMenu(!showExportMenu)}
-              className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
+              type="button"
+              onClick={() => setShowExportMenu((prev) => !prev)}
+              aria-expanded={showExportMenu}
+              aria-haspopup="menu"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium whitespace-nowrap transition-colors"
               title="Exportar Tickets"
             >
               <FileDown className="w-4 h-4 shrink-0" />
               Exportar
             </button>
             {showExportMenu && (
-              <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-10">
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-20 overflow-hidden"
+              >
                 <button
+                  type="button"
+                  role="menuitem"
                   onClick={handleExportCSV}
-                  className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-t-lg transition-colors flex items-center gap-2"
+                  className="w-full px-4 py-2.5 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center gap-2"
                 >
                   <FileDown className="w-4 h-4" />
                   Exportar como CSV
                 </button>
                 <button
+                  type="button"
+                  role="menuitem"
                   onClick={handleExportPDF}
-                  className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-b-lg transition-colors flex items-center gap-2"
+                  className="w-full px-4 py-2.5 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center gap-2"
                 >
                   <FileDown className="w-4 h-4" />
                   Exportar como PDF
@@ -462,33 +466,92 @@ const Tickets = () => {
             )}
           </div>
 
-          <button
-            onClick={() => navigate('/tickets/kanban')}
-            className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
-            title="Visualização Kanban"
-          >
-            <LayoutGrid className="w-4 h-4 shrink-0" />
-            Kanban
-          </button>
           <PermissionGate permission="tickets.create">
             <button
+              type="button"
               onClick={() => setShowAssistedModal(true)}
-              className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-sm font-medium whitespace-nowrap transition-colors"
               title="Abrir ticket em nome de um utilizador cliente (telefone/presencial)"
             >
               <PhoneCall className="w-4 h-4 shrink-0" />
               Em Nome de Cliente
             </button>
           </PermissionGate>
+
           <PermissionGate permission="tickets.create">
             <button
+              type="button"
               onClick={() => navigate('/tickets/new')}
-              className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors shadow-sm"
             >
               <Plus className="w-4 h-4 shrink-0" />
               Novo Ticket
             </button>
           </PermissionGate>
+        </div>
+      </div>
+
+      {/* Quick Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setShowMyTickets(false)
+              handleOriginFilterChange('all')
+            }}
+            className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+              ticketOriginFilter === 'all' && !showMyTickets
+                ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            Todos
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMyTickets(false)
+              handleOriginFilterChange('catalog')
+            }}
+            className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+              ticketOriginFilter === 'catalog' && !showMyTickets
+                ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            Solicitações
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMyTickets(false)
+              handleOriginFilterChange('assigned')
+            }}
+            className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+              ticketOriginFilter === 'assigned' && !showMyTickets
+                ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            Atribuídos a Mim
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTicketOriginFilter('all')
+              setShowMyTickets((prev) => !prev)
+              setCurrentPage(1)
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+              showMyTickets
+                ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            <User className="w-3.5 h-3.5 shrink-0" />
+            Criados por Mim
+          </button>
         </div>
       </div>
 

@@ -186,7 +186,7 @@ const AttachmentViewer = ({ attachment, ticketId, onDownload, onClose }) => {
 
       case 'text':
         return (
-          <div className="h-full overflow-auto p-6 bg-white">
+          <div className="h-full overflow-auto p-6 bg-white dark:bg-gray-900">
             <iframe
               src={fileUrl}
               className="w-full h-full border-0"
