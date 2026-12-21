@@ -1,10 +1,47 @@
 import { useMemo, useRef, useCallback, useEffect } from 'react';
 import ReactQuill from 'react-quill';
+import toast from 'react-hot-toast';
 import 'react-quill/dist/quill.snow.css';
 
-const RichTextEditor = ({ value, onChange, placeholder = 'Escreva o conteúdo...', minHeight = '300px' }) => {
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
+
+const RichTextEditor = ({
+  value,
+  onChange,
+  placeholder = 'Escreva o conteúdo...',
+  minHeight = '300px',
+  className = '',
+  onSubmitShortcut,
+}) => {
   const quillRef = useRef(null);
-  
+  const submitShortcutRef = useRef(onSubmitShortcut);
+
+  useEffect(() => {
+    submitShortcutRef.current = onSubmitShortcut;
+  }, [onSubmitShortcut]);
+
+  const insertImageFile = useCallback((file, fromPaste = false) => {
+    if (!file) return;
+    if (file.size > MAX_IMAGE_SIZE_BYTES) {
+      toast.error('Imagem muito grande. Máximo 5MB.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const quill = quillRef.current?.getEditor();
+      if (quill) {
+        const range = quill.getSelection(true) || { index: quill.getLength() };
+        quill.insertEmbed(range.index, 'image', e.target.result);
+        quill.setSelection(range.index + 1);
+        if (fromPaste) {
+          toast.success('Imagem colada no editor', { duration: 1500 });
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+  }, []);
+
   // Suprimir warnings conhecidos do ReactQuill
   useEffect(() => {
     const originalError = console.error;
@@ -24,7 +61,44 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Escreva o conteúdo...
       console.error = originalError;
     };
   }, []);
-  
+
+  // Suporte a Ctrl+V (colar screenshot) e Ctrl+Enter (enviar resposta)
+  useEffect(() => {
+    const quill = quillRef.current?.getEditor?.();
+    const root = quill?.root;
+    if (!root) return undefined;
+
+    const handlePaste = (event) => {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            event.preventDefault();
+            insertImageFile(file, true);
+            return;
+          }
+        }
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && submitShortcutRef.current) {
+        event.preventDefault();
+        submitShortcutRef.current();
+      }
+    };
+
+    root.addEventListener('paste', handlePaste);
+    root.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      root.removeEventListener('paste', handlePaste);
+      root.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [insertImageFile]);
+
   // Usar callback para evitar re-renders desnecessários
   const handleChange = useCallback((content) => {
     onChange(content);
@@ -56,19 +130,9 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Escreva o conteúdo...
           input.click();
 
           input.onchange = async () => {
-            const file = input.files[0];
+            const file = input.files?.[0];
             if (file) {
-              // Converter para base64 para preview local
-              const reader = new FileReader();
-              reader.onload = (e) => {
-                const quill = quillRef.current?.getEditor();
-                if (quill) {
-                  const range = quill.getSelection(true);
-                  quill.insertEmbed(range.index, 'image', e.target.result);
-                  quill.setSelection(range.index + 1);
-                }
-              };
-              reader.readAsDataURL(file);
+              insertImageFile(file, false);
             }
           };
         }
@@ -77,7 +141,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Escreva o conteúdo...
     clipboard: {
       matchVisual: false
     }
-  }), []);
+  }), [insertImageFile]);
 
   // Formatos suportados
   const formats = [
@@ -92,7 +156,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Escreva o conteúdo...
   ];
 
   return (
-    <div className="rich-text-editor">
+    <div className={`rich-text-editor ${className}`}>
       <style>{`
         .rich-text-editor .ql-container {
           min-height: ${minHeight};

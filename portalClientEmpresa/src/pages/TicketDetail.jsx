@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ticketService } from '../services/api'
-import { ArrowLeft, Clock, User, MessageSquare, Send, Paperclip, Download, FileText, Eye, CheckCircle2, XCircle, Ban, AlertCircle, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Clock, User, MessageSquare, Send, Paperclip, Download, FileText, Eye, CheckCircle2, XCircle, Ban, AlertCircle, RefreshCw, Copy, Check, Link2, Loader2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
@@ -13,6 +13,13 @@ import AttachmentViewer from '../components/AttachmentViewer'
 import TicketResolutionPanel from '../components/TicketResolutionPanel'
 import sanitizeHtml from '../utils/sanitizeHtml'
 
+const hasCommentContent = (html) => {
+  if (!html || typeof html !== 'string') return false
+  if (html === '<p><br></p>') return false
+  if (/<img\b/i.test(html)) return true
+  return html.replace(/<[^>]*>/g, '').trim().length > 0
+}
+
 const TicketDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -21,19 +28,61 @@ const TicketDetail = () => {
   const [loadError, setLoadError] = useState(null)
   const [comment, setComment] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [copiedField, setCopiedField] = useState(null)
   const [attachments, setAttachments] = useState([])
   const [commentAttachments, setCommentAttachments] = useState([])
   const [uploadResetKey, setUploadResetKey] = useState(0)
   const [viewingAttachment, setViewingAttachment] = useState(null)
   const [cancelling, setCancelling] = useState(false)
+  const copyTimeoutRef = useRef(null)
 
   useEffect(() => {
-    loadTicket()
+    loadTicket(true)
     loadAttachments()
   }, [id])
 
-  const loadTicket = async () => {
-    setLoading(true)
+  useEffect(() => () => {
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
+  }, [])
+
+  // Proteção contra fecho acidental com rascunho ou anexos não enviados
+  const hasUnsavedDraft = hasCommentContent(comment) || commentAttachments.length > 0
+  useEffect(() => {
+    if (!hasUnsavedDraft) return undefined
+    const handleBeforeUnload = (event) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [hasUnsavedDraft])
+
+  const handleCopyText = async (text, field, successMessage) => {
+    if (!text) return
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
+      setCopiedField(field)
+      toast.success(successMessage, { duration: 1800 })
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
+      copyTimeoutRef.current = setTimeout(() => setCopiedField(null), 2000)
+    } catch {
+      toast.error('Não foi possível copiar para a área de transferência')
+    }
+  }
+
+  const loadTicket = async (showLoader = false) => {
+    if (showLoader) setLoading(true)
     setLoadError(null)
     try {
       const data = await ticketService.getById(id)
@@ -85,10 +134,11 @@ const TicketDetail = () => {
   }
 
   const handleAddComment = async (e) => {
-    e.preventDefault()
-    
-    // Validar se há comentário ou anexos (verificar HTML vazio)
-    const isCommentEmpty = !comment || comment.trim() === '' || comment === '<p><br></p>'
+    e?.preventDefault?.()
+    if (submitting) return
+
+    // Validar se há comentário ou anexos (suporta imagem colada sem texto)
+    const isCommentEmpty = !hasCommentContent(comment)
     if (isCommentEmpty && commentAttachments.length === 0) {
       toast.error('Adicione uma resposta ou anexo')
       return
@@ -219,8 +269,39 @@ const TicketDetail = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="A carregar detalhes do ticket">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="w-9 h-9 rounded-lg bg-gray-200 dark:bg-gray-700" />
+          <div className="space-y-2 flex-1">
+            <div className="flex items-center gap-3">
+              <div className="h-7 w-44 rounded-md bg-gray-200 dark:bg-gray-700" />
+              <div className="h-6 w-24 rounded-full bg-gray-200 dark:bg-gray-700" />
+            </div>
+            <div className="h-4 w-72 rounded-md bg-gray-200 dark:bg-gray-700" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-6">
+            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-3">
+              <div className="h-5 w-32 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-full rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-5/6 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-2/3 rounded bg-gray-200 dark:bg-gray-700" />
+            </div>
+            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-4">
+              <div className="h-5 w-48 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-24 w-full rounded-lg bg-gray-200 dark:bg-gray-700" />
+              <div className="h-32 w-full rounded-lg bg-gray-200 dark:bg-gray-700" />
+            </div>
+          </div>
+          <div className="space-y-6">
+            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-3">
+              <div className="h-5 w-28 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-full rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-3/4 rounded bg-gray-200 dark:bg-gray-700" />
+            </div>
+          </div>
+        </div>
       </div>
     )
   }
@@ -242,7 +323,7 @@ const TicketDetail = () => {
             <button
               type="button"
               onClick={() => {
-                loadTicket()
+                loadTicket(true)
                 loadAttachments()
               }}
               className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium transition-colors"
@@ -283,9 +364,37 @@ const TicketDetail = () => {
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-3 mb-2">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
             <h1 className="text-2xl font-bold">{ticket.ticketNumber}</h1>
             {getStatusBadge(ticket)}
+            <button
+              type="button"
+              onClick={() => handleCopyText(ticket.ticketNumber, 'number', `Número ${ticket.ticketNumber} copiado!`)}
+              aria-label="Copiar número do ticket"
+              title="Copiar número do ticket"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            >
+              {copiedField === 'number' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{copiedField === 'number' ? 'Copiado' : 'Copiar #'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCopyText(window.location.href, 'link', 'Link do ticket copiado!')}
+              aria-label="Copiar link do ticket"
+              title="Copiar link direto deste ticket"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            >
+              {copiedField === 'link' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Link2 className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{copiedField === 'link' ? 'Link copiado' : 'Copiar link'}</span>
+            </button>
           </div>
           <p className="text-gray-600 dark:text-gray-400">{ticket.subject}</p>
         </div>
@@ -549,12 +658,10 @@ const TicketDetail = () => {
                   <RichTextEditor
                     value={comment}
                     onChange={setComment}
+                    onSubmitShortcut={handleAddComment}
                     placeholder="Digite sua resposta ou informações adicionais...
 
-Você pode usar formatação para:
-• Destacar informações importantes em negrito
-• Organizar passos em listas
-• Adicionar links úteis"
+Dica: pode colar capturas de ecrã diretamente com Ctrl+V e enviar com Ctrl+Enter."
                   />
                 </div>
 
@@ -569,14 +676,24 @@ Você pode usar formatação para:
                   />
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-gray-100 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded">Ctrl</kbd>
+                    +
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-gray-100 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded">Enter</kbd>
+                    {' '}para enviar •{' '}
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-gray-100 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded">Ctrl</kbd>
+                    +
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-gray-100 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded">V</kbd>
+                    {' '}para colar print
+                  </p>
                   <button
                     type="submit"
-                    disabled={((!comment || comment === '<p><br></p>') && commentAttachments.length === 0) || submitting}
-                    className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-6 py-2 rounded-lg font-medium transition-colors disabled:opacity-50"
+                    disabled={(!hasCommentContent(comment) && commentAttachments.length === 0) || submitting}
+                    className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-6 py-2 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <Send className="w-4 h-4" />
-                    {submitting ? 'Enviando...' : (commentAttachments.length > 0 && !comment.trim() ? 'Enviar Anexos' : 'Enviar Resposta')}
+                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    {submitting ? 'A enviar...' : (commentAttachments.length > 0 && !hasCommentContent(comment) ? 'Enviar Anexos' : 'Enviar Resposta')}
                   </button>
                 </div>
               </form>

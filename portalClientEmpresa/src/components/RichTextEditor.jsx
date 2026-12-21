@@ -4,8 +4,39 @@ import toast from 'react-hot-toast';
 import 'react-quill/dist/quill.snow.css';
 import './RichTextEditor.css';
 
-const RichTextEditor = ({ value, onChange, placeholder, className = '' }) => {
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
+
+const RichTextEditor = ({ value, onChange, placeholder, className = '', onSubmitShortcut }) => {
   const quillRef = useRef(null);
+  const submitShortcutRef = useRef(onSubmitShortcut);
+
+  useEffect(() => {
+    submitShortcutRef.current = onSubmitShortcut;
+  }, [onSubmitShortcut]);
+
+  const insertImageFile = useCallback((file, fromPaste = false) => {
+    if (!file) return;
+    // Verificar tamanho (max 5MB)
+    if (file.size > MAX_IMAGE_SIZE_BYTES) {
+      toast.error('Imagem muito grande. Máximo 5MB.');
+      return;
+    }
+
+    // Converter para base64
+    const reader = new FileReader();
+    reader.onload = () => {
+      const quill = quillRef.current?.getEditor();
+      if (quill) {
+        const range = quill.getSelection(true) || { index: quill.getLength() };
+        quill.insertEmbed(range.index, 'image', reader.result);
+        quill.setSelection(range.index + 1);
+        if (fromPaste) {
+          toast.success('Imagem colada no editor', { duration: 1500 });
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+  }, []);
 
   // Suprimir warnings conhecidos do ReactQuill
   useEffect(() => {
@@ -27,6 +58,43 @@ const RichTextEditor = ({ value, onChange, placeholder, className = '' }) => {
     };
   }, []);
 
+  // Suporte a Ctrl+V (colar screenshot) e Ctrl+Enter (enviar resposta)
+  useEffect(() => {
+    const quill = quillRef.current?.getEditor?.();
+    const root = quill?.root;
+    if (!root) return undefined;
+
+    const handlePaste = (event) => {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            event.preventDefault();
+            insertImageFile(file, true);
+            return;
+          }
+        }
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && submitShortcutRef.current) {
+        event.preventDefault();
+        submitShortcutRef.current();
+      }
+    };
+
+    root.addEventListener('paste', handlePaste);
+    root.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      root.removeEventListener('paste', handlePaste);
+      root.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [insertImageFile]);
+
   // Handler para inserir imagem
   const imageHandler = useCallback(() => {
     const input = document.createElement('input');
@@ -35,28 +103,12 @@ const RichTextEditor = ({ value, onChange, placeholder, className = '' }) => {
     input.click();
 
     input.onchange = async () => {
-      const file = input.files[0];
+      const file = input.files?.[0];
       if (file) {
-        // Verificar tamanho (max 5MB)
-        if (file.size > 5 * 1024 * 1024) {
-          toast.error('Imagem muito grande. Máximo 5MB.');
-          return;
-        }
-
-        // Converter para base64
-        const reader = new FileReader();
-        reader.onload = () => {
-          const quill = quillRef.current?.getEditor();
-          if (quill) {
-            const range = quill.getSelection(true);
-            quill.insertEmbed(range.index, 'image', reader.result);
-            quill.setSelection(range.index + 1);
-          }
-        };
-        reader.readAsDataURL(file);
+        insertImageFile(file, false);
       }
     };
-  }, []);
+  }, [insertImageFile]);
 
   // Configuração da toolbar com imagem
   const modules = useMemo(() => ({

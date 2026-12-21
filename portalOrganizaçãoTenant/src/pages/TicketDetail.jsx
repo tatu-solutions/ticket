@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { ticketService } from '../services/api'
 import api from '../services/api'
-import { ArrowLeft, Clock, User, Building2, Tag, UserPlus, Paperclip, Download, Trash2, FileText, Mail, Phone, GitMerge, ArrowRightLeft, FolderKanban, CheckSquare, ExternalLink, Eye, CheckCircle2, XCircle, ThumbsUp, ThumbsDown, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, Clock, User, Building2, Tag, UserPlus, Paperclip, Download, Trash2, FileText, Mail, Phone, GitMerge, ArrowRightLeft, FolderKanban, CheckSquare, ExternalLink, Eye, CheckCircle2, XCircle, ThumbsUp, ThumbsDown, ShieldAlert, Copy, Check, Link2, Lock, Globe, Loader2, RefreshCw, AlertCircle, Send } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 import toast from 'react-hot-toast'
@@ -44,6 +44,13 @@ const sanitizeTicketHtml = (html) => {
     .replace(/(href|src)\s*=\s*(['"])\s*javascript:[^'"]*\2/gi, '$1="#"')
 }
 
+const hasCommentContent = (html) => {
+  if (!html || typeof html !== 'string') return false
+  if (html === '<p><br></p>') return false
+  if (/<img\b/i.test(html)) return true
+  return html.replace(/<[^>]*>/g, '').trim().length > 0
+}
+
 const TicketDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -53,8 +60,11 @@ const TicketDetail = () => {
   const [ticket, setTicket] = useState(null)
   const [activeViewers, setActiveViewers] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
   const [comment, setComment] = useState('')
   const [isInternal, setIsInternal] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [copiedField, setCopiedField] = useState(null)
   const [attachments, setAttachments] = useState([])
   const [ticketAttachments, setTicketAttachments] = useState([])
   const [commentsAttachments, setCommentsAttachments] = useState([])
@@ -65,6 +75,7 @@ const TicketDetail = () => {
   const [viewingAttachment, setViewingAttachment] = useState(null)
   const [approvalModal, setApprovalModal] = useState({ open: false, action: 'approve', comments: '', submitting: false })
   const fileUploadRef = useRef(null)
+  const copyTimeoutRef = useRef(null)
   
   // Permissões baseadas em RBAC (alinhadas com permissões reais dos seeds e aliases)
   const canAssignTicket = hasPermission('tickets.assign') || hasPermission('tickets.assign_all') || hasPermission('tickets.assign_team') || hasPermission('tickets.assign_self') || hasPermission('tickets.update')
@@ -78,9 +89,49 @@ const TicketDetail = () => {
   const canViewClientHistory = hasPermission('tickets.view') || hasPermission('tickets.read')
 
   useEffect(() => {
-    loadTicket()
+    loadTicket(true)
     loadAttachments()
   }, [id])
+
+  useEffect(() => () => {
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
+  }, [])
+
+  // Proteção contra fecho acidental quando existe rascunho ou anexos por enviar
+  const hasUnsavedDraft = hasCommentContent(comment) || commentAttachments.length > 0
+  useEffect(() => {
+    if (!hasUnsavedDraft) return undefined
+    const handleBeforeUnload = (event) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [hasUnsavedDraft])
+
+  const handleCopyText = async (text, field, successMessage) => {
+    if (!text) return
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
+      setCopiedField(field)
+      toast.success(successMessage, { duration: 1800 })
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
+      copyTimeoutRef.current = setTimeout(() => setCopiedField(null), 2000)
+    } catch {
+      toast.error('Não foi possível copiar para a área de transferência')
+    }
+  }
 
   // Deteção de Colisão de Agentes em tempo real via Socket.IO (Onda 10)
   useEffect(() => {
@@ -105,12 +156,17 @@ const TicketDetail = () => {
     const hasText = Boolean(comment && comment.trim() && comment !== '<p><br></p>')
     emitTyping(id, hasText)
   }, [comment, id, isConnected])
-  const loadTicket = async () => {
+  const loadTicket = async (showLoader = false) => {
+    if (showLoader) setLoading(true)
+    setLoadError(null)
     try {
       const data = await ticketService.getById(id)
       setTicket(data.ticket)
     } catch (error) {
       console.error('Erro ao carregar ticket:', error)
+      const message = error.response?.data?.error || error.response?.data?.message || 'Não foi possível carregar os detalhes do ticket.'
+      setLoadError(message)
+      toast.error('Erro ao carregar ticket. Tente novamente.')
     } finally {
       setLoading(false)
     }
@@ -128,11 +184,12 @@ const TicketDetail = () => {
   }
 
   const handleAddComment = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.()
+    if (submitting || !ticket) return
 
-    // Validar se há comentário ou anexos (verificar HTML vazio)
-    const isCommentEmpty = !comment || comment.trim() === '' || comment === '<p><br></p>'
-    
+    // Validar se há comentário ou anexos (suporta também imagem colada sem texto)
+    const isCommentEmpty = !hasCommentContent(comment)
+
     // ✅ PERMITIR: Comentário sem anexo, Anexo sem comentário, ou Ambos
     if (isCommentEmpty && commentAttachments.length === 0) {
       toast.error('Adicione um comentário ou anexo')
@@ -140,22 +197,23 @@ const TicketDetail = () => {
     }
 
     // Validar se ticket está concluído
-    const isTicketClosed = ['fechado', 'resolvido'].includes(ticket.status);
+    const isTicketClosed = ['fechado', 'resolvido'].includes(ticket.status)
     if (isTicketClosed) {
-      toast.error('Não é possível adicionar comentários em ticket concluído');
-      return;
+      toast.error('Não é possível adicionar comentários em ticket concluído')
+      return
     }
 
     // Validar se ticket está atribuído (apenas para staff da organização E apenas se for adicionar comentário)
-    const isAgent = ORG_STAFF_ROLES.includes(user?.role);
-    const isTicketAssigned = ticket.assigneeId !== null && ticket.assigneeId !== undefined;
-    
+    const isAgent = ORG_STAFF_ROLES.includes(user?.role)
+    const isTicketAssigned = ticket.assigneeId !== null && ticket.assigneeId !== undefined
+
     // ✅ CORREÇÃO: Só exigir atribuição se for adicionar COMENTÁRIO (não apenas anexo)
     if (isAgent && !isTicketAssigned && !isCommentEmpty) {
-      toast.error('Ticket deve ser atribuído antes de adicionar comentários');
-      return;
+      toast.error('Ticket deve ser atribuído antes de adicionar comentários')
+      return
     }
 
+    setSubmitting(true)
     try {
       let commentId = null
 
@@ -171,14 +229,14 @@ const TicketDetail = () => {
       }
 
       // ✅ IMPORTANTE: Recarregar ticket e anexos APÓS salvar tudo
-      await loadTicket()
+      await loadTicket(false)
       await loadAttachments()
 
       // Limpar formulário
       setComment('')
       setIsInternal(false)
       setCommentAttachments([])
-      
+
       // Limpar o componente de upload
       if (fileUploadRef.current) {
         fileUploadRef.current.reset()
@@ -186,9 +244,9 @@ const TicketDetail = () => {
 
       // Mensagens de sucesso mais claras
       if (!isCommentEmpty && commentAttachments.length > 0) {
-        toast.success('Comentário e anexos adicionados com sucesso')
+        toast.success(isInternal ? 'Nota interna e anexos guardados com sucesso' : 'Resposta e anexos enviados com sucesso')
       } else if (!isCommentEmpty) {
-        toast.success('Comentário adicionado com sucesso')
+        toast.success(isInternal ? 'Nota interna guardada com sucesso' : 'Resposta enviada com sucesso')
       } else {
         toast.success('Anexos adicionados com sucesso')
       }
@@ -196,6 +254,8 @@ const TicketDetail = () => {
       console.error('Erro ao adicionar comentário:', error)
       const errorMsg = error.response?.data?.error || 'Erro ao adicionar comentário/anexos'
       toast.error(errorMsg)
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -242,8 +302,47 @@ const TicketDetail = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="A carregar detalhes do ticket">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-9 h-9 rounded-lg bg-gray-200 dark:bg-gray-700" />
+            <div className="space-y-2">
+              <div className="h-7 w-48 rounded-md bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-72 rounded-md bg-gray-200 dark:bg-gray-700" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <div className="h-9 w-24 rounded-lg bg-gray-200 dark:bg-gray-700" />
+            <div className="h-9 w-24 rounded-lg bg-gray-200 dark:bg-gray-700" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-6">
+            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-3">
+              <div className="h-5 w-32 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-full rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-5/6 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-2/3 rounded bg-gray-200 dark:bg-gray-700" />
+            </div>
+            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-4">
+              <div className="h-5 w-40 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-24 w-full rounded-lg bg-gray-200 dark:bg-gray-700" />
+              <div className="h-36 w-full rounded-lg bg-gray-200 dark:bg-gray-700" />
+            </div>
+          </div>
+          <div className="space-y-6">
+            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-3">
+              <div className="h-5 w-28 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-full rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-4/5 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-4 w-3/4 rounded bg-gray-200 dark:bg-gray-700" />
+            </div>
+            <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-3">
+              <div className="h-5 w-36 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-10 w-full rounded-lg bg-gray-200 dark:bg-gray-700" />
+            </div>
+          </div>
+        </div>
       </div>
     )
   }
@@ -280,23 +379,89 @@ const TicketDetail = () => {
   }
 
   if (!ticket) {
-    return <div>Ticket não encontrado</div>
+    return (
+      <div className="flex items-center justify-center min-h-[320px]">
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-8 max-w-md w-full text-center space-y-4 shadow-sm">
+          <AlertCircle className="w-12 h-12 text-red-500 mx-auto" />
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              {loadError ? 'Erro ao carregar ticket' : 'Ticket não encontrado'}
+            </h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+              {loadError || 'O ticket solicitado não foi encontrado ou não está disponível no momento.'}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                loadTicket(true)
+                loadAttachments()
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/tickets')}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Voltar aos tickets
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 min-w-0">
           <button
             onClick={() => navigate(-1)}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
+            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg shrink-0"
             title="Voltar"
+            aria-label="Voltar"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div>
-            <h1 className="text-2xl font-bold">{ticket.ticketNumber}</h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold">{ticket.ticketNumber}</h1>
+              <button
+                type="button"
+                onClick={() => handleCopyText(ticket.ticketNumber, 'number', `Número ${ticket.ticketNumber} copiado!`)}
+                aria-label="Copiar número do ticket"
+                title="Copiar número do ticket"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+              >
+                {copiedField === 'number' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">{copiedField === 'number' ? 'Copiado' : 'Copiar #'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCopyText(window.location.href, 'link', 'Link do ticket copiado!')}
+                aria-label="Copiar link do ticket"
+                title="Copiar link direto deste ticket"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+              >
+                {copiedField === 'link' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Link2 className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">{copiedField === 'link' ? 'Link copiado' : 'Copiar link'}</span>
+              </button>
+            </div>
             <p className="text-gray-600 dark:text-gray-400">{ticket.subject}</p>
           </div>
         </div>
@@ -559,67 +724,140 @@ const TicketDetail = () => {
                 return null;
               })()}
 
-              {/* Template Selector */}
-              {canUseTemplates && (
-                <TemplateSelector onSelect={(content) => setComment(comment + content)} />
-              )}
+              {/* Seletor visual seguro: Resposta Pública vs Nota Interna */}
+              <div
+                className={`rounded-xl p-4 space-y-4 transition-colors ${
+                  isInternal
+                    ? 'bg-amber-50/80 dark:bg-amber-900/20 border-2 border-amber-400 dark:border-amber-600'
+                    : 'bg-gray-50/60 dark:bg-gray-900/20 border border-gray-200 dark:border-gray-700'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex rounded-lg bg-white dark:bg-gray-800 p-1 border border-gray-200 dark:border-gray-700 shadow-sm" role="tablist" aria-label="Tipo de resposta">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={!isInternal}
+                      onClick={() => setIsInternal(false)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
+                        !isInternal
+                          ? 'bg-primary-600 text-white shadow-sm'
+                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                      }`}
+                    >
+                      <Globe className="w-4 h-4" />
+                      Resposta Pública
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isInternal}
+                      onClick={() => setIsInternal(true)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
+                        isInternal
+                          ? 'bg-amber-600 text-white shadow-sm'
+                          : 'text-gray-600 dark:text-gray-300 hover:bg-amber-50 dark:hover:bg-amber-900/30'
+                      }`}
+                    >
+                      <Lock className="w-4 h-4" />
+                      Nota Interna
+                    </button>
+                  </div>
 
-              <div>
-                <label className="block text-sm font-medium mb-2">Comentário</label>
-                <QuickMacroMenu
-                  commentHtml={comment}
-                  ticket={ticket}
-                  user={user}
-                  onInsert={(nextHtml) => setComment(nextHtml)}
-                />
-                <RichTextEditor
-                  value={comment}
-                  onChange={setComment}
-                  placeholder="Adicione seu comentário...
+                  {isInternal ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-100 dark:bg-amber-900/40 px-2.5 py-1 rounded-full">
+                      <Lock className="w-3.5 h-3.5" />
+                      Apenas visível para a equipa interna
+                    </span>
+                  ) : (
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      Visível para o solicitante e notificado por email
+                    </span>
+                  )}
+                </div>
 
-Você pode usar formatação para destacar informações importantes:
-• Negrito para pontos críticos
-• Listas para organizar passos
-• Cores para destacar alertas
-• Links para referências"
-                />
-              </div>
+                {/* Template Selector */}
+                {canUseTemplates && (
+                  <TemplateSelector onSelect={(content) => setComment(comment + content)} />
+                )}
 
-              {/* File Upload */}
-              <div>
-                <label className="block text-sm font-medium mb-1">Anexos (opcional)</label>
-                <FileUpload
-                  ref={fileUploadRef}
-                  onFilesChange={setCommentAttachments}
-                  maxSize={20}
-                  maxFiles={5}
-                />
-              </div>
-
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={isInternal}
-                    onChange={(e) => setIsInternal(e.target.checked)}
-                    className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    {isInternal ? 'Conteúdo da Nota Interna' : 'Resposta ao Solicitante'}
+                  </label>
+                  <QuickMacroMenu
+                    commentHtml={comment}
+                    ticket={ticket}
+                    user={user}
+                    onInsert={(nextHtml) => setComment(nextHtml)}
                   />
-                  <span className="text-sm">Nota interna (não visível para o cliente)</span>
-                </label>
-                <button
-                  type="submit"
-                  disabled={(!comment || comment === '<p><br></p>') && commentAttachments.length === 0}
-                  className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50"
-                >
-                  {(() => {
-                    const hasComment = comment && comment !== '<p><br></p>';
-                    const hasAttachments = commentAttachments.length > 0;
-                    
-                    if (hasComment && hasAttachments) return 'Adicionar Comentário e Anexos';
-                    if (hasAttachments) return 'Adicionar Anexos';
-                    return 'Adicionar Comentário';
-                  })()}
-                </button>
+                  <RichTextEditor
+                    value={comment}
+                    onChange={setComment}
+                    onSubmitShortcut={handleAddComment}
+                    placeholder={
+                      isInternal
+                        ? 'Escreva uma nota privada para a equipa interna (o cliente não verá esta mensagem)...'
+                        : 'Escreva a sua resposta ao solicitante...\n\nDica: pode colar capturas de ecrã diretamente com Ctrl+V e enviar com Ctrl+Enter.'
+                    }
+                  />
+                </div>
+
+                {/* File Upload */}
+                <div>
+                  <label className="block text-sm font-medium mb-1">Anexos (opcional)</label>
+                  <FileUpload
+                    ref={fileUploadRef}
+                    onFilesChange={setCommentAttachments}
+                    maxSize={20}
+                    maxFiles={5}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded">Ctrl</kbd>
+                    +
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded">Enter</kbd>
+                    {' '}para enviar •{' '}
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded">Ctrl</kbd>
+                    +
+                    <kbd className="px-1.5 py-0.5 text-[11px] font-mono bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded">V</kbd>
+                    {' '}para colar print
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={(!hasCommentContent(comment) && commentAttachments.length === 0) || submitting}
+                    className={`inline-flex items-center gap-2 text-white px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                      isInternal
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-primary-600 hover:bg-primary-700'
+                    }`}
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        {isInternal ? 'A guardar...' : 'A enviar...'}
+                      </>
+                    ) : (
+                      <>
+                        {isInternal ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+                        {(() => {
+                          const hasComment = hasCommentContent(comment)
+                          const hasAttachments = commentAttachments.length > 0
+                          if (isInternal) {
+                            if (hasComment && hasAttachments) return 'Guardar Nota Interna e Anexos'
+                            if (hasAttachments) return 'Adicionar Anexos'
+                            return 'Guardar Nota Interna'
+                          }
+                          if (hasComment && hasAttachments) return 'Enviar Resposta e Anexos'
+                          if (hasAttachments) return 'Adicionar Anexos'
+                          return 'Enviar Resposta'
+                        })()}
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
