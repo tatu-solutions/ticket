@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../store/authStore';
 import { authService } from '../services/authService';
-import { ArrowLeft, KeyRound, Lock, Mail, Loader2 } from 'lucide-react';
+import ThemeToggle from '../components/layout/ThemeToggle';
+import { ArrowLeft, KeyRound, Lock, Mail, Loader2, Eye, EyeOff } from 'lucide-react';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -12,6 +13,7 @@ export default function Login() {
     email: '',
     password: ''
   });
+  const [showPassword, setShowPassword] = useState(false);
 
   // Fluxo de recuperação de senha
   const [showRecovery, setShowRecovery] = useState(false);
@@ -20,6 +22,7 @@ export default function Login() {
   const [recoveryToken, setRecoveryToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [recoveryLoading, setRecoveryLoading] = useState(false);
   const [recoveryError, setRecoveryError] = useState('');
 
@@ -119,46 +122,53 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex items-center justify-center p-4 relative transition-colors">
+      {/* Seletor de Tema */}
+      <div className="fixed top-4 right-4 z-20 bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm rounded-xl p-1 shadow-lg border border-white/20 dark:border-gray-700">
+        <ThemeToggle />
+      </div>
+
       <div className="max-w-md w-full">
         {/* Logo e Título */}
         <div className="text-center mb-8">
           <img
             src="/TDESK.png"
             alt="T-Desk"
-            className="h-16 w-auto mx-auto mb-4"
+            className="h-14 sm:h-16 w-auto mx-auto mb-4"
           />
-          <h1 className="text-3xl font-bold text-white mb-2">T-Desk Provider</h1>
-          <p className="text-blue-100">Gestão de Tenants SaaS</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white mb-2">T-Desk Provider</h1>
+          <p className="text-blue-100 dark:text-slate-300">Gestão de Organizações SaaS</p>
         </div>
 
         {/* Formulário */}
-        <div className="bg-white rounded-2xl shadow-2xl p-8">
+        <div className="bg-white dark:bg-gray-800 border border-transparent dark:border-gray-700 rounded-2xl shadow-2xl p-6 sm:p-8">
           {!showRecovery ? (
             <>
-              <h2 className="text-2xl font-bold text-gray-800 mb-6">Login Provider</h2>
+              <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-6">Iniciar Sessão</h2>
 
               {error && (
-                <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-sm">
                   {error}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-6">
+              <form onSubmit={handleSubmit} className="space-y-5">
                 {/* Email */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label htmlFor="login-email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                     Email
                   </label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
                     <input
+                      id="login-email"
                       type="email"
                       name="email"
                       value={formData.email}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                       placeholder="seu@email.com"
+                      autoComplete="email"
                       required
                     />
                   </div>
@@ -167,13 +177,13 @@ export default function Login() {
                 {/* Password */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <label className="block text-sm font-medium text-gray-700">
+                    <label htmlFor="login-password" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                       Senha
                     </label>
                     <button
                       type="button"
                       onClick={openRecovery}
-                      className="text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                      className="text-sm font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline"
                     >
                       Esqueceu a senha?
                     </button>
@@ -181,14 +191,24 @@ export default function Login() {
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
                     <input
-                      type="password"
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
                       name="password"
                       value={formData.password}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="w-full pl-10 pr-11 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                       placeholder="••••••••"
+                      autoComplete="current-password"
                       required
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                    >
+                      {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
                   </div>
                 </div>
 
@@ -201,7 +221,7 @@ export default function Login() {
                   {loading ? (
                     <>
                       <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                      Entrando...
+                      A entrar...
                     </>
                   ) : (
                     'Entrar'
@@ -211,26 +231,28 @@ export default function Login() {
             </>
           ) : (
             <>
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="text-2xl font-bold text-gray-800">Recuperar Senha</h2>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-800 dark:text-white">
+                  Recuperar Senha
+                </h2>
                 <button
                   type="button"
                   onClick={closeRecovery}
-                  className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700"
+                  className="inline-flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  Voltar ao login
+                  Voltar
                 </button>
               </div>
 
-              <p className="text-sm text-gray-600 mb-6">
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
                 {recoveryStep === 1
                   ? 'Insira o email associado à sua conta Provider. Enviaremos um token de 6 caracteres para redefinir a senha.'
                   : `Insira o token enviado para ${recoveryEmail} e defina a sua nova senha.`}
               </p>
 
               {recoveryError && (
-                <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-sm">
                   {recoveryError}
                 </div>
               )}
@@ -238,7 +260,7 @@ export default function Login() {
               {recoveryStep === 1 ? (
                 <form onSubmit={handleRequestReset} className="space-y-5">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                       Email
                     </label>
                     <div className="relative">
@@ -247,7 +269,7 @@ export default function Login() {
                         type="email"
                         value={recoveryEmail}
                         onChange={(e) => setRecoveryEmail(e.target.value)}
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                         placeholder="seu@email.com"
                         required
                       />
@@ -262,7 +284,7 @@ export default function Login() {
                     {recoveryLoading ? (
                       <>
                         <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                        Enviando...
+                        A enviar...
                       </>
                     ) : (
                       'Enviar token'
@@ -272,7 +294,7 @@ export default function Login() {
               ) : (
                 <form onSubmit={handleResetPassword} className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                       Token de Recuperação
                     </label>
                     <div className="relative">
@@ -282,7 +304,7 @@ export default function Login() {
                         value={recoveryToken}
                         onChange={(e) => setRecoveryToken(e.target.value.toUpperCase())}
                         maxLength={6}
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent uppercase tracking-widest font-mono"
+                        className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent uppercase tracking-widest font-mono"
                         placeholder="XXXXXX"
                         required
                       />
@@ -290,35 +312,43 @@ export default function Login() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                       Nova Senha
                     </label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
                       <input
-                        type="password"
+                        type={showNewPassword ? 'text' : 'password'}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         minLength={6}
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        className="w-full pl-10 pr-11 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                         placeholder="Mínimo 6 caracteres"
                         required
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        aria-label={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                      >
+                        {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                      </button>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                       Confirmar Nova Senha
                     </label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
                       <input
-                        type="password"
+                        type={showNewPassword ? 'text' : 'password'}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         minLength={6}
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                         placeholder="Repita a nova senha"
                         required
                       />
@@ -333,7 +363,7 @@ export default function Login() {
                     {recoveryLoading ? (
                       <>
                         <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                        Redefinindo...
+                        A redefinir...
                       </>
                     ) : (
                       'Redefinir senha'
@@ -346,7 +376,7 @@ export default function Login() {
                       setRecoveryStep(1);
                       setRecoveryError('');
                     }}
-                    className="w-full text-sm text-blue-600 hover:text-blue-700 hover:underline pt-1"
+                    className="w-full text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 hover:underline pt-1"
                   >
                     Reenviar token ou alterar email
                   </button>
@@ -357,7 +387,7 @@ export default function Login() {
         </div>
 
         {/* Footer */}
-        <p className="text-center text-blue-100 text-sm mt-8">
+        <p className="text-center text-blue-100 dark:text-slate-400 text-sm mt-8">
           © {new Date().getFullYear()} T-Desk. Todos os direitos reservados.
         </p>
       </div>

@@ -6,6 +6,7 @@ import { SocketProvider } from './contexts/SocketContext'
 import { NotificationProvider } from './contexts/NotificationContext'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import ErrorBoundary from './components/ErrorBoundary'
 import Login from './pages/Login'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -74,7 +75,8 @@ const PrivateRoute = ({ children }) => {
 
 function App() {
   return (
-    <Router
+    <ErrorBoundary>
+      <Router
       future={{
         v7_startTransition: true,
         v7_relativeSplatPath: true
@@ -192,6 +194,7 @@ function App() {
         </NotificationProvider>
       </SocketProvider>
     </Router>
+    </ErrorBoundary>
   )
 }
 

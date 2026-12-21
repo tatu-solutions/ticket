@@ -62,8 +62,8 @@ const CreateUser = () => {
           Voltar
         </Button>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Novo Usuário</h1>
-          <p className="text-gray-600 mt-1">Cadastre um novo usuário provider</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Novo Utilizador</h1>
+          <p className="text-gray-600 dark:text-gray-400 mt-1">Registe um novo utilizador provider</p>
         </div>
       </div>
 
@@ -80,7 +80,7 @@ const CreateUser = () => {
                 required
                 placeholder="João Silva"
               />
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
                   label="Email"
                   name="email"
@@ -88,7 +88,7 @@ const CreateUser = () => {
                   value={formData.email}
                   onChange={handleChange}
                   required
-                  placeholder="joao@tatuticket.com"
+                  placeholder="joao@t-desk.com"
                 />
                 <Input
                   label="Telefone"

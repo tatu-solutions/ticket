@@ -2,11 +2,24 @@ import { useState, useEffect } from 'react';
 import { Save, RotateCcw, Eye, Plus, Trash2, GripVertical } from 'lucide-react';
 import api from '../../services/api';
 import { toast } from 'react-hot-toast';
+import ConfirmModal from '../../components/common/ConfirmModal';
+
+const getSaasPortalUrl = () => {
+  if (import.meta.env.VITE_SAAS_PORTAL_URL) {
+    return import.meta.env.VITE_SAAS_PORTAL_URL;
+  }
+  if (typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    return 'http://localhost:5176';
+  }
+  return 'https://tdesk.tatusolutions.com';
+};
 
 export default function LandingPage() {
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('hero');
 
   useEffect(() => {
@@ -36,15 +49,17 @@ export default function LandingPage() {
     }
   };
 
-  const handleReset = async () => {
-    if (!confirm('Tem certeza que deseja resetar para os valores padrão?')) return;
-    
+  const executeReset = async () => {
     try {
+      setResetting(true);
       const response = await api.post('/landing-page/config/reset');
       setConfig(response.data.config);
-      toast.success('Configuração resetada!');
-    } catch (error) {
-      toast.error('Erro ao resetar configuração');
+      toast.success('Configuração reposta para os valores padrão!');
+      setConfirmResetOpen(false);
+    } catch {
+      toast.error('Erro ao repor configuração');
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -104,7 +119,7 @@ export default function LandingPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
             Configuração da Landing Page
@@ -113,45 +128,48 @@ export default function LandingPage() {
             Personalize o conteúdo do Portal SaaS
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <a
-            href="http://localhost:5176"
+            href={getSaasPortalUrl()}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700"
+            className="flex items-center gap-2 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium"
           >
             <Eye className="w-4 h-4" />
             Pré-visualizar
           </a>
           <button
-            onClick={handleReset}
-            className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700"
+            type="button"
+            onClick={() => setConfirmResetOpen(true)}
+            className="flex items-center gap-2 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium"
           >
             <RotateCcw className="w-4 h-4" />
-            Resetar
+            Repor Padrão
           </button>
           <button
+            type="button"
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 text-sm font-medium"
           >
             <Save className="w-4 h-4" />
-            {saving ? 'Salvando...' : 'Salvar'}
+            {saving ? 'A guardar...' : 'Guardar'}
           </button>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex gap-4">
+        <nav className="flex gap-4 overflow-x-auto whitespace-nowrap">
           {tabs.map(tab => (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
+              className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors flex-shrink-0 ${
                 activeTab === tab.id
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700'
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
+                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
               }`}
             >
               {tab.label}
@@ -187,6 +205,17 @@ export default function LandingPage() {
           <BrandingSection config={config} updateField={updateField} />
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        onConfirm={executeReset}
+        loading={resetting}
+        variant="warning"
+        title="Repor configuração padrão"
+        message="Tem a certeza de que pretende repor todos os textos e secções da Landing Page para os valores padrão? As personalizações atuais serão substituídas."
+        confirmLabel="Repor Padrão"
+      />
     </div>
   );
 }

@@ -23,6 +23,70 @@ html.dark body {
   color: #f3f4f6;
 }
 
+/* Suporte global de Modo Escuro para páginas legadas do Backoffice sem classes dark: explícitas */
+html.dark .bg-white {
+  background-color: #1f2937;
+}
+
+html.dark .bg-gray-50 {
+  background-color: #111827;
+}
+
+html.dark .bg-gray-100 {
+  background-color: #374151;
+}
+
+html.dark .hover\:bg-gray-50:hover {
+  background-color: #374151;
+}
+
+html.dark .hover\:bg-gray-100:hover {
+  background-color: #374151;
+}
+
+html.dark .text-gray-900 {
+  color: #f9fafb;
+}
+
+html.dark .text-gray-800 {
+  color: #f3f4f6;
+}
+
+html.dark .text-gray-700 {
+  color: #e5e7eb;
+}
+
+html.dark .text-gray-600 {
+  color: #d1d5db;
+}
+
+html.dark .text-gray-500 {
+  color: #9ca3af;
+}
+
+html.dark .border-gray-100,
+html.dark .border-gray-200,
+html.dark .border-gray-300 {
+  border-color: #374151;
+}
+
+html.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #374151;
+}
+
+html.dark input:not([type='checkbox']):not([type='radio']),
+html.dark select,
+html.dark textarea {
+  background-color: #374151;
+  color: #f3f4f6;
+  border-color: #4b5563;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #9ca3af;
+}
+
 /* Modal - z-index padrão */
 .modal-overlay {
   z-index: 9999 !important;

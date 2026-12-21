@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 
 // Layout
 import Layout from './components/Layout';
+import ErrorBoundary from './components/ErrorBoundary';
 
 // Pages
 import Home from './pages/Home';
@@ -25,7 +26,8 @@ function App() {
   }, [initFromStorage]);
 
   return (
-    <div className="App">
+    <ErrorBoundary>
+      <div className="App">
       <Toaster position="top-right" containerStyle={{ zIndex: 99999 }} />
       <BrowserRouter future={{
         v7_startTransition: true,
@@ -61,6 +63,7 @@ function App() {
         </Routes>
       </BrowserRouter>
     </div>
+    </ErrorBoundary>
   );
 }
 

@@ -36,10 +36,10 @@ const GeneralSettings = () => {
       const data = await dashboardService.getSettings();
       setFormData({
         companyName: data.companyName || 'T-Desk',
-        companyEmail: data.companyEmail || 'contato@tatuticket.com',
+        companyEmail: data.companyEmail || 'contato@t-desk.com',
         companyPhone: data.companyPhone || '',
         companyAddress: data.companyAddress || '',
-        supportEmail: data.supportEmail || 'suporte@tatuticket.com',
+        supportEmail: data.supportEmail || 'suporte@t-desk.com',
         supportPhone: data.supportPhone || '',
         timezone: data.timezone || 'America/Sao_Paulo',
         language: data.language || 'pt-BR',

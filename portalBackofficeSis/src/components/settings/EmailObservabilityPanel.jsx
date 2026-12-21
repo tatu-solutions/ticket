@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import Card from '../common/Card';
 import Button from '../common/Button';
+import ConfirmModal from '../common/ConfirmModal';
 import { showSuccess, showError } from '../../utils/alerts';
 
 const STATUS_BADGES = {
@@ -39,6 +40,7 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
   const [loadingLogs, setLoadingLogs] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
   const [purgingQueue, setPurgingQueue] = useState(false);
+  const [confirmPurgeOpen, setConfirmPurgeOpen] = useState(false);
   const [logs, setLogs] = useState([]);
   const [summary, setSummary] = useState({ total: 0, sent: 0, failed: 0, received: 0, ignored: 0 });
   const [direction, setDirection] = useState('all');
@@ -104,11 +106,11 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
 
   const handlePurgeQueue = async () => {
     if (!purgeQueue) return;
-    if (!window.confirm('Cancelar todos os emails falhados pendentes na fila de reenvio automático?')) return;
     try {
       setPurgingQueue(true);
       const data = await purgeQueue();
       showSuccess(data.message || 'Fila de reenvio limpa com sucesso!');
+      setConfirmPurgeOpen(false);
       await fetchLogs();
     } catch (error) {
       showError(error?.response?.data?.error || 'Falha ao limpar fila de reenvio');
@@ -177,22 +179,7 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
                   const badge = DNS_BADGES[item.status] || DNS_BADGES.missing;
                   const Icon = badge.icon;
 
-                  const handlePurgeQueue = async () => {
-    if (!purgeQueue) return;
-    if (!window.confirm('Cancelar todos os emails falhados pendentes na fila de reenvio automático?')) return;
-    try {
-      setPurgingQueue(true);
-      const data = await purgeQueue();
-      showSuccess(data.message || 'Fila de reenvio limpa com sucesso!');
-      await fetchLogs();
-    } catch (error) {
-      showError(error?.response?.data?.error || 'Falha ao limpar fila de reenvio');
-    } finally {
-      setPurgingQueue(false);
-    }
-  };
-
-  return (
+                  return (
                     <div
                       key={key}
                       className="p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30 space-y-1.5"
@@ -245,7 +232,7 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
                   size="sm"
                   icon={<Trash2 className="w-3.5 h-3.5" />}
                   loading={purgingQueue}
-                  onClick={handlePurgeQueue}
+                  onClick={() => setConfirmPurgeOpen(true)}
                 >
                   Limpar Fila ({summary.failed})
                 </Button>
@@ -383,6 +370,17 @@ const EmailObservabilityPanel = ({ defaultDomain = '', checkDns, loadLogs, retry
           )}
         </Card>
       )}
+
+      <ConfirmModal
+        isOpen={confirmPurgeOpen}
+        onClose={() => setConfirmPurgeOpen(false)}
+        onConfirm={handlePurgeQueue}
+        loading={purgingQueue}
+        variant="danger"
+        title="Limpar fila de reenvio"
+        message="Tem a certeza de que pretende cancelar todos os emails falhados pendentes na fila de reenvio automático?"
+        confirmLabel="Limpar fila"
+      />
     </div>
   );
 };
