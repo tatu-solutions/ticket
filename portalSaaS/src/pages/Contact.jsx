@@ -1,35 +1,47 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
+import toast from 'react-hot-toast';
 import { Mail, Phone, MapPin, Clock, Send, MessageCircle, HelpCircle, Building } from 'lucide-react';
-import { saasAPI } from '../services/api';
+import { saasAPI, getLandingPageConfig } from '../services/api';
 
 const Contact = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [landingConfig, setLandingConfig] = useState(null);
   const { register, handleSubmit, reset, formState: { errors } } = useForm();
+
+  useEffect(() => {
+    getLandingPageConfig().then((cfg) => {
+      if (cfg) setLandingConfig(cfg);
+    });
+  }, []);
+
+  const primaryEmail = landingConfig?.footerEmail || 'suporte@tatusolutions.com';
+  const primaryPhone = landingConfig?.footerPhone || '+244 923 000 000';
+  const primaryAddress = landingConfig?.footerAddress || 'Luanda, Angola';
 
   const contactInfo = [
     {
       icon: Mail,
-      title: 'E-mail',
-      value: 'contato@t-desk.com',
+      title: 'Email',
+      value: primaryEmail,
       description: 'Resposta em até 24 horas'
     },
     {
       icon: Phone,
       title: 'Telefone',
-      value: '+55 (11) 99999-9999',
-      description: 'Seg-Sex, 9h às 18h'
+      value: primaryPhone,
+      description: 'Seg-Sex, 8h às 18h'
     },
     {
       icon: MapPin,
       title: 'Endereço',
-      value: 'São Paulo, Brasil',
-      description: 'Matriz'
+      value: primaryAddress,
+      description: 'Sede'
     },
     {
       icon: Clock,
       title: 'Horário',
-      value: '9h às 18h',
+      value: '8h às 18h',
       description: 'Horário comercial'
     }
   ];
@@ -58,10 +70,12 @@ const Contact = () => {
   const onSubmit = async (data) => {
     setIsSubmitting(true);
     try {
-      await saasAPI.sendContact(data);
+      const response = await saasAPI.sendContact(data);
+      toast.success(response?.message || 'Mensagem enviada com sucesso! Entraremos em contacto brevemente.');
       reset();
     } catch (error) {
-      console.error('Erro ao enviar mensagem:', error);
+      const message = error?.response?.data?.error || 'Não foi possível enviar a sua mensagem. Tente novamente.';
+      toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -193,7 +207,7 @@ const Contact = () => {
                       {...register('phone')}
                       type="tel"
                       className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="+55 (11) 99999-9999"
+                      placeholder="+244 923 000 000"
                     />
                   </div>
                 </div>

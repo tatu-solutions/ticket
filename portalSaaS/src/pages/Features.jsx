@@ -9,13 +9,13 @@ export default function Features() {
     <div className="min-h-screen">{/* Header está no Layout global */}
 
       {/* Hero */}
-      <section className="bg-gradient-to-br from-blue-600 to-indigo-700 py-20">
+      <section className="bg-gradient-to-br from-blue-600 to-indigo-700 py-16 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h1 className="text-5xl font-bold text-white mb-6">
+          <h1 className="text-3xl sm:text-5xl font-bold text-white mb-6">
             Funcionalidades Completas
           </h1>
-          <p className="text-xl text-blue-100 max-w-3xl mx-auto">
-            Tudo o que você precisa para gerenciar tickets, clientes e suporte em uma única plataforma
+          <p className="text-lg sm:text-xl text-blue-100 max-w-3xl mx-auto">
+            Tudo o que precisa para gerir tickets, clientes e suporte numa única plataforma
           </p>
         </div>
       </section>
@@ -121,28 +121,21 @@ export default function Features() {
             Experimente gratuitamente por 14 dias
           </p>
           <Link
-            to="/trial"
+            to="/onboarding"
             className="inline-block px-8 py-4 bg-white text-blue-600 rounded-lg font-semibold text-lg hover:bg-blue-50 transition-colors"
           >
             Iniciar Trial Gratuito
           </Link>
         </div>
       </section>
-
-      {/* Footer */}
-      <footer className="bg-gray-900 text-gray-400 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <p>© 2025 T-Desk. Todos os direitos reservados.</p>
-        </div>
-      </footer>
     </div>
   );
 }
 
 function FeatureCard({ icon, title, description, features }) {
   return (
-    <div className="bg-white p-8 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
-      <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 mb-4">
+    <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 p-8 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
+      <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-lg flex items-center justify-center text-blue-600 dark:text-blue-400 mb-4">
         {icon}
       </div>
       <h3 className="text-xl font-semibold text-gray-900 mb-2">{title}</h3>

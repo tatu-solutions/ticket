@@ -23,6 +23,7 @@ import toast from 'react-hot-toast';
 import { saasAPI } from '../services/api';
 import PaymentMethodSelector from '../components/payments/PaymentMethodSelector';
 import PaymentInstructions from '../components/payments/PaymentInstructions';
+import ThemeToggle from '../components/ThemeToggle';
 import paymentService from '../services/paymentService';
 
 // Input memoizado para evitar perda de foco
@@ -1057,8 +1058,6 @@ const OnboardingNew = () => {
           plan: planToSend
         };
         
-        console.log('📤 Enviando payload para criação:', { ...payload, adminPassword: '***' });
-        
         const result = await saasAPI.createOrganization(payload);
         const createdOrg = result?.data?.data || result?.data || null;
         if (!createdOrg) {
@@ -1307,71 +1306,78 @@ const OnboardingNew = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 dark:bg-slate-950 transition-colors">
       {/* Modal de Seleção de Plano */}
       <PlanSelectionModal />
       
-      {/* Header com link de volta */}
-      <div className="bg-white border-b border-gray-200 py-4">
+      {/* Header com link de volta e tema */}
+      <div className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-700 py-4">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <Link to="/" className="flex items-center space-x-2 group">
               <img 
                 src="/TDESK.png" 
                 alt="T-Desk" 
-                className="h-10 w-auto"
+                className="h-9 sm:h-10 w-auto"
               />
             </Link>
-            <Link 
-              to="/" 
-              className="flex items-center text-sm text-gray-600 hover:text-blue-600 transition-colors"
-            >
-              <ArrowLeft className="h-4 w-4 mr-1" />
-              Voltar ao início
-            </Link>
+            <div className="flex items-center gap-3">
+              <ThemeToggle />
+              <Link 
+                to="/" 
+                className="flex items-center text-sm text-gray-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              >
+                <ArrowLeft className="h-4 w-4 mr-1" />
+                <span className="hidden sm:inline">Voltar ao início</span>
+                <span className="sm:hidden">Início</span>
+              </Link>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="py-12">
+      <div className="py-8 sm:py-12">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Progress Steps */}
+        {/* Progress Steps - Responsivo sem overflow mobile */}
         <div className="mb-8">
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-center max-w-2xl mx-auto">
             {steps.map((step, index) => (
-              <div key={step.id} className="flex items-center">
-                <div className={`flex items-center justify-center w-12 h-12 rounded-full border-2 transition-all duration-300 ${
+              <div key={step.id} className={`flex items-center ${index < steps.length - 1 ? 'flex-1' : ''}`}>
+                <div className={`flex items-center justify-center w-9 h-9 sm:w-12 sm:h-12 rounded-full border-2 flex-shrink-0 transition-all duration-300 ${
                   index <= currentStep 
                     ? 'bg-blue-600 border-blue-600 text-white shadow-lg' 
-                    : 'bg-white border-gray-300 text-gray-500'
+                    : 'bg-white dark:bg-slate-800 border-gray-300 dark:border-slate-600 text-gray-500 dark:text-slate-400'
                 }`}>
                   {index < currentStep ? (
-                    <Check className="h-6 w-6" />
+                    <Check className="h-4 w-4 sm:h-6 sm:w-6" />
                   ) : (
-                    <step.icon className="h-6 w-6" />
+                    <step.icon className="h-4 w-4 sm:h-6 sm:w-6" />
                   )}
                 </div>
                 {index < steps.length - 1 && (
-                  <div className={`w-16 h-1 mx-2 rounded-full transition-all duration-300 ${
-                    index < currentStep ? 'bg-blue-600' : 'bg-gray-300'
+                  <div className={`flex-1 h-1 mx-1.5 sm:mx-2 rounded-full transition-all duration-300 ${
+                    index < currentStep ? 'bg-blue-600' : 'bg-gray-300 dark:bg-slate-700'
                   }`} />
                 )}
               </div>
             ))}
           </div>
-          <div className="flex justify-center mt-4 space-x-16">
+          <div className="hidden sm:grid grid-cols-5 gap-2 max-w-2xl mx-auto mt-3">
             {steps.map((step, index) => (
-              <div key={step.id} className={`text-xs text-center max-w-20 transition-colors duration-300 ${
-                index <= currentStep ? 'text-blue-600 font-medium' : 'text-gray-500'
+              <div key={step.id} className={`text-xs text-center transition-colors duration-300 ${
+                index <= currentStep ? 'text-blue-600 dark:text-blue-400 font-medium' : 'text-gray-500 dark:text-slate-400'
               }`}>
                 <div className="truncate">{step.title}</div>
               </div>
             ))}
           </div>
+          <p className="sm:hidden text-center text-xs font-medium text-blue-600 dark:text-blue-400 mt-3">
+            Passo {currentStep + 1} de {steps.length}: {steps[currentStep].title}
+          </p>
         </div>
 
         {/* Current Step Content */}
-        <div className="bg-white rounded-lg shadow-lg p-8">
+        <div className="bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-700 rounded-xl shadow-lg p-5 sm:p-8">
           <div className="mb-6">
             <h2 className="text-2xl font-bold text-gray-900 mb-2">
               {steps[currentStep].title}

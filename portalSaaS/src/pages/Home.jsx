@@ -125,7 +125,7 @@ export default function Home() {
             </div>
 
             {/* Título */}
-            <h1 className="text-5xl md:text-7xl font-extrabold text-white mb-6 leading-tight">
+            <h1 className="text-4xl sm:text-5xl md:text-7xl font-extrabold text-white mb-6 leading-tight">
               {c.heroTitle}
               <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-blue-300">
@@ -134,7 +134,7 @@ export default function Home() {
             </h1>
 
             {/* Subtítulo */}
-            <p className="text-xl md:text-2xl text-blue-100 mb-10 max-w-3xl mx-auto">
+            <p className="text-lg sm:text-xl md:text-2xl text-blue-100 mb-10 max-w-3xl mx-auto">
               {c.heroDescription}
             </p>
 
@@ -156,11 +156,11 @@ export default function Home() {
             </div>
 
             {/* Stats */}
-            <div className="mt-16 grid grid-cols-3 gap-8 max-w-2xl mx-auto">
+            <div className="mt-14 sm:mt-16 grid grid-cols-3 gap-3 sm:gap-8 max-w-2xl mx-auto">
               {c.stats.map((stat, index) => (
                 <div key={index}>
-                  <p className="text-4xl font-bold text-white">{stat.value}</p>
-                  <p className="text-blue-200 mt-2">{stat.label}</p>
+                  <p className="text-2xl sm:text-4xl font-bold text-white">{stat.value}</p>
+                  <p className="text-xs sm:text-base text-blue-200 mt-1 sm:mt-2">{stat.label}</p>
                 </div>
               ))}
             </div>
@@ -301,8 +301,8 @@ function ClientsCarousel({ clients, title }) {
       {/* Carousel Container */}
       <div className="relative">
         {/* Gradient Overlays */}
-        <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-gray-50 to-transparent z-10"></div>
-        <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-gray-50 to-transparent z-10"></div>
+        <div className="absolute left-0 top-0 bottom-0 w-16 sm:w-32 bg-gradient-to-r from-gray-50 dark:from-slate-900 to-transparent z-10 pointer-events-none"></div>
+        <div className="absolute right-0 top-0 bottom-0 w-16 sm:w-32 bg-gradient-to-l from-gray-50 dark:from-slate-900 to-transparent z-10 pointer-events-none"></div>
         
         {/* Scrolling Container */}
         <div className="flex animate-scroll">
@@ -395,25 +395,25 @@ function TestimonialCard({ testimonial }) {
 
 function FeatureCard({ icon, title, description }) {
   return (
-    <div className="bg-white p-8 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
-      <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 mb-4">
+    <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 p-8 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
+      <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-lg flex items-center justify-center text-blue-600 dark:text-blue-400 mb-4">
         {icon}
       </div>
-      <h3 className="text-xl font-semibold text-gray-900 mb-2">{title}</h3>
-      <p className="text-gray-600">{description}</p>
+      <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">{title}</h3>
+      <p className="text-gray-600 dark:text-slate-300">{description}</p>
     </div>
   );
 }
 
 function PricingCard({ planId, name, price, period, features, highlighted }) {
   return (
-    <div className={`rounded-xl p-8 ${
+    <div className={`rounded-xl p-6 sm:p-8 border ${
       highlighted 
-        ? 'bg-blue-600 text-white shadow-2xl transform scale-105' 
-        : 'bg-white text-gray-900 shadow-lg'
+        ? 'bg-blue-600 text-white border-blue-500 shadow-2xl transform md:scale-105' 
+        : 'bg-white dark:bg-slate-800 text-gray-900 dark:text-white border-gray-100 dark:border-slate-700 shadow-lg'
     }`}>
       <h3 className="text-2xl font-bold mb-2">{name}</h3>
-      <p className={`text-4xl font-bold mb-6 ${highlighted ? 'text-white' : 'text-blue-600'}`}>
+      <p className={`text-3xl sm:text-4xl font-bold mb-6 ${highlighted ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`}>
         {price}
         {period && <span className="text-lg">{period}</span>}
       </p>

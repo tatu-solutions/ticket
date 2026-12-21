@@ -17,7 +17,6 @@ export default function Pricing() {
       const response = await saasAPI.getPlans();
       // A API retorna { success: true, plans: [...] }
       const plansData = response?.plans || [];
-      console.log('📊 Planos carregados da API:', plansData);
       setPlans(plansData);
     } catch (error) {
       console.error('Erro ao carregar planos:', error);
@@ -68,12 +67,12 @@ export default function Pricing() {
   return (
     <div className="min-h-screen">
       {/* Hero */}
-      <section className="bg-gradient-to-br from-blue-600 to-indigo-700 py-20">
+      <section className="bg-gradient-to-br from-blue-600 to-indigo-700 py-16 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h1 className="text-5xl font-bold text-white mb-6">
+          <h1 className="text-3xl sm:text-5xl font-bold text-white mb-6">
             Planos Transparentes
           </h1>
-          <p className="text-xl text-blue-100 max-w-3xl mx-auto">
+          <p className="text-lg sm:text-xl text-blue-100 max-w-3xl mx-auto">
             Escolha o plano perfeito para o seu negócio. Sem taxas ocultas.
           </p>
         </div>
@@ -148,30 +147,23 @@ export default function Pricing() {
             }
           </p>
           <Link
-            to="/trial"
+            to="/onboarding"
             className="inline-block px-8 py-4 bg-white text-blue-600 rounded-lg font-semibold text-lg hover:bg-blue-50 transition-colors"
           >
             Iniciar Trial Gratuito
           </Link>
         </div>
       </section>
-
-      {/* Footer */}
-      <footer className="bg-gray-900 text-gray-400 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <p>© 2025 T-Desk. Todos os direitos reservados.</p>
-        </div>
-      </footer>
     </div>
   );
 }
 
 function PricingCard({ name, price, period, description, features, cta, highlighted, planId, trialDays }) {
   return (
-    <div className={`rounded-2xl p-8 ${
+    <div className={`rounded-2xl p-6 sm:p-8 border ${
       highlighted 
-        ? 'bg-blue-600 text-white shadow-2xl transform scale-105 ring-4 ring-blue-300' 
-        : 'bg-white text-gray-900 shadow-lg'
+        ? 'bg-blue-600 text-white border-blue-500 shadow-2xl transform md:scale-105 ring-4 ring-blue-300 dark:ring-blue-500/40' 
+        : 'bg-white dark:bg-slate-800 text-gray-900 dark:text-white border-gray-100 dark:border-slate-700 shadow-lg'
     }`}>
       {highlighted && (
         <div className="inline-block px-3 py-1 bg-yellow-400 text-yellow-900 text-xs font-bold rounded-full mb-4">
@@ -180,7 +172,7 @@ function PricingCard({ name, price, period, description, features, cta, highligh
       )}
       <h3 className="text-2xl font-bold mb-2">{name}</h3>
       <div className="mb-4">
-        <span className={`text-5xl font-bold ${highlighted ? 'text-white' : 'text-blue-600'}`}>
+        <span className={`text-4xl sm:text-5xl font-bold ${highlighted ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`}>
           {price}
         </span>
         <span className={`text-lg ${highlighted ? 'text-blue-100' : 'text-gray-500'}`}>
