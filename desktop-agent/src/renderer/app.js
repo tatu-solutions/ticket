@@ -41,6 +41,111 @@ function escapeHTML(str) {
     .replace(/'/g, '&#039;');
 }
 
+/**
+ * Modal de confirmação assíncrono acessível (substitui confirm() nativo bloqueante)
+ */
+function showConfirmDialog({
+  title = 'Confirmar ação',
+  message = '',
+  confirmText = 'Confirmar',
+  cancelText = 'Cancelar',
+  danger = false
+}) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'app-dialog-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="app-dialog-card">
+        <div class="app-dialog-header">${escapeHTML(title)}</div>
+        <div class="app-dialog-body">${escapeHTML(message)}</div>
+        <div class="app-dialog-actions">
+          <button type="button" class="app-dialog-btn" data-dialog-cancel>${escapeHTML(cancelText)}</button>
+          <button type="button" class="app-dialog-btn ${danger ? 'app-dialog-btn-danger' : 'app-dialog-btn-primary'}" data-dialog-confirm>${escapeHTML(confirmText)}</button>
+        </div>
+      </div>
+    `;
+
+    const cleanup = (result) => {
+      document.removeEventListener('keydown', onKeyDown);
+      overlay.remove();
+      resolve(result);
+    };
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') cleanup(false);
+    };
+
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) cleanup(false);
+    });
+    overlay.querySelector('[data-dialog-cancel]').addEventListener('click', () => cleanup(false));
+    overlay.querySelector('[data-dialog-confirm]').addEventListener('click', () => cleanup(true));
+
+    document.addEventListener('keydown', onKeyDown);
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-dialog-confirm]').focus();
+  });
+}
+
+/**
+ * Modal de entrada assíncrono acessível (substitui prompt() nativo bloqueante)
+ */
+function showPromptDialog({
+  title = 'Inserir valor',
+  message = '',
+  placeholder = '',
+  defaultValue = '',
+  confirmText = 'Confirmar',
+  cancelText = 'Cancelar'
+}) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'app-dialog-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="app-dialog-card">
+        <div class="app-dialog-header">${escapeHTML(title)}</div>
+        <div class="app-dialog-body">
+          <div>${escapeHTML(message)}</div>
+          <input type="text" class="app-dialog-input" data-dialog-input placeholder="${escapeHTML(placeholder)}" value="${escapeHTML(defaultValue)}" />
+        </div>
+        <div class="app-dialog-actions">
+          <button type="button" class="app-dialog-btn" data-dialog-cancel>${escapeHTML(cancelText)}</button>
+          <button type="button" class="app-dialog-btn app-dialog-btn-primary" data-dialog-confirm>${escapeHTML(confirmText)}</button>
+        </div>
+      </div>
+    `;
+
+    const inputEl = overlay.querySelector('[data-dialog-input]');
+    const cleanup = (result) => {
+      document.removeEventListener('keydown', onKeyDown);
+      overlay.remove();
+      resolve(result);
+    };
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') cleanup(null);
+      if (event.key === 'Enter' && document.activeElement === inputEl) {
+        event.preventDefault();
+        cleanup(inputEl.value);
+      }
+    };
+
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) cleanup(null);
+    });
+    overlay.querySelector('[data-dialog-cancel]').addEventListener('click', () => cleanup(null));
+    overlay.querySelector('[data-dialog-confirm]').addEventListener('click', () => cleanup(inputEl.value));
+
+    document.addEventListener('keydown', onKeyDown);
+    document.body.appendChild(overlay);
+    inputEl.focus();
+  });
+}
+
 // ============================================
 // SISTEMA DE TEMAS
 // ============================================
@@ -410,7 +515,7 @@ function showLoadingScreen(message = 'Carregando...', progress = 0) {
           ">
             <div id="loadingProgressBar" style="
               height: 100%;
-              background: white;
+              background: var(--bg-primary);
               width: 0%;
               transition: width 0.3s ease;
               border-radius: 2px;
@@ -558,27 +663,27 @@ function appendMessageToChat(message) {
   const hasAttachments = message.attachments && Array.isArray(message.attachments) && message.attachments.length > 0;
   
   const messageHTML = `
-    <div style="background: white; padding: 1rem; border-radius: 0.5rem; margin-bottom: 0.75rem; border-left: 3px solid ${message.isInternal ? '#fbbf24' : '#667eea'};">
+    <div style="background: var(--bg-primary); padding: 1rem; border-radius: 0.5rem; margin-bottom: 0.75rem; border-left: 3px solid ${message.isInternal ? '#fbbf24' : '#667eea'};">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
         <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <div style="width: 2rem; height: 2rem; border-radius: 50%; background: #667eea; color: white; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 0.75rem;">
+          <div style="width: 2rem; height: 2rem; border-radius: 50%; background: var(--color-primary); color: white; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 0.75rem;">
             ${userInitials}
           </div>
           <div>
-            <div style="font-weight: 600; font-size: 0.875rem; color: #1e293b;">${escapeHTML(userName)}</div>
-            <div style="font-size: 0.75rem; color: #64748b;">${new Date(message.createdAt).toLocaleString('pt-BR')}</div>
+            <div style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary);">${escapeHTML(userName)}</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${new Date(message.createdAt).toLocaleString('pt-BR')}</div>
           </div>
         </div>
       </div>
-      <div style="font-size: 0.875rem; color: #334155; line-height: 1.5;">
+      <div style="font-size: 0.875rem; color: var(--text-primary); line-height: 1.5;">
         ${escapeHTML(message.content || message.body || '')}
       </div>
       ${hasAttachments ? `
         <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid #e2e8f0;">
           <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
             ${message.attachments.map(att => `
-              <a href="${att.path || att.url || '#'}" target="_blank" style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: #f8fafc; border-radius: 0.375rem; border: 1px solid #e2e8f0; text-decoration: none; color: #1e293b; font-size: 0.75rem;">
-                <svg style="width: 1rem; height: 1rem; color: #667eea;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <a href="${att.path || att.url || '#'}" target="_blank" style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: var(--bg-secondary); border-radius: 0.375rem; border: 1px solid #e2e8f0; text-decoration: none; color: var(--text-primary); font-size: 0.75rem;">
+                <svg style="width: 1rem; height: 1rem; color: var(--color-primary);" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                 </svg>
                 ${escapeHTML(att.originalName || att.filename || 'Anexo')}
@@ -1108,7 +1213,12 @@ async function handleLogout() {
   console.log('👋 Fazendo logout...');
   
   // Confirmar logout
-  const confirmLogout = confirm('Tem certeza que deseja sair?');
+  const confirmLogout = await showConfirmDialog({
+    title: 'Terminar sessão',
+    message: 'Tem a certeza de que pretende sair da aplicação?',
+    confirmText: 'Sair',
+    danger: true
+  });
   if (!confirmLogout) return;
   
   try {
@@ -1345,13 +1455,22 @@ async function loadUserData() {
     const config = await window.electronAPI.getConfig();
     const status = await window.electronAPI.getStatus();
     
-    // Atualizar informações do usuário
+    // Atualizar informações do utilizador (sidebar e cabeçalho)
     if (state.user && state.user.name && state.user.name.trim()) {
       const nameParts = state.user.name.trim().split(' ').filter(part => part.length > 0);
       const initials = nameParts.map(n => n[0]).join('').toUpperCase().substring(0, 2);
-      document.getElementById('userAvatar').textContent = initials;
-      document.getElementById('userName').textContent = state.user.name;
-      document.getElementById('userRole').textContent = getRoleLabel(state.user.role);
+      const roleText = getRoleLabel(state.user.role);
+      const userAvatarEl = document.getElementById('userAvatar');
+      const userNameEl = document.getElementById('userName');
+      const userRoleEl = document.getElementById('userRole');
+      const headerUserNameEl = document.getElementById('headerUserName');
+      const headerUserRoleEl = document.getElementById('headerUserRole');
+
+      if (userAvatarEl) userAvatarEl.textContent = initials;
+      if (userNameEl) userNameEl.textContent = state.user.name;
+      if (userRoleEl) userRoleEl.textContent = roleText;
+      if (headerUserNameEl) headerUserNameEl.textContent = state.user.name;
+      if (headerUserRoleEl) headerUserRoleEl.textContent = roleText;
     }
     
     // Atualizar status de conexão
@@ -2927,12 +3046,12 @@ async function showTicketDetails(ticketId) {
   modal.className = 'modal-overlay';
   modal.innerHTML = `
     <div class="modal-content" style="max-width: 900px; max-height: 90vh; overflow-y: auto;">
-      <div class="modal-header" style="position: sticky; top: 0; background: white; z-index: 10; border-bottom: 1px solid #e2e8f0;">
+      <div class="modal-header" style="position: sticky; top: 0; background: var(--bg-primary); z-index: 10; border-bottom: 1px solid #e2e8f0;">
         <div style="flex: 1;">
           <div style="display: flex; align-items: center; gap: 1rem;">
             <div>
-              <h2 style="margin: 0; font-size: 1.5rem; color: #1e293b;">Ticket ${ticketNumber}</h2>
-              <p style="margin: 0.25rem 0 0 0; font-size: 0.875rem; color: #64748b;">ID: ${ticket.id}</p>
+              <h2 style="margin: 0; font-size: 1.5rem; color: var(--text-primary);">Ticket ${ticketNumber}</h2>
+              <p style="margin: 0.25rem 0 0 0; font-size: 0.875rem; color: var(--text-secondary);">ID: ${ticket.id}</p>
             </div>
             <div style="display: flex; gap: 0.5rem; margin-left: auto; margin-right: 1rem;">
               ${ticket.status !== 'closed' && ticket.status !== 'resolved' ? `
@@ -2953,99 +3072,99 @@ async function showTicketDetails(ticketId) {
             </div>
           </div>
         </div>
-        <button class="modal-close" id="closeTicketModal" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: #64748b;">&times;</button>
+        <button class="modal-close" id="closeTicketModal" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-secondary);">&times;</button>
       </div>
       <div class="modal-body" style="padding: 1.5rem;">
         <!-- Título -->
-        <h3 style="font-size: 1.25rem; margin-bottom: 1.5rem; color: #1e293b; font-weight: 600;">${escapeHTML(ticket.subject || 'Sem título')}</h3>
+        <h3 style="font-size: 1.25rem; margin-bottom: 1.5rem; color: var(--text-primary); font-weight: 600;">${escapeHTML(ticket.subject || 'Sem título')}</h3>
         
         <!-- Grid de Informações Principais -->
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 2rem; padding: 1rem; background: #f8fafc; border-radius: 0.5rem;">
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 2rem; padding: 1rem; background: var(--bg-secondary); border-radius: 0.5rem;">
           <div>
-            <span style="font-size: 0.75rem; color: #64748b; display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Status</span>
+            <span style="font-size: 0.75rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Status</span>
             <span class="badge badge-status status-${ticket.status}" style="font-size: 0.875rem;">${status}</span>
           </div>
           <div>
-            <span style="font-size: 0.75rem; color: #64748b; display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Prioridade</span>
+            <span style="font-size: 0.75rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Prioridade</span>
             <span class="badge badge-priority priority-${ticket.priority}" style="font-size: 0.875rem;">${priority}</span>
           </div>
           <div>
-            <span style="font-size: 0.75rem; color: #64748b; display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Tipo</span>
-            <span style="font-size: 0.875rem; color: #1e293b;">${escapeHTML(ticket.type || 'Suporte')}</span>
+            <span style="font-size: 0.75rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Tipo</span>
+            <span style="font-size: 0.875rem; color: var(--text-primary);">${escapeHTML(ticket.type || 'Suporte')}</span>
           </div>
           <div>
-            <span style="font-size: 0.75rem; color: #64748b; display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Categoria</span>
-            <span style="font-size: 0.875rem; color: #1e293b;">${escapeHTML(typeof category === 'object' ? category.name : category || 'Geral')}</span>
+            <span style="font-size: 0.75rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Categoria</span>
+            <span style="font-size: 0.875rem; color: var(--text-primary);">${escapeHTML(typeof category === 'object' ? category.name : category || 'Geral')}</span>
           </div>
           <div>
-            <span style="font-size: 0.75rem; color: #64748b; display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Criado em</span>
-            <span style="font-size: 0.875rem; color: #1e293b;">${created}</span>
+            <span style="font-size: 0.75rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Criado em</span>
+            <span style="font-size: 0.875rem; color: var(--text-primary);">${created}</span>
           </div>
           <div>
-            <span style="font-size: 0.75rem; color: #64748b; display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Atualizado</span>
-            <span style="font-size: 0.875rem; color: #1e293b;">${updated}</span>
+            <span style="font-size: 0.75rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem; text-transform: uppercase; font-weight: 600;">Atualizado</span>
+            <span style="font-size: 0.875rem; color: var(--text-primary);">${updated}</span>
           </div>
         </div>
         
         <!-- Solicitante e Responsável -->
         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem; margin-bottom: 2rem;">
           <!-- Solicitante -->
-          <div style="padding: 1rem; background: white; border: 1px solid #e2e8f0; border-radius: 0.5rem;">
-            <h4 style="font-size: 0.875rem; font-weight: 600; color: #1e293b; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
-              <svg style="width: 1rem; height: 1rem; color: #667eea;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div style="padding: 1rem; background: var(--bg-primary); border: 1px solid #e2e8f0; border-radius: 0.5rem;">
+            <h4 style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
+              <svg style="width: 1rem; height: 1rem; color: var(--color-primary);" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
               </svg>
               Solicitante
             </h4>
-            <div style="font-size: 0.875rem; color: #1e293b; margin-bottom: 0.5rem; font-weight: 500;">
+            <div style="font-size: 0.875rem; color: var(--text-primary); margin-bottom: 0.5rem; font-weight: 500;">
               ${escapeHTML(requester.name || ticket.clientName || 'Não especificado')}
             </div>
             ${requester.email || ticket.clientEmail ? `
-              <div style="font-size: 0.75rem; color: #64748b; margin-bottom: 0.5rem;">
+              <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 0.5rem;">
                 📧 ${escapeHTML(requester.email || ticket.clientEmail)}
               </div>
             ` : ''}
             ${requesterDept.name || ticket.requesterDepartment ? `
-              <div style="font-size: 0.75rem; color: #64748b;">
+              <div style="font-size: 0.75rem; color: var(--text-secondary);">
                 🏢 ${escapeHTML(requesterDept.name || ticket.requesterDepartment)}
               </div>
             ` : ''}
             ${requesterDept.direction || ticket.requesterDirection ? `
-              <div style="font-size: 0.75rem; color: #64748b;">
+              <div style="font-size: 0.75rem; color: var(--text-secondary);">
                 📍 Direção: ${escapeHTML(requesterDept.direction || ticket.requesterDirection)}
               </div>
             ` : ''}
             ${requesterDept.section || ticket.requesterSection ? `
-              <div style="font-size: 0.75rem; color: #64748b;">
+              <div style="font-size: 0.75rem; color: var(--text-secondary);">
                 📂 Secção: ${escapeHTML(requesterDept.section || ticket.requesterSection)}
               </div>
             ` : ''}
           </div>
           
           <!-- Responsável -->
-          <div style="padding: 1rem; background: white; border: 1px solid #e2e8f0; border-radius: 0.5rem;">
-            <h4 style="font-size: 0.875rem; font-weight: 600; color: #1e293b; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
+          <div style="padding: 1rem; background: var(--bg-primary); border: 1px solid #e2e8f0; border-radius: 0.5rem;">
+            <h4 style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
               <svg style="width: 1rem; height: 1rem; color: #48bb78;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
               </svg>
               Responsável
             </h4>
             ${assignedTo.name || ticket.agentName ? `
-              <div style="font-size: 0.875rem; color: #1e293b; margin-bottom: 0.5rem; font-weight: 500;">
+              <div style="font-size: 0.875rem; color: var(--text-primary); margin-bottom: 0.5rem; font-weight: 500;">
                 ${escapeHTML(assignedTo.name || ticket.agentName)}
               </div>
               ${assignedTo.email || ticket.agentEmail ? `
-                <div style="font-size: 0.75rem; color: #64748b; margin-bottom: 0.5rem;">
+                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 0.5rem;">
                   📧 ${escapeHTML(assignedTo.email || ticket.agentEmail)}
                 </div>
               ` : ''}
               ${assignedDept.name || ticket.agentDepartment ? `
-                <div style="font-size: 0.75rem; color: #64748b;">
+                <div style="font-size: 0.75rem; color: var(--text-secondary);">
                   🏢 ${escapeHTML(assignedDept.name || ticket.agentDepartment)}
                 </div>
               ` : ''}
             ` : `
-              <div style="font-size: 0.875rem; color: #94a3b8; font-style: italic;">
+              <div style="font-size: 0.875rem; color: var(--text-tertiary); font-style: italic;">
                 Não atribuído
               </div>
             `}
@@ -3107,20 +3226,20 @@ async function showTicketDetails(ticketId) {
             `;
           } else if (sla.name || ticket.slaName || ticket.sla) {
             return `
-              <div style="padding: 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.5rem; margin-bottom: 2rem;">
-                <h4 style="font-size: 0.875rem; font-weight: 600; color: #64748b; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
+              <div style="padding: 1rem; background: var(--bg-secondary); border: 1px solid #e2e8f0; border-radius: 0.5rem; margin-bottom: 2rem;">
+                <h4 style="font-size: 0.875rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
                   <svg style="width: 1rem; height: 1rem;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   SLA: ${escapeHTML(typeof sla === 'object' ? sla.name : sla || ticket.slaName || ticket.sla)}
                 </h4>
                 ${sla.responseTime || ticket.slaResponseTime ? `
-                  <div style="font-size: 0.75rem; color: #64748b;">
+                  <div style="font-size: 0.75rem; color: var(--text-secondary);">
                     ⏱️ Tempo de Resposta: ${escapeHTML(sla.responseTime || ticket.slaResponseTime)}
                   </div>
                 ` : ''}
                 ${sla.resolutionTime || ticket.slaResolutionTime ? `
-                  <div style="font-size: 0.75rem; color: #64748b;">
+                  <div style="font-size: 0.75rem; color: var(--text-secondary);">
                     ✅ Tempo de Resolução: ${escapeHTML(sla.resolutionTime || ticket.slaResolutionTime)}
                   </div>
                 ` : ''}
@@ -3132,42 +3251,42 @@ async function showTicketDetails(ticketId) {
         
         <!-- Descrição -->
         <div style="margin-bottom: 2rem;">
-          <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: #1e293b;">Descrição</h4>
-          <div style="background: #f8fafc; padding: 1rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
-            ${ticket.description || ticket.descriptionHtml || '<p style="color: #64748b;">Sem descrição</p>'}
+          <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: var(--text-primary);">Descrição</h4>
+          <div style="background: var(--bg-secondary); padding: 1rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
+            ${ticket.description || ticket.descriptionHtml || '<p style="color: var(--text-secondary);">Sem descrição</p>'}
           </div>
         </div>
         
         <!-- Anexos do Ticket -->
         ${ticket.attachments && ticket.attachments.length > 0 ? `
         <div style="margin-bottom: 2rem;">
-          <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: #1e293b; font-weight: 600; display: flex; align-items: center; gap: 0.5rem;">
-            <svg style="width: 1.25rem; height: 1.25rem; color: #667eea;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: var(--text-primary); font-weight: 600; display: flex; align-items: center; gap: 0.5rem;">
+            <svg style="width: 1.25rem; height: 1.25rem; color: var(--color-primary);" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
             </svg>
             Anexos (${ticket.attachments.length})
           </h4>
-          <div style="background: #f8fafc; padding: 1rem; border-radius: 0.5rem; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 0.5rem;">
+          <div style="background: var(--bg-secondary); padding: 1rem; border-radius: 0.5rem; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 0.5rem;">
             ${ticket.attachments.map(att => `
               <a 
                 href="${att.path || att.url || '#'}" 
                 target="_blank"
                 download="${att.originalName || att.filename || 'anexo'}"
-                style="display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; background: white; border-radius: 0.375rem; border: 1px solid #e2e8f0; text-decoration: none; color: #1e293b; transition: all 0.2s;"
+                style="display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; background: var(--bg-primary); border-radius: 0.375rem; border: 1px solid #e2e8f0; text-decoration: none; color: var(--text-primary); transition: all 0.2s;"
                 onmouseover="this.style.background='#f1f5f9'; this.style.borderColor='#667eea';"
                 onmouseout="this.style.background='white'; this.style.borderColor='#e2e8f0';">
-                <svg style="width: 1.5rem; height: 1.5rem; color: #667eea; flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg style="width: 1.5rem; height: 1.5rem; color: var(--color-primary); flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
                 </svg>
                 <div style="flex: 1; min-width: 0;">
                   <div style="font-weight: 500; font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     ${escapeHTML(att.originalName || att.filename || 'Anexo')}
                   </div>
-                  <div style="font-size: 0.75rem; color: #64748b;">
+                  <div style="font-size: 0.75rem; color: var(--text-secondary);">
                     ${formatFileSize(att.size || 0)}
                   </div>
                 </div>
-                <svg style="width: 1.25rem; height: 1.25rem; color: #64748b; flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg style="width: 1.25rem; height: 1.25rem; color: var(--text-secondary); flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                 </svg>
               </a>
@@ -3178,56 +3297,56 @@ async function showTicketDetails(ticketId) {
         
         <!-- Histórico de Conversa -->
         <div style="margin-bottom: 2rem;">
-          <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: #1e293b; font-weight: 600; display: flex; align-items: center; gap: 0.5rem;">
-            <svg style="width: 1.25rem; height: 1.25rem; color: #667eea;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: var(--text-primary); font-weight: 600; display: flex; align-items: center; gap: 0.5rem;">
+            <svg style="width: 1.25rem; height: 1.25rem; color: var(--color-primary);" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
             Histórico de Conversa ${ticket.messages && ticket.messages.length > 0 ? `(${ticket.messages.length})` : ''}
           </h4>
           
           <!-- Mensagens -->
-          <div id="messagesContainer" style="max-height: 400px; overflow-y: auto; margin-bottom: 1rem; padding: 1rem; background: #f8fafc; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
+          <div id="messagesContainer" style="max-height: 400px; overflow-y: auto; margin-bottom: 1rem; padding: 1rem; background: var(--bg-secondary); border-radius: 0.5rem; border: 1px solid #e2e8f0;">
             ${ticket.messages && ticket.messages.length > 0 ? ticket.messages.map(msg => {
               const userName = msg.user?.name || msg.author || msg.userName || 'Usuário';
               const userInitials = userName.substring(0, 2).toUpperCase();
               const hasAttachments = msg.attachments && Array.isArray(msg.attachments) && msg.attachments.length > 0;
               
               return `
-              <div style="background: white; padding: 1rem; border-radius: 0.5rem; margin-bottom: 0.75rem; border-left: 3px solid ${msg.isInternal ? '#fbbf24' : '#667eea'};">
+              <div style="background: var(--bg-primary); padding: 1rem; border-radius: 0.5rem; margin-bottom: 0.75rem; border-left: 3px solid ${msg.isInternal ? '#fbbf24' : '#667eea'};">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
                   <div style="display: flex; align-items: center; gap: 0.5rem;">
                     <div style="width: 32px; height: 32px; border-radius: 50%; background: ${msg.isInternal ? '#fef3c7' : '#e0e7ff'}; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 0.75rem; color: ${msg.isInternal ? '#92400e' : '#4c51bf'};">
                       ${userInitials}
                     </div>
                     <div>
-                      <div style="font-weight: 600; font-size: 0.875rem; color: #1e293b;">${escapeHTML(userName)}</div>
-                      <div style="font-size: 0.7rem; color: #64748b;">${msg.createdAt ? new Date(msg.createdAt).toLocaleString('pt-PT') : ''}</div>
+                      <div style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary);">${escapeHTML(userName)}</div>
+                      <div style="font-size: 0.7rem; color: var(--text-secondary);">${msg.createdAt ? new Date(msg.createdAt).toLocaleString('pt-PT') : ''}</div>
                     </div>
                   </div>
                   ${msg.isInternal ? '<span style="font-size: 0.7rem; background: #fef3c7; color: #92400e; padding: 0.25rem 0.5rem; border-radius: 0.25rem; font-weight: 600;">📌 INTERNA</span>' : ''}
                 </div>
-                <div style="font-size: 0.875rem; color: #334155; line-height: 1.5;">
+                <div style="font-size: 0.875rem; color: var(--text-primary); line-height: 1.5;">
                   ${msg.message || msg.content || msg.text || ''}
                 </div>
                 ${hasAttachments ? `
                   <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid #e2e8f0;">
-                    <div style="font-size: 0.75rem; font-weight: 600; color: #64748b; margin-bottom: 0.5rem;">📎 Anexos (${msg.attachments.length})</div>
+                    <div style="font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.5rem;">📎 Anexos (${msg.attachments.length})</div>
                     <div style="display: flex; flex-direction: column; gap: 0.5rem;">
                       ${msg.attachments.map(att => `
                         <a href="${att.url || att.path || '#'}" 
                            target="_blank" 
                            download="${att.filename || att.name || 'anexo'}"
-                           style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.375rem; text-decoration: none; color: #334155; transition: all 0.2s;"
+                           style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: var(--bg-secondary); border: 1px solid #e2e8f0; border-radius: 0.375rem; text-decoration: none; color: var(--text-primary); transition: all 0.2s;"
                            onmouseover="this.style.background='#e0e7ff'; this.style.borderColor='#667eea';"
                            onmouseout="this.style.background='#f8fafc'; this.style.borderColor='#e2e8f0';">
-                          <svg style="width: 1.25rem; height: 1.25rem; color: #667eea; flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg style="width: 1.25rem; height: 1.25rem; color: var(--color-primary); flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                           </svg>
                           <div style="flex: 1; min-width: 0;">
-                            <div style="font-size: 0.875rem; font-weight: 500; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(att.filename || att.name || 'Anexo')}</div>
-                            ${att.size ? `<div style="font-size: 0.7rem; color: #64748b;">${(att.size / 1024).toFixed(1)} KB</div>` : ''}
+                            <div style="font-size: 0.875rem; font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(att.filename || att.name || 'Anexo')}</div>
+                            ${att.size ? `<div style="font-size: 0.7rem; color: var(--text-secondary);">${(att.size / 1024).toFixed(1)} KB</div>` : ''}
                           </div>
-                          <svg style="width: 1rem; height: 1rem; color: #667eea; flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg style="width: 1rem; height: 1rem; color: var(--color-primary); flex-shrink: 0;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                           </svg>
                         </a>
@@ -3237,12 +3356,12 @@ async function showTicketDetails(ticketId) {
                 ` : ''}
               </div>
               `;
-            }).join('') : '<div style="text-align: center; padding: 2rem; color: #94a3b8; font-style: italic;">Nenhuma mensagem ainda</div>'}
+            }).join('') : '<div style="text-align: center; padding: 2rem; color: var(--text-tertiary); font-style: italic;">Nenhuma mensagem ainda</div>'}
           </div>
           
           <!-- Campo de Resposta -->
-          <div style="background: white; border: 2px solid #e2e8f0; border-radius: 0.5rem; padding: 1rem;">
-            <label style="font-size: 0.875rem; font-weight: 600; color: #1e293b; display: block; margin-bottom: 0.5rem;">Adicionar Resposta</label>
+          <div style="background: var(--bg-primary); border: 2px solid #e2e8f0; border-radius: 0.5rem; padding: 1rem;">
+            <label style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary); display: block; margin-bottom: 0.5rem;">Adicionar Resposta</label>
             <textarea 
               id="replyMessage" 
               placeholder="Digite sua mensagem aqui..."
@@ -3250,8 +3369,8 @@ async function showTicketDetails(ticketId) {
             ></textarea>
             
             <!-- Área de preview de anexos -->
-            <div id="attachmentsPreview" style="display: none; margin-top: 0.5rem; padding: 0.5rem; background: #f8fafc; border-radius: 0.375rem;">
-              <div style="font-size: 0.75rem; font-weight: 600; color: #64748b; margin-bottom: 0.5rem;">Anexos:</div>
+            <div id="attachmentsPreview" style="display: none; margin-top: 0.5rem; padding: 0.5rem; background: var(--bg-secondary); border-radius: 0.375rem;">
+              <div style="font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.5rem;">Anexos:</div>
               <div id="attachmentsList" style="display: flex; flex-wrap: wrap; gap: 0.5rem;"></div>
             </div>
             
@@ -3280,23 +3399,23 @@ async function showTicketDetails(ticketId) {
         <!-- Anexos -->
         ${ticket.attachments && ticket.attachments.length > 0 ? `
           <div style="margin-bottom: 1.5rem;">
-            <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: #1e293b;">Anexos (${ticket.attachments.length})</h4>
+            <h4 style="font-size: 1rem; margin-bottom: 0.75rem; color: var(--text-primary);">Anexos (${ticket.attachments.length})</h4>
             <div style="display: grid; gap: 0.5rem;">
               ${ticket.attachments.map(att => `
-                <div style="display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem; background: #f8fafc; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
-                  <svg style="width: 1.25rem; height: 1.25rem; color: #64748b;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <div style="display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem; background: var(--bg-secondary); border-radius: 0.5rem; border: 1px solid #e2e8f0;">
+                  <svg style="width: 1.25rem; height: 1.25rem; color: var(--text-secondary);" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
                   </svg>
-                  <span style="font-size: 0.875rem; color: #1e293b; flex: 1;">${escapeHTML(att.filename || att.name)}</span>
-                  ${att.size ? `<span style="font-size: 0.75rem; color: #64748b;">${formatFileSize(att.size)}</span>` : ''}
+                  <span style="font-size: 0.875rem; color: var(--text-primary); flex: 1;">${escapeHTML(att.filename || att.name)}</span>
+                  ${att.size ? `<span style="font-size: 0.75rem; color: var(--text-secondary);">${formatFileSize(att.size)}</span>` : ''}
                 </div>
               `).join('')}
             </div>
           </div>
         ` : ''}
       </div>
-      <div class="modal-footer" style="position: sticky; bottom: 0; background: white; border-top: 1px solid #e2e8f0; padding: 1rem; display: flex; justify-content: space-between; align-items: center;">
-        <div style="font-size: 0.875rem; color: #64748b;">
+      <div class="modal-footer" style="position: sticky; bottom: 0; background: var(--bg-primary); border-top: 1px solid #e2e8f0; padding: 1rem; display: flex; justify-content: space-between; align-items: center;">
+        <div style="font-size: 0.875rem; color: var(--text-secondary);">
           Ticket ${ticketNumber} • ${status}
         </div>
         <button id="closeTicketModalBtn" class="btn btn-primary">Fechar</button>
@@ -3454,12 +3573,12 @@ async function showTicketDetails(ticketId) {
                      file.name.includes('.xls') ? '📊' : '📎';
         
         return `
-          <div style="display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.5rem; background: white; border: 1px solid #e2e8f0; border-radius: 0.25rem; font-size: 0.75rem;">
+          <div style="display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.5rem; background: var(--bg-primary); border: 1px solid #e2e8f0; border-radius: 0.25rem; font-size: 0.75rem;">
             <span>${icon}</span>
-            <span style="color: #1e293b; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(file.name)}">
+            <span style="color: var(--text-primary); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(file.name)}">
               ${escapeHTML(file.name)}
             </span>
-            <span style="color: #64748b;">(${formatFileSize(file.size)})</span>
+            <span style="color: var(--text-secondary);">(${formatFileSize(file.size)})</span>
             <button onclick="removeAttachment(${index})" style="background: none; border: none; color: #f56565; cursor: pointer; padding: 0 0.25rem;">✕</button>
           </div>
         `;
@@ -3487,7 +3606,12 @@ async function showTicketDetails(ticketId) {
   // Botões de ação do ticket
   if (document.getElementById('resolveTicketBtn')) {
     document.getElementById('resolveTicketBtn').addEventListener('click', async () => {
-      if (confirm('Tem certeza que deseja marcar este ticket como resolvido?')) {
+      const confirmed = await showConfirmDialog({
+        title: 'Resolver ticket',
+        message: 'Tem a certeza de que pretende marcar este ticket como resolvido?',
+        confirmText: 'Resolver'
+      });
+      if (confirmed) {
         try {
           const result = await window.electronAPI.changeTicketStatus(ticketId, 'resolved');
           if (result.success) {
@@ -3508,7 +3632,12 @@ async function showTicketDetails(ticketId) {
   
   if (document.getElementById('reopenTicketBtn')) {
     document.getElementById('reopenTicketBtn').addEventListener('click', async () => {
-      if (confirm('Tem certeza que deseja reabrir este ticket?')) {
+      const confirmed = await showConfirmDialog({
+        title: 'Reabrir ticket',
+        message: 'Tem a certeza de que pretende reabrir este ticket?',
+        confirmText: 'Reabrir'
+      });
+      if (confirmed) {
         try {
           const result = await window.electronAPI.changeTicketStatus(ticketId, 'open');
           if (result.success) {
@@ -3744,11 +3873,16 @@ function initNewTicketForm(formCard) {
     if (val === 'h3') document.execCommand('formatBlock', false, 'h3');
   });
 
-  linkBtn.addEventListener('click', () => {
-    const url = prompt('Informe a URL do link:');
-    if (url) {
+  linkBtn.addEventListener('click', async () => {
+    const url = await showPromptDialog({
+      title: 'Inserir link',
+      message: 'Informe o endereço URL (http:// ou https://):',
+      placeholder: 'https://exemplo.com',
+      confirmText: 'Inserir'
+    });
+    if (url && /^https?:\/\//i.test(url.trim())) {
       editor.focus();
-      document.execCommand('createLink', false, url);
+      document.execCommand('createLink', false, url.trim());
     }
   });
 
@@ -3996,7 +4130,7 @@ function renderKnowledgeArticles() {
       class="knowledge-article-card"
       data-article-id="${article.id}"
       style="
-        background: white;
+        background: var(--bg-primary);
         border: 1px solid #e2e8f0;
         border-radius: 0.5rem;
         padding: 1.5rem;
@@ -4008,12 +4142,12 @@ function renderKnowledgeArticles() {
       onmouseout="this.style.borderColor='#e2e8f0'; this.style.transform='translateY(0)'; this.style.boxShadow='none';"
     >
       <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.75rem;">
-        <h3 style="font-size: 1.125rem; font-weight: 600; color: #1e293b; flex: 1;">${escapeHTML(article.title)}</h3>
+        <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); flex: 1;">${escapeHTML(article.title)}</h3>
         ${article.category ? `
           <span style="
             padding: 0.25rem 0.75rem;
-            background: #e0e7ff;
-            color: #4c51bf;
+            background: var(--bg-tertiary);
+            color: var(--color-primary);
             border-radius: 1rem;
             font-size: 0.75rem;
             font-weight: 500;
@@ -4026,12 +4160,12 @@ function renderKnowledgeArticles() {
       </div>
       
       ${article.summary || article.excerpt ? `
-        <p style="font-size: 0.875rem; color: #64748b; line-height: 1.5; margin-bottom: 1rem;">
+        <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 1rem;">
           ${escapeHTML(article.summary || article.excerpt)}
         </p>
       ` : ''}
       
-      <div style="display: flex; align-items: center; gap: 1rem; font-size: 0.75rem; color: #94a3b8;">
+      <div style="display: flex; align-items: center; gap: 1rem; font-size: 0.75rem; color: var(--text-tertiary);">
         ${article.views ? `
           <span style="display: flex; align-items: center; gap: 0.25rem;">
             <svg style="width: 1rem; height: 1rem;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -4061,8 +4195,8 @@ function renderKnowledgeArticles() {
           ${article.tags.map(tag => `
             <span style="
               padding: 0.25rem 0.5rem;
-              background: #f1f5f9;
-              color: #475569;
+              background: var(--bg-tertiary);
+              color: var(--text-secondary);
               border-radius: 0.25rem;
               font-size: 0.75rem;
             ">
@@ -4098,16 +4232,16 @@ async function showKnowledgeArticle(articleId) {
     modal.className = 'modal-overlay';
     modal.innerHTML = `
       <div class="modal-content" style="max-width: 800px; max-height: 90vh; overflow-y: auto;">
-        <div class="modal-header" style="position: sticky; top: 0; background: white; z-index: 10; border-bottom: 1px solid #e2e8f0;">
+        <div class="modal-header" style="position: sticky; top: 0; background: var(--bg-primary); z-index: 10; border-bottom: 1px solid #e2e8f0;">
           <div style="flex: 1;">
-            <h2 style="margin: 0; font-size: 1.5rem; color: #1e293b;">${escapeHTML(article.title)}</h2>
+            <h2 style="margin: 0; font-size: 1.5rem; color: var(--text-primary);">${escapeHTML(article.title)}</h2>
             ${article.category ? `
               <span style="
                 display: inline-block;
                 margin-top: 0.5rem;
                 padding: 0.25rem 0.75rem;
-                background: #e0e7ff;
-                color: #4c51bf;
+                background: var(--bg-tertiary);
+                color: var(--color-primary);
                 border-radius: 1rem;
                 font-size: 0.75rem;
                 font-weight: 500;
@@ -4119,24 +4253,24 @@ async function showKnowledgeArticle(articleId) {
           <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
         </div>
         <div class="modal-body" style="padding: 2rem;">
-          <div style="font-size: 0.875rem; color: #64748b; margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 1px solid #e2e8f0;">
+          <div style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 1px solid #e2e8f0;">
             ${article.views ? `👁️ ${article.views} visualizações` : ''}
             ${article.updatedAt ? ` • Atualizado ${formatRelativeTime(new Date(article.updatedAt))}` : ''}
           </div>
           
-          <div style="line-height: 1.7; color: #334155;">
+          <div style="line-height: 1.7; color: var(--text-primary);">
             ${article.content || article.body || '<p>Conteúdo não disponível</p>'}
           </div>
           
           ${article.tags && article.tags.length > 0 ? `
             <div style="margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e2e8f0;">
-              <div style="font-size: 0.875rem; font-weight: 600; color: #64748b; margin-bottom: 0.75rem;">Tags:</div>
+              <div style="font-size: 0.875rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.75rem;">Tags:</div>
               <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
                 ${article.tags.map(tag => `
                   <span style="
                     padding: 0.375rem 0.75rem;
-                    background: #f1f5f9;
-                    color: #475569;
+                    background: var(--bg-tertiary);
+                    color: var(--text-secondary);
                     border-radius: 0.375rem;
                     font-size: 0.875rem;
                   ">
@@ -4147,8 +4281,8 @@ async function showKnowledgeArticle(articleId) {
             </div>
           ` : ''}
           
-          <div style="margin-top: 2rem; padding: 1rem; background: #f8fafc; border-radius: 0.5rem; text-align: center;">
-            <p style="font-size: 0.875rem; color: #64748b; margin-bottom: 0.75rem;">Este artigo foi útil?</p>
+          <div style="margin-top: 2rem; padding: 1rem; background: var(--bg-secondary); border-radius: 0.5rem; text-align: center;">
+            <p style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 0.75rem;">Este artigo foi útil?</p>
             <div style="display: flex; gap: 1rem; justify-content: center;">
               <button class="btn btn-secondary" style="padding: 0.5rem 1.5rem;">
                 👍 Sim
@@ -4279,22 +4413,22 @@ function renderNotifications() {
         <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
           <div style="display: flex; align-items: center; gap: 0.5rem;">
             ${isUnread ? '<div style="width: 8px; height: 8px; background: #3b82f6; border-radius: 50%;"></div>' : ''}
-            <h3 style="font-size: 1rem; font-weight: 600; color: #1e293b; margin: 0;">
+            <h3 style="font-size: 1rem; font-weight: 600; color: var(--text-primary); margin: 0;">
               ${escapeHTML(notif.title || 'Notificação')}
             </h3>
           </div>
-          <span style="font-size: 0.75rem; color: #64748b; white-space: nowrap;">
+          <span style="font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap;">
             ${formatRelativeTime(new Date(notif.createdAt))}
           </span>
         </div>
         
-        <p style="font-size: 0.875rem; color: #475569; line-height: 1.5; margin: 0;">
+        <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
           ${escapeHTML(notif.message || notif.body || '')}
         </p>
         
         ${notif.ticketId ? `
           <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid #e2e8f0;">
-            <span style="font-size: 0.75rem; color: #667eea; font-weight: 500;">
+            <span style="font-size: 0.75rem; color: var(--color-primary); font-weight: 500;">
               🎫 Ticket #${notif.ticketId}
             </span>
           </div>
@@ -4933,7 +5067,13 @@ async function processOfflineQueue() {
  * Limpar itens falhados da fila
  */
 async function clearFailedQueueItems() {
-  if (!confirm('Deseja realmente remover todos os itens falhados da fila?')) {
+  const confirmed = await showConfirmDialog({
+    title: 'Limpar itens falhados',
+    message: 'Deseja realmente remover todos os itens falhados da fila?',
+    confirmText: 'Remover',
+    danger: true
+  });
+  if (!confirmed) {
     return;
   }
   
@@ -4959,7 +5099,13 @@ async function clearFailedQueueItems() {
  * Limpar toda a fila
  */
 async function clearAllQueueItems() {
-  if (!confirm('⚠️ ATENÇÃO: Isso removerá TODAS as ações pendentes da fila. Esta ação não pode ser desfeita. Deseja continuar?')) {
+  const confirmed = await showConfirmDialog({
+    title: 'Limpar toda a fila',
+    message: 'ATENÇÃO: Isto removerá todas as ações pendentes da fila. Esta ação não pode ser desfeita. Deseja continuar?',
+    confirmText: 'Limpar tudo',
+    danger: true
+  });
+  if (!confirmed) {
     return;
   }
   
@@ -5473,7 +5619,13 @@ async function downloadAttachment(ticketId, attachmentId) {
  * @param {string} attachmentId - ID do anexo
  */
 async function deleteAttachment(ticketId, attachmentId) {
-  if (!confirm('Deseja realmente remover este anexo?')) {
+  const confirmed = await showConfirmDialog({
+    title: 'Remover anexo',
+    message: 'Deseja realmente remover este anexo?',
+    confirmText: 'Remover',
+    danger: true
+  });
+  if (!confirmed) {
     return;
   }
   

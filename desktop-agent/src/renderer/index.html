@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://localhost:3000;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' http://localhost:4003 ws://localhost:4003 https://*.tatusolutions.com wss://*.tatusolutions.com https://*.t-desk.com wss://*.t-desk.com;">
   <title>T-Desk Agent</title>
   
   <!-- Favicon -->
@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="styles/client-pages.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="../../node_modules/chart.js/dist/chart.umd.js" defer></script>
 </head>
 <body>
   <div id="app">
@@ -153,7 +153,7 @@
           <div class="user-info">
             <div class="user-avatar" id="userAvatar">U</div>
             <div class="user-details">
-              <div class="user-name" id="userName">Usuário</div>
+              <div class="user-name" id="userName">Utilizador</div>
               <div class="user-role" id="userRole">Cliente</div>
             </div>
           </div>
@@ -202,12 +202,11 @@
           </div>
           <div class="header-user">
             <div id="userInfo" class="user-info">
-              <span id="userName">-</span>
-              <span id="userRole" class="user-role">-</span>
+              <span id="headerUserName">-</span>
+              <span id="headerUserRole" class="user-role">-</span>
             </div>
           </div>
         </div>
-        </header>
 
         <!-- Dashboard Page -->
         <div id="dashboardPage" class="page active">
@@ -221,7 +220,7 @@
               </div>
               <div class="stat-content">
                 <div class="stat-label">Sistema</div>
-                <div class="stat-value" id="statSystem">Carregando...</div>
+                <div class="stat-value" id="statSystem">A carregar...</div>
               </div>
             </div>
 
@@ -267,7 +266,7 @@
             <!-- Gráfico de Status -->
             <div class="card">
               <div class="card-body">
-                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: #1e293b;">Distribuição por Status</h3>
+                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary);">Distribuição por Status</h3>
                 <canvas id="statusChart" style="max-height: 300px;"></canvas>
               </div>
             </div>
@@ -275,7 +274,7 @@
             <!-- Gráfico de Prioridades -->
             <div class="card">
               <div class="card-body">
-                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: #1e293b;">Distribuição por Prioridade</h3>
+                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary);">Distribuição por Prioridade</h3>
                 <canvas id="priorityChart" style="max-height: 300px;"></canvas>
               </div>
             </div>
@@ -283,7 +282,7 @@
             <!-- Gráfico de Tendência -->
             <div class="card" style="grid-column: span 2;">
               <div class="card-body">
-                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: #1e293b;">Tendência dos Últimos 7 Dias</h3>
+                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary);">Tendência dos Últimos 7 Dias</h3>
                 <canvas id="trendChart" style="max-height: 250px;"></canvas>
               </div>
             </div>
@@ -291,7 +290,7 @@
             <!-- Indicadores de SLA -->
             <div class="card">
               <div class="card-body">
-                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: #1e293b;">Status de SLA</h3>
+                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary);">Status de SLA</h3>
                 <div id="slaIndicators" style="display: flex; flex-direction: column; gap: 0.75rem;">
                   <div style="padding: 0.75rem; background: #f0fdf4; border-left: 4px solid #10b981; border-radius: 0.375rem;">
                     <div style="font-size: 0.875rem; color: #065f46;">No Prazo</div>
@@ -312,10 +311,10 @@
             <!-- Performance -->
             <div class="card">
               <div class="card-body">
-                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: #1e293b;">Performance</h3>
+                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary);">Performance</h3>
                 <div style="display: flex; flex-direction: column; gap: 1rem;">
                   <div>
-                    <div style="font-size: 0.875rem; color: #64748b; margin-bottom: 0.25rem;">Taxa de Resolução</div>
+                    <div style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Taxa de Resolução</div>
                     <div style="display: flex; align-items: center; gap: 0.5rem;">
                       <div style="flex: 1; background: #e2e8f0; border-radius: 1rem; height: 8px;">
                         <div id="resolutionRate" style="background: #667eea; height: 100%; border-radius: 1rem; width: 0%; transition: width 0.3s;"></div>
@@ -324,15 +323,15 @@
                     </div>
                   </div>
                   <div>
-                    <div style="font-size: 0.875rem; color: #64748b; margin-bottom: 0.25rem;">Tempo Médio de Resposta</div>
-                    <div id="avgResponseTime" style="font-size: 1.25rem; font-weight: 600; color: #1e293b;">-</div>
+                    <div style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Tempo Médio de Resposta</div>
+                    <div id="avgResponseTime" style="font-size: 1.25rem; font-weight: 600; color: var(--text-primary);">-</div>
                   </div>
                   <div>
-                    <div style="font-size: 0.875rem; color: #64748b; margin-bottom: 0.25rem;">Tempo Médio de Resolução</div>
-                    <div id="avgResolutionTime" style="font-size: 1.25rem; font-weight: 600; color: #1e293b;">-</div>
+                    <div style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Tempo Médio de Resolução</div>
+                    <div id="avgResolutionTime" style="font-size: 1.25rem; font-weight: 600; color: var(--text-primary);">-</div>
                   </div>
                   <div>
-                    <div style="font-size: 0.875rem; color: #64748b; margin-bottom: 0.25rem;">Taxa de Cumprimento de SLA</div>
+                    <div style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Taxa de Cumprimento de SLA</div>
                     <div id="slaComplianceRate" style="font-size: 1.25rem; font-weight: 600; color: #10b981;">-</div>
                   </div>
                 </div>
@@ -342,7 +341,7 @@
             <!-- Tickets por Categoria -->
             <div class="card" style="grid-column: span 2;">
               <div class="card-body">
-                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: #1e293b;">Tickets por Categoria</h3>
+                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary);">Tickets por Categoria</h3>
                 <canvas id="categoryChart" style="max-height: 300px;"></canvas>
               </div>
             </div>
@@ -350,7 +349,7 @@
             <!-- Tendência de 30 Dias -->
             <div class="card" style="grid-column: span 2;">
               <div class="card-body">
-                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: #1e293b;">Tendência dos Últimos 30 Dias</h3>
+                <h3 style="font-size: 1rem; margin-bottom: 1rem; color: var(--text-primary);">Tendência dos Últimos 30 Dias</h3>
                 <canvas id="trend30DaysChart" style="max-height: 250px;"></canvas>
               </div>
             </div>
@@ -411,7 +410,7 @@
                 
                 <!-- Filtro Status -->
                 <div style="min-width: 150px;">
-                  <select id="filterStatus" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: white;">
+                  <select id="filterStatus" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-primary); color: var(--text-primary);">
                     <option value="">Todos os Status</option>
                     <option value="open">Aberto</option>
                     <option value="in_progress">Em Progresso</option>
@@ -423,7 +422,7 @@
                 
                 <!-- Filtro Prioridade -->
                 <div style="min-width: 150px;">
-                  <select id="filterPriority" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: white;">
+                  <select id="filterPriority" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-primary); color: var(--text-primary);">
                     <option value="">Todas as Prioridades</option>
                     <option value="critical">Crítica</option>
                     <option value="high">Alta</option>
@@ -446,7 +445,7 @@
                 <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.75rem;">
                   <!-- Filtro Data -->
                   <div style="min-width: 150px;">
-                    <select id="filterDate" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: white;">
+                    <select id="filterDate" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-primary); color: var(--text-primary);">
                       <option value="">Qualquer data</option>
                       <option value="today">Hoje</option>
                       <option value="yesterday">Ontem</option>
@@ -459,7 +458,7 @@
                   
                   <!-- Filtro SLA -->
                   <div style="min-width: 150px;">
-                    <select id="filterSLA" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: white;">
+                    <select id="filterSLA" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-primary); color: var(--text-primary);">
                       <option value="">Qualquer SLA</option>
                       <option value="expired">Expirado</option>
                       <option value="critical">Crítico (< 1h)</option>
@@ -470,7 +469,7 @@
                   
                   <!-- Filtro Tipo -->
                   <div style="min-width: 150px;">
-                    <select id="filterType" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: white;">
+                    <select id="filterType" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-primary); color: var(--text-primary);">
                       <option value="">Todos os Tipos</option>
                       <!-- Será preenchido dinamicamente -->
                     </select>
@@ -478,7 +477,7 @@
                   
                   <!-- Filtro Categoria -->
                   <div style="min-width: 150px;">
-                    <select id="filterCategory" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: white;">
+                    <select id="filterCategory" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-primary); color: var(--text-primary);">
                       <option value="">Todas as Categorias</option>
                       <!-- Será preenchido dinamicamente -->
                     </select>
@@ -490,7 +489,7 @@
               <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
                 <!-- Ordenação -->
                 <div style="min-width: 200px;">
-                  <select id="sortBy" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: white;">
+                  <select id="sortBy" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 0.5rem; font-size: 0.875rem; background: var(--bg-primary); color: var(--text-primary);">
                     <option value="createdAt-desc">Mais recente</option>
                     <option value="createdAt-asc">Mais antigo</option>
                     <option value="priority-desc">Prioridade ↑</option>
@@ -542,8 +541,8 @@
         <!-- Catalog Page -->
         <div id="catalogPage" class="page">
           <div class="page-header" style="margin-bottom: 2rem;">
-            <h2 style="font-size: 1.5rem; color: #1e293b; margin-bottom: 0.5rem;">📦 Catálogo de Serviços</h2>
-            <p style="color: #64748b; font-size: 0.875rem;">Solicite serviços e recursos de TI</p>
+            <h2 style="font-size: 1.5rem; color: var(--text-primary); margin-bottom: 0.5rem;">📦 Catálogo de Serviços</h2>
+            <p style="color: var(--text-secondary); font-size: 0.875rem;">Solicite serviços e recursos de TI</p>
           </div>
           
           <!-- Busca -->
@@ -577,8 +576,8 @@
         <!-- Knowledge Base Page -->
         <div id="knowledgePage" class="page">
           <div class="page-header" style="margin-bottom: 2rem;">
-            <h2 style="font-size: 1.5rem; color: #1e293b; margin-bottom: 0.5rem;">📚 Base de Conhecimento</h2>
-            <p style="color: #64748b; font-size: 0.875rem;">Encontre respostas e tutoriais</p>
+            <h2 style="font-size: 1.5rem; color: var(--text-primary); margin-bottom: 0.5rem;">📚 Base de Conhecimento</h2>
+            <p style="color: var(--text-secondary); font-size: 0.875rem;">Encontre respostas e tutoriais</p>
           </div>
           
           <!-- Busca -->
@@ -664,8 +663,8 @@
         <div id="notificationsPage" class="page">
           <div class="page-header" style="margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: center;">
             <div>
-              <h2 style="font-size: 1.5rem; color: #1e293b; margin-bottom: 0.5rem;">🔔 Notificações</h2>
-              <p style="color: #64748b; font-size: 0.875rem;">Acompanhe atualizações e alertas importantes</p>
+              <h2 style="font-size: 1.5rem; color: var(--text-primary); margin-bottom: 0.5rem;">🔔 Notificações</h2>
+              <p style="color: var(--text-secondary); font-size: 0.875rem;">Acompanhe atualizações e alertas importantes</p>
             </div>
             <button id="markAllReadBtn" class="btn btn-secondary" style="padding: 0.5rem 1rem; font-size: 0.875rem;">
               <svg style="width: 1rem; height: 1rem; margin-right: 0.25rem;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -811,8 +810,8 @@
         <!-- My Assets Page (Meus Equipamentos) -->
         <div id="my-assetsPage" class="page">
           <div class="page-header" style="margin-bottom: 2rem;">
-            <h2 style="font-size: 1.5rem; color: #1e293b; margin-bottom: 0.5rem;">💻 Meus Equipamentos</h2>
-            <p style="color: #64748b; font-size: 0.875rem;">Equipamentos atribuídos a você</p>
+            <h2 style="font-size: 1.5rem; color: var(--text-primary); margin-bottom: 0.5rem;">💻 Meus Equipamentos</h2>
+            <p style="color: var(--text-secondary); font-size: 0.875rem;">Equipamentos atribuídos a você</p>
           </div>
           
           <div class="card">
@@ -833,8 +832,8 @@
         <!-- Hours Bank Page (Bolsa de Horas) -->
         <div id="hours-bankPage" class="page">
           <div class="page-header" style="margin-bottom: 2rem;">
-            <h2 style="font-size: 1.5rem; color: #1e293b; margin-bottom: 0.5rem;">⏰ Bolsa de Horas</h2>
-            <p style="color: #64748b; font-size: 0.875rem;">Acompanhe seu saldo de horas</p>
+            <h2 style="font-size: 1.5rem; color: var(--text-primary); margin-bottom: 0.5rem;">⏰ Bolsa de Horas</h2>
+            <p style="color: var(--text-secondary); font-size: 0.875rem;">Acompanhe seu saldo de horas</p>
           </div>
           
           <div class="stats-grid" style="margin-bottom: 2rem;">
@@ -897,8 +896,8 @@
         <!-- Organization Page (Para client-admin) -->
         <div id="organizationPage" class="page">
           <div class="page-header" style="margin-bottom: 2rem;">
-            <h2 style="font-size: 1.5rem; color: #1e293b; margin-bottom: 0.5rem;">🏢 Organização</h2>
-            <p style="color: #64748b; font-size: 0.875rem;">Informações da sua empresa</p>
+            <h2 style="font-size: 1.5rem; color: var(--text-primary); margin-bottom: 0.5rem;">🏢 Organização</h2>
+            <p style="color: var(--text-secondary); font-size: 0.875rem;">Informações da sua empresa</p>
           </div>
           
           <div class="card">
@@ -936,7 +935,7 @@
   <!-- Loading Overlay -->
   <div id="loadingOverlay" class="loading-overlay" style="display: none;">
     <div class="spinner"></div>
-    <p id="loadingText">Carregando...</p>
+    <p id="loadingText">A carregar...</p>
   </div>
 
   <!-- Theme Toggle Button -->

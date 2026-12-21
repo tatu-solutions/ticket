@@ -21,6 +21,7 @@
   "dependencies": {
     "auto-launch": "^5.0.6",
     "axios": "^1.6.2",
+    "chart.js": "^4.4.4",
     "dotenv": "^17.2.3",
     "electron-log": "^5.0.1",
     "electron-store": "^8.1.0",
@@ -74,7 +75,7 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "your-github-username",
+      "owner": "tatu-solutions",
       "repo": "t-desk-agent",
       "releaseType": "release"
     }

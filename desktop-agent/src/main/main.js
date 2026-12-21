@@ -51,10 +51,10 @@ try {
 // Criar janela principal
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 900,
+    width: 960,
     height: 700,
-    minWidth: 800,
-    minHeight: 600,
+    minWidth: 720,
+    minHeight: 560,
     resizable: true,
     frame: true,
     icon: path.join(__dirname, '../../assets/icons/tdesk3.png'),

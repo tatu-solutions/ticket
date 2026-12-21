@@ -1,49 +1,44 @@
-# Plano de Implementação — Onda J: Portal do Cliente (Dashboard Unificado, Z-Index Mobile, Modais & Limpeza)
+# Plano de Implementação — Onda K: Desktop Agent (CSP, HTML/DOM, Dark Mode, Modais Internos & Identidade T-Desk)
 
 ## 1. Objetivo da Tarefa
-Corrigir a discrepância de dados entre o `Dashboard` e `Minhas Solicitações` no **Portal do Cliente (`portalClientEmpresa`)** (alinhando o Dashboard com `GET /tickets/my-tickets` para refletir todos os canais: catálogo, email, abertura assistida e Desktop Agent), corrigir o bug de `z-index` no `Header` mobile, adicionar CTA rápido `+ Nova Solicitação` e persistência da Sidebar, unificar os 6 modais manuais no componente `<Modal>` acessível (com `ESC`, backdrop e `aria-modal`), redirecionar `/catalog` para `/service-catalog`, corrigir Dark Mode no `AttachmentViewer` e eliminar os 6 ficheiros legados sem referências.
+Resolver os bugs estruturais, visuais e de usabilidade do **Desktop Agent (`desktop-agent`)**: corrigir a CSP desatualizada (`localhost:3000`) e remover dependência externa de CDN para `Chart.js` (declarando `chart.js` localmente nas dependências do Electron), eliminar os IDs DOM duplicados (`userName`/`userRole`) e a tag órfã `</header>`, substituir os 7 `confirm()`/`prompt()` nativos bloqueantes por modais internos assíncronos acessíveis, eliminar mais de 100 estilos inline claros hardcoded em `index.html` e `app.js` que quebravam o Modo Escuro, alinhar a paleta primária com **T-Desk Blue (`#2563eb`)**, permitir largura mínima responsiva (`minWidth: 720`) e remover o ficheiro React órfão `RemoteAccessNotification.jsx`.
 
 ## 2. Ficheiros a Criar, Alterar e Remover
 
 ### Criar
-- `portalOrganizaçãoTenant/tests/waveJClientPortalUx.test.js`
+- `portalOrganizaçãoTenant/tests/waveKDesktopAgentUx.test.js`
 
 ### Alterar
-- `portalClientEmpresa/src/pages/Dashboard.jsx` — consultar `GET /tickets/my-tickets?page=1&limit=5`, usar `counts` agregados do servidor em 4 KPIs clicáveis com drill-down (`/my-requests?status=...`), renderizar ícones nos itens recentes, adicionar skeleton loader e estado de erro com retry.
-- `portalClientEmpresa/src/pages/MyRequests.jsx` — ler `?status=` da URL (`useLocation`) para suportar drill-down a partir do Dashboard.
-- `portalClientEmpresa/src/components/Header.jsx` — baixar `z-20` → `z-10` (corrigindo sobreposição ao overlay mobile), adicionar botão rápido `+ Nova Solicitação` e fecho por `Escape` no menu do utilizador.
-- `portalClientEmpresa/src/components/Layout.jsx` — persistir preferência de sidebar recolhida no desktop em `localStorage` (`tdesk-client-sidebar-collapsed`).
-- `portalClientEmpresa/src/components/Sidebar.jsx` — centralizar botão de expansão quando recolhida no desktop (`justify-center`).
-- `portalClientEmpresa/src/components/Modal.jsx` — adicionar `role="dialog" aria-modal="true"` e wrapper responsivo `w-full flex justify-center`.
-- `portalClientEmpresa/src/components/AttachmentViewer.jsx` — adicionar `dark:bg-gray-900` na pré-visualização de texto.
-- `portalClientEmpresa/src/App.jsx` — redirecionar `/catalog` → `/service-catalog` (eliminando rota duplicada de catálogo).
-- `portalClientEmpresa/src/pages/HoursBank.jsx` — migrar modal inline `position: 'fixed'` para `<Modal>`.
-- `portalClientEmpresa/src/pages/KnowledgeBase.jsx` — migrar modal `createPortal` manual (`zIndex: 999999`) para `<Modal>`.
-- `portalClientEmpresa/src/components/organization/DirectionsTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
-- `portalClientEmpresa/src/components/organization/DepartmentsTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
-- `portalClientEmpresa/src/components/organization/SectionsTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
-- `portalClientEmpresa/src/components/organization/UsersTab.jsx` — migrar modal `createPortal` manual para `<Modal>`.
+- `desktop-agent/package.json` — adicionar dependência local `chart.js`, corrigir `publish.owner` de placeholder `your-github-username` para `tatu-solutions`.
+- `desktop-agent/src/main/main.js` — ajustar `minWidth: 720, minHeight: 560` para ativar corretamente os breakpoints responsivos de `styles.css`.
+- `desktop-agent/src/renderer/index.html` —
+  - Corrigir CSP (`connect-src` com `localhost:4003`, `ws://localhost:4003`, `https://*.tatusolutions.com`, `wss://*.tatusolutions.com`, `https://*.t-desk.com`, `wss://*.t-desk.com`; remover CDN `https://cdn.jsdelivr.net` de `script-src`).
+  - Trocar script CDN por `../../node_modules/chart.js/dist/chart.umd.js` (`defer`).
+  - Remover tag órfã `</header>` (linha 210) e renomear IDs duplicados do cabeçalho para `headerUserName` e `headerUserRole`.
+  - Substituir todas as ocorrências hardcoded de `color: #1e293b`, `color: #64748b` e `background: white` pelas variáveis CSS de `themes.css` (`var(--text-primary)`, `var(--text-secondary)`, `var(--bg-primary)`).
+  - Padronizar labels PT-PT (`Utilizador`, `A carregar...`).
+- `desktop-agent/src/renderer/themes.css` — alinhar paleta primária com **T-Desk Blue** (`#2563eb` claro / `#3b82f6` escuro) em vez de roxo legado (`#667eea`) e adicionar estilos acessíveis para os modais internos `.app-dialog-overlay` / `.app-dialog-card`.
+- `desktop-agent/src/renderer/app.js` —
+  - Atualizar `#headerUserName` e `#headerUserRole` em conjunto com `#userName` e `#userRole` (resolvendo o cabeçalho eternamente preso em `"-"`).
+  - Adicionar helpers assíncronos acessíveis `showConfirmDialog()` e `showPromptDialog()` (com suporte a `ESC`, backdrop click, foco automático e Dark Mode).
+  - Substituir todas as 7 chamadas nativas `confirm()` e `prompt()` (`handleLogout`, `resolveTicketBtn`, `reopenTicketBtn`, `linkBtn` com validação de protocolo `http/https`, `clearFailedQueueItems`, `clearAllQueueItems`, `deleteAttachment`).
+  - Substituir todas as cores inline claras hardcoded (`#1e293b`, `#64748b`, `#334155`, `#475569`, `#94a3b8`, `background: white`, `#f8fafc`, `#f1f5f9`, `#e0e7ff`, `#667eea`, `#4c51bf`) pelas variáveis CSS de `themes.css`.
 
-### Remover (6 Ficheiros Legados Verificados com 0 Referências em Código e Testes)
-- `portalClientEmpresa/src/pages/MyTickets.jsx`
-- `portalClientEmpresa/src/pages/Users/UsersList.jsx`
-- `portalClientEmpresa/src/pages/Settings/RoleManagement.jsx`
-- `portalClientEmpresa/src/pages/Departments.jsx`
-- `portalClientEmpresa/src/pages/Directions.jsx`
-- `portalClientEmpresa/src/pages/Sections.jsx`
+### Remover (Ficheiro React Órfão com 2 `alert()` num Renderer Vanilla JS)
+- `desktop-agent/src/renderer/components/RemoteAccessNotification.jsx`
 
 ## 3. Estratégia de Testes
-- **Vitest (`portalOrganizaçãoTenant/tests/waveJClientPortalUx.test.js`):**
-  1. Verificar que `Dashboard.jsx` consulta `/tickets/my-tickets`, inclui skeleton, erro com retry e drill-down para `/my-requests?status=...`, e que `MyRequests.jsx` lê `?status=` da URL.
-  2. Verificar `z-10` e botão `+ Nova Solicitação` em `Header.jsx`, persistência `tdesk-client-sidebar-collapsed` em `Layout.jsx` e redirect `/catalog` → `/service-catalog` em `App.jsx`.
-  3. Verificar `role="dialog"` / `aria-modal="true"` em `Modal.jsx` e eliminação de `zIndex: 999999` e `position: 'fixed'` nos 6 ecrãs migrados (`HoursBank`, `KnowledgeBase`, `DirectionsTab`, `DepartmentsTab`, `SectionsTab`, `UsersTab`).
-  4. Verificar Dark Mode em `AttachmentViewer.jsx` e remoção dos 6 ficheiros legados.
-- **Validação Completa:** `npm run check` (ESLint backend + Vitest + 182 testes Mocha incluindo `waveD/E/F` + builds 4/4) + `buildChunksIntegrity.test.js`.
+- **Vitest (`portalOrganizaçãoTenant/tests/waveKDesktopAgentUx.test.js`):**
+  1. Verificar CSP corrigida (sem `localhost:3000` nem `cdn.jsdelivr.net`), sem `</header>` órfão, sem IDs duplicados `id="userName"` / `id="userRole"`, e sem cores inline claras `#1e293b`/`#64748b`/`background: white` em `index.html`.
+  2. Verificar zero chamadas nativas `alert`/`confirm`/`prompt` em todo `desktop-agent/src/renderer`.
+  3. Verificar remoção de `RemoteAccessNotification.jsx` e presença de `showConfirmDialog`/`showPromptDialog`, atualização de `headerUserName`/`headerUserRole` e substituição de estilos inline claros em `app.js`.
+  4. Verificar paleta T-Desk Blue (`#2563eb`) e estilos `.app-dialog-overlay` em `themes.css`, `chart.js` em `package.json`, `minWidth: 720` em `main.js`, e validar sintaxe JS de `app.js` (`node --check`).
+- **Validação Completa:** `node --check desktop-agent/src/renderer/app.js`, `node --check desktop-agent/src/main/main.js`, `npm run check` + verificação pós-build `buildChunksIntegrity.test.js`.
 
 ## 4. Checklist Atómico
-- [ ] Atualizar `Dashboard.jsx`, `MyRequests.jsx`, `Header.jsx`, `Layout.jsx`, `Sidebar.jsx`, `Modal.jsx`, `AttachmentViewer.jsx` e `App.jsx`.
-- [ ] Migrar os 6 modais (`HoursBank`, `KnowledgeBase`, `DirectionsTab`, `DepartmentsTab`, `SectionsTab`, `UsersTab`) para `<Modal>`.
-- [ ] Eliminar os 6 ficheiros legados.
-- [ ] Criar suite Vitest `waveJClientPortalUx.test.js`.
-- [ ] Executar `npm run check` + integridade de chunks pós-build com exit code `0`.
-- [ ] Criar branch `feat/wave-j-client-portal-ux`, push, merge em `QaS` e push para deploy.
+- [ ] Atualizar `desktop-agent/package.json`, `src/main/main.js`, `src/renderer/themes.css` e `src/renderer/index.html`.
+- [ ] Atualizar `desktop-agent/src/renderer/app.js` (header user IDs, `showConfirmDialog`/`showPromptDialog`, substituição dos 7 `confirm`/`prompt` e substituição dos estilos inline claros por variáveis CSS).
+- [ ] Remover `desktop-agent/src/renderer/components/RemoteAccessNotification.jsx`.
+- [ ] Criar suite Vitest `waveKDesktopAgentUx.test.js`.
+- [ ] Validar sintaxe (`node --check`) e executar `npm run check` + integridade pós-build com exit code `0`.
+- [ ] Criar branch `feat/wave-k-desktop-agent-ux`, push, merge em `QaS` e push para deploy.

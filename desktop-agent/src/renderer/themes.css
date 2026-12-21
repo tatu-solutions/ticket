@@ -1,12 +1,12 @@
 /* ==================== THEME VARIABLES ==================== */
 
-/* Light Theme (Default) */
+/* Light Theme (Default) - T-Desk Blue */
 :root {
-  --color-primary: #667eea;
-  --color-primary-dark: #5568d3;
-  --color-primary-light: #7c8ef0;
+  --color-primary: #2563eb;
+  --color-primary-dark: #1d4ed8;
+  --color-primary-light: #3b82f6;
   
-  --color-secondary: #764ba2;
+  --color-secondary: #0284c7;
   --color-success: #10b981;
   --color-warning: #f59e0b;
   --color-error: #ef4444;
@@ -35,13 +35,13 @@
   --transition-slow: 500ms ease;
 }
 
-/* Dark Theme */
+/* Dark Theme - T-Desk Blue */
 [data-theme="dark"] {
-  --color-primary: #818cf8;
-  --color-primary-dark: #6366f1;
-  --color-primary-light: #a5b4fc;
+  --color-primary: #3b82f6;
+  --color-primary-dark: #2563eb;
+  --color-primary-light: #60a5fa;
   
-  --color-secondary: #a78bfa;
+  --color-secondary: #38bdf8;
   --color-success: #34d399;
   --color-warning: #fbbf24;
   --color-error: #f87171;
@@ -353,4 +353,103 @@ tr:hover {
 [data-theme="dark"] pre {
   background-color: var(--bg-tertiary);
   border-color: var(--border-color);
+}
+
+/* ==================== ACCESSIBLE INTERNAL DIALOGS ==================== */
+.app-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 10000;
+}
+
+.app-dialog-card {
+  width: 100%;
+  max-width: 440px;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+}
+
+.app-dialog-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.app-dialog-body {
+  padding: 16px 20px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.app-dialog-input {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}
+
+.app-dialog-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+.app-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  background-color: var(--bg-secondary);
+  border-top: 1px solid var(--border-color);
+}
+
+.app-dialog-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.app-dialog-btn:hover {
+  background-color: var(--bg-hover);
+}
+
+.app-dialog-btn-primary {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.app-dialog-btn-primary:hover {
+  background-color: var(--color-primary-dark);
+}
+
+.app-dialog-btn-danger {
+  background-color: var(--color-error);
+  border-color: var(--color-error);
+  color: #ffffff;
+}
+
+.app-dialog-btn-danger:hover {
+  opacity: 0.92;
 }
