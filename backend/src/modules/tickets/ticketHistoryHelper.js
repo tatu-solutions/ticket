@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import TicketHistory from './ticketHistoryModel.js';
 import { User, OrganizationUser, ClientUser, Department, Direction, Section, CatalogCategory } from '../models/index.js';
 
@@ -146,7 +147,26 @@ export const getTicketHistory = async (ticketId, options = {}) => {
     offset
   });
 
-  return history;
+  // Enriquecer cada entrada com o autor real (polimórfico: OrgUser, ClientUser ou User)
+  const userIds = [...new Set(history.map((h) => h.userId).filter(Boolean))];
+  if (userIds.length === 0) return history;
+
+  const [orgUsers, clientUsers, legacyUsers] = await Promise.all([
+    OrganizationUser.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ['id', 'name', 'email'] }),
+    ClientUser.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ['id', 'name', 'email'] }),
+    User.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ['id', 'name', 'email'] })
+  ]);
+
+  const userMap = new Map();
+  for (const u of legacyUsers) userMap.set(u.id, { id: u.id, name: u.name, email: u.email });
+  for (const u of clientUsers) userMap.set(u.id, { id: u.id, name: u.name, email: u.email });
+  for (const u of orgUsers) userMap.set(u.id, { id: u.id, name: u.name, email: u.email });
+
+  return history.map((entry) => {
+    const plain = entry.toJSON ? entry.toJSON() : { ...entry };
+    plain.user = plain.userId ? (userMap.get(plain.userId) || null) : null;
+    return plain;
+  });
 };
 
 /**

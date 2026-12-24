@@ -711,62 +711,30 @@ export const getClientUserCatalogAccess = async (req, res, next) => {
     const { id: clientUserId } = req.params;
     const organizationId = req.user.organizationId;
 
-    // Get all access rules for this client user
-    const rules = await CatalogAccessControl.findAll({
-      where: {
-        organizationId,
-        entityType: 'user',
-        entityId: clientUserId
-      }
-    });
+    const { default: ClientUser } = await import('../clients/clientUserModel.js');
+    const { default: catalogAccessService } = await import('../../services/catalogAccessService.js');
 
-    // If no rules exist, user inherits from client (default)
-    if (rules.length === 0) {
-      return res.json({
-        success: true,
-        data: {
-          accessMode: 'inherit',
-          allowedCategories: [],
-          allowedItems: [],
-          deniedCategories: [],
-          deniedItems: []
-        }
+    const clientUser = await ClientUser.findOne({
+      where: { id: clientUserId, organizationId },
+      attributes: ['id', 'clientId']
+    });
+    if (!clientUser) {
+      return res.status(404).json({
+        success: false,
+        error: 'Utilizador cliente não encontrado'
       });
     }
 
-    // Separate rules by access type and resource type
-    const allowedCategories = rules
-      .filter(r => r.accessType === 'allow' && r.resourceType === 'category')
-      .map(r => r.resourceId);
-
-    const allowedItems = rules
-      .filter(r => r.accessType === 'allow' && r.resourceType === 'item')
-      .map(r => r.resourceId);
-
-    const deniedCategories = rules
-      .filter(r => r.accessType === 'deny' && r.resourceType === 'category')
-      .map(r => r.resourceId);
-
-    const deniedItems = rules
-      .filter(r => r.accessType === 'deny' && r.resourceType === 'item')
-      .map(r => r.resourceId);
-
-    // Determine access mode
-    let accessMode = 'inherit';
-    if (allowedCategories.length > 0 || allowedItems.length > 0) {
-      accessMode = 'selected';
-    } else if (deniedCategories.length > 0 || deniedItems.length > 0) {
-      accessMode = 'none';
-    }
+    const [userAccess, clientAccess] = await Promise.all([
+      catalogAccessService.getUserAccess(clientUserId),
+      clientUser.clientId ? catalogAccessService.getClientAccess(clientUser.clientId) : Promise.resolve(null)
+    ]);
 
     res.json({
       success: true,
       data: {
-        accessMode,
-        allowedCategories,
-        allowedItems,
-        deniedCategories,
-        deniedItems
+        ...userAccess,
+        clientAccess
       }
     });
   } catch (error) {
@@ -784,81 +752,86 @@ export const getClientUserCatalogAccess = async (req, res, next) => {
 export const updateClientUserCatalogAccess = async (req, res, next) => {
   try {
     const { id: clientUserId } = req.params;
-    const { accessMode, allowedCategories = [], allowedItems = [], deniedCategories = [], deniedItems = [] } = req.body;
+    const {
+      inheritanceMode: rawInheritanceMode,
+      accessMode: rawAccessMode,
+      allowedCategories = [],
+      allowedItems = [],
+      deniedCategories = [],
+      deniedItems = []
+    } = req.body;
     const organizationId = req.user.organizationId;
-    const createdBy = req.user.id;
 
-    // Validate access mode
-    const validModes = ['inherit', 'selected', 'none'];
-    if (accessMode && !validModes.includes(accessMode)) {
+    // Compatibilidade com payloads novos (inheritanceMode + accessMode) e legados (accessMode: 'inherit')
+    let inheritanceMode = rawInheritanceMode;
+    let accessMode = rawAccessMode;
+
+    if (!inheritanceMode) {
+      if (rawAccessMode === 'inherit' || !rawAccessMode) {
+        inheritanceMode = 'inherit';
+        accessMode = 'all';
+      } else {
+        inheritanceMode = 'override';
+      }
+    } else if (rawAccessMode === 'inherit') {
+      inheritanceMode = 'inherit';
+      accessMode = 'all';
+    }
+
+    const validInheritanceModes = ['inherit', 'override', 'extend'];
+    if (!validInheritanceModes.includes(inheritanceMode)) {
       return res.status(400).json({
         success: false,
-        error: `Modo de acesso inválido. Valores permitidos: ${validModes.join(', ')}`
+        error: `Modo de herança inválido. Valores permitidos: ${validInheritanceModes.join(', ')}`
       });
     }
 
-    // Remove all existing rules for this client user
-    await CatalogAccessControl.destroy({
-      where: {
-        organizationId,
-        entityType: 'user',
-        entityId: clientUserId
-      }
+    const validAccessModes = ['all', 'selected', 'none'];
+    const resolvedAccessMode = accessMode || 'all';
+    if (!validAccessModes.includes(resolvedAccessMode)) {
+      return res.status(400).json({
+        success: false,
+        error: `Modo de acesso inválido. Valores permitidos: ${validAccessModes.join(', ')}`
+      });
+    }
+
+    const { default: ClientUser } = await import('../clients/clientUserModel.js');
+    const { default: catalogAccessService } = await import('../../services/catalogAccessService.js');
+
+    const clientUser = await ClientUser.findOne({
+      where: { id: clientUserId, organizationId },
+      attributes: ['id', 'clientId']
     });
-
-    // Create new rules based on access mode
-    const rulesToCreate = [];
-
-    if (accessMode === 'selected') {
-      // Add allow rules for selected categories
-      for (const categoryId of allowedCategories) {
-        rulesToCreate.push({
-          organizationId,
-          entityType: 'user',
-          entityId: clientUserId,
-          resourceType: 'category',
-          resourceId: categoryId,
-          accessType: 'allow',
-          createdBy
-        });
-      }
-
-      // Add allow rules for selected items
-      for (const itemId of allowedItems) {
-        rulesToCreate.push({
-          organizationId,
-          entityType: 'user',
-          entityId: clientUserId,
-          resourceType: 'item',
-          resourceId: itemId,
-          accessType: 'allow',
-          createdBy
-        });
-      }
-    } else if (accessMode === 'none') {
-      // For 'none' mode, we could add deny rules for all categories
-      // But it's simpler to just not have any allow rules
-    }
-    // For 'inherit' mode, no rules are needed (default behavior)
-
-    // Bulk create rules if any
-    if (rulesToCreate.length > 0) {
-      await CatalogAccessControl.bulkCreate(rulesToCreate);
+    if (!clientUser) {
+      return res.status(404).json({
+        success: false,
+        error: 'Utilizador cliente não encontrado'
+      });
     }
 
-    logger.info(`Client user catalog access updated: user=${clientUserId}, mode=${accessMode}, rules=${rulesToCreate.length}`);
+    const updated = await catalogAccessService.setUserAccess(
+      clientUserId,
+      {
+        inheritanceMode,
+        accessMode: resolvedAccessMode,
+        allowedCategories,
+        allowedItems,
+        deniedCategories,
+        deniedItems
+      },
+      req.user.id,
+      {
+        changedByName: req.user.name || req.user.email,
+        ipAddress: req.ip
+      }
+    );
+
+    logger.info(`Client user catalog access updated via unified service: user=${clientUserId}, inheritance=${updated.inheritanceMode}, mode=${updated.accessMode}`);
 
     res.json({
       success: true,
       message: 'Permissões de catálogo atualizadas com sucesso',
-      data: {
-        accessMode,
-        allowedCategories,
-        allowedItems,
-        deniedCategories,
-        deniedItems,
-        rulesCreated: rulesToCreate.length
-      }
+      data: updated
     });
   } catch (error) {
     logger.error('Error updating client user catalog access:', error);

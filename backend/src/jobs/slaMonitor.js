@@ -3,6 +3,7 @@ import { Op } from 'sequelize';
 import { sequelize } from '../config/database.js';
 import { Ticket, SLA, User, Organization, ClientUser, OrganizationUser } from '../modules/models/index.js';
 import logger from '../config/logger.js';
+import { computeEffectiveBusinessHours, normalizePriorityKey } from '../utils/slaPauseHelper.js';
 import emailProcessor from '../services/emailProcessor.js';
 import { getIO } from '../socket/index.js';
 
@@ -151,13 +152,19 @@ class SLAMonitor {
       const now = new Date();
       const createdAt = new Date(ticket.createdAt);
 
-      // Calcular tempo decorrido em horas úteis (respeitando horário comercial customizado da organização)
+      // Calcular tempo decorrido em horas úteis descontando pausas reais (aguardando_aprovacao / aguardando_cliente)
       const orgBusinessHours = ticket.organization?.settings?.businessHours || null;
-      const businessHoursElapsed = this.calculateBusinessHours(createdAt, now, orgBusinessHours);
-
-      // Persistir tempo decorrido no metadata.slaState (coluna real JSONB do modelo Ticket)
       const prevMeta = (ticket.metadata && typeof ticket.metadata === 'object') ? ticket.metadata : {};
       const prevSlaState = (prevMeta.slaState && typeof prevMeta.slaState === 'object') ? prevMeta.slaState : {};
+      const businessHoursElapsed = computeEffectiveBusinessHours(
+        createdAt,
+        now,
+        prevSlaState,
+        (s, e, cfg) => this.calculateBusinessHours(s, e, cfg),
+        orgBusinessHours
+      );
+
+      // Persistir tempo decorrido no metadata.slaState (coluna real JSONB do modelo Ticket)
       const updatedMeta = {
         ...prevMeta,
         slaState: {
@@ -389,6 +396,13 @@ class SLAMonitor {
         notifyManagement: true
       },
       {
+        priority: 'critica',
+        violationType: 'response',
+        increasePriority: false,
+        reassignTo: 'manager',
+        notifyManagement: true
+      },
+      {
         priority: 'baixa',
         violationType: 'resolution',
         increasePriority: true,
@@ -415,19 +429,27 @@ class SLAMonitor {
         increasePriority: false,
         reassignTo: 'manager',
         notifyManagement: true
+      },
+      {
+        priority: 'critica',
+        violationType: 'resolution',
+        increasePriority: false,
+        reassignTo: 'manager',
+        notifyManagement: true
       }
     ];
   }
 
   getNextPriority(currentPriority) {
-    const priorities = ['baixa', 'media', 'alta', 'urgente'];
-    const currentIndex = priorities.indexOf(currentPriority);
+    const normalized = normalizePriorityKey(currentPriority) || currentPriority;
+    const priorities = ['baixa', 'media', 'alta', 'urgente', 'critica'];
+    const currentIndex = priorities.indexOf(normalized);
 
-    if (currentIndex < priorities.length - 1) {
+    if (currentIndex >= 0 && currentIndex < priorities.length - 1) {
       return priorities[currentIndex + 1];
     }
 
-    return currentPriority; // Já está no máximo
+    return normalized; // Já está no máximo
   }
 
   async findSupervisor(user, organizationId = null) {

@@ -270,39 +270,64 @@ export const createTicketFromCatalogItem = async (req, res, next) => {
       });
     }
     
-    // Validar campos obrigatórios do formulário
-    if (item.customFields && item.customFields.length > 0) {
+    // Validar campos obrigatórios do formulário (aceitando 0 e false como valores válidos)
+    if (Array.isArray(item.customFields) && item.customFields.length > 0) {
       for (const field of item.customFields) {
-        if (field.required && !transformedData[field.name]) {
+        if (!field?.required || !field?.name) continue;
+        const val = transformedData[field.name];
+        const isEmpty =
+          val === undefined ||
+          val === null ||
+          (typeof val === 'string' && val.trim() === '') ||
+          (Array.isArray(val) && val.length === 0);
+        if (isEmpty) {
           return res.status(400).json({
             success: false,
-            error: `Campo obrigatório não preenchido: ${field.label}`
+            error: `Campo obrigatório não preenchido: ${field.label || field.name}`
           });
         }
       }
     }
-    
-    // Montar descrição do ticket com dados do formulário
-    let description = `**Solicitação de Serviço:** ${item.name}\n\n`;
-    
-    if (item.fullDescription) {
-      description += `${item.fullDescription}\n\n`;
+
+    const { initSlaStateForStatus, normalizePriorityKey } = await import('../../utils/slaPauseHelper.js');
+
+    // Extrair campos especiais enviados pelo formulário sem poluir customFields nem a descrição
+    const additionalDetails = typeof transformedData.additionalDetails === 'string'
+      ? transformedData.additionalDetails.trim()
+      : '';
+    const rawUserPriority = transformedData.userPriority || req.body.userPriority || null;
+    const expectedResolutionTime = transformedData.expectedResolutionTime || req.body.expectedResolutionTime || null;
+    const rawWatchers = transformedData.watchers || req.body.watchers || [];
+    const orgWatchers = Array.isArray(rawWatchers)
+      ? rawWatchers.map((w) => String(w || '').trim()).filter(Boolean)
+      : [];
+
+    const SPECIAL_KEYS = new Set(['additionalDetails', 'userPriority', 'expectedResolutionTime', 'watchers', 'attachments']);
+    const customFields = {};
+    for (const [key, value] of Object.entries(transformedData || {})) {
+      if (SPECIAL_KEYS.has(key)) continue;
+      if (value === undefined || value === null || value === '') continue;
+      const field = item.customFields?.find((f) => f.name === key);
+      customFields[key] = {
+        label: field ? field.label : key,
+        value,
+        type: field?.type || 'text'
+      };
     }
-    
-    if (transformedData && Object.keys(transformedData).length > 0) {
-      description += `**Dados fornecidos:**\n`;
-      for (const [key, value] of Object.entries(transformedData)) {
-        if (value !== undefined && value !== null && value !== '') {
-          const field = item.customFields?.find(f => f.name === key);
-          const label = field ? field.label : key;
-          description += `- **${label}:** ${value}\n`;
-        }
-      }
-    }
-    
+
+    // Descrição limpa em HTML (compatível com TicketDetail sem Markdown cru)
+    const description = additionalDetails
+      || (item.fullDescription ? `<p>${item.fullDescription}</p>` : '<p>Solicitação de serviço do catálogo</p>');
+
     // Gerar número do ticket
     const ticketNumber = await generateTicketNumber();
-    
+
+    const ticketStatus = item.requiresApproval ? 'aguardando_aprovacao' : 'novo';
+    const resolvedPriority = normalizePriorityKey(rawUserPriority || item.defaultPriority) || 'media';
+    const estimatedDeliveryDays = item.estimatedDeliveryTime
+      ? Math.max(1, Math.ceil(Number(item.estimatedDeliveryTime) / 24))
+      : null;
+
     // Criar ticket com configurações do item
     const ticketData = {
       ticketNumber,
@@ -311,17 +336,37 @@ export const createTicketFromCatalogItem = async (req, res, next) => {
       description,
       catalogCategoryId: item.categoryId,
       catalogItemId: item.id,
+      priority: resolvedPriority,
       priorityId: item.priorityId,
       typeId: item.typeId,
+      slaId: item.slaId,
       directionId: item.defaultDirectionId,
       departmentId: item.defaultDepartmentId,
       sectionId: item.defaultSectionId,
       requiresApproval: item.requiresApproval,
       approvalStatus: item.requiresApproval ? 'pending' : null,
+      customFields,
       formData: transformedData,
+      metadata: {
+        catalogItem: {
+          id: item.id,
+          name: item.name,
+          type: item.itemType || 'service',
+          estimatedDeliveryTime: item.estimatedDeliveryTime || null,
+          estimatedCost: item.estimatedCost || null,
+          costCurrency: item.costCurrency || 'EUR'
+        },
+        clientRequest: {
+          userPriority: rawUserPriority || null,
+          expectedResolutionTime: expectedResolutionTime || null
+        },
+        slaState: initSlaStateForStatus(ticketStatus)
+      },
+      dueDate: expectedResolutionTime ? new Date(expectedResolutionTime) : null,
+      orgWatchers,
       estimatedCost: item.estimatedCost,
-      estimatedDeliveryDays: item.estimatedDeliveryTime,
-      status: item.requiresApproval ? 'aguardando_aprovacao' : 'novo',
+      estimatedDeliveryDays,
+      status: ticketStatus,
       // Requester polimórfico + legado (organization user)
       requesterType: 'organization',
       requesterOrgUserId: user.id,

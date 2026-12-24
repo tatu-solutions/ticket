@@ -3,6 +3,7 @@ import { User, Ticket } from '../models/index.js';
 import OrganizationUser from '../../models/OrganizationUser.js';
 import ClientUser from '../clients/clientUserModel.js';
 import Attachment from '../attachments/attachmentModel.js';
+import clientTicketVisibilityService from '../../services/clientTicketVisibilityService.js';
 import logger from '../../config/logger.js';
 
 /**
@@ -14,13 +15,15 @@ export const getTicketComments = async (req, res, next) => {
     const { ticketId } = req.params;
     const isClientActor = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
 
-    // Validar acesso ao ticket (tenant e cliente)
+    // Validar acesso ao ticket (tenant, cliente e visibilidade estrutural)
     const ticket = await Ticket.findOne({
       where: {
         id: ticketId,
         organizationId: req.user.organizationId
       },
-      attributes: ['id', 'clientId', 'organizationId']
+      include: [
+        { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'clientId', 'directionId', 'departmentId', 'sectionId'], required: false }
+      ]
     });
 
     if (!ticket) {
@@ -30,11 +33,14 @@ export const getTicketComments = async (req, res, next) => {
       });
     }
 
-    if (isClientActor && (!req.user.clientId || ticket.clientId !== req.user.clientId)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Sem permissão para visualizar comentários deste ticket'
-      });
+    if (isClientActor) {
+      const canView = await clientTicketVisibilityService.canViewTicketAsync(req.user, ticket);
+      if (!canView) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para visualizar comentários deste ticket'
+        });
+      }
     }
 
     const commentWhere = {

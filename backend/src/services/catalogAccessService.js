@@ -725,190 +725,172 @@ class CatalogAccessService {
       return [];
     }
 
-    // Fetch all active categories for the organization
-    const allCategories = await CatalogCategory.findAll({
-      where: {
-        organizationId: effectiveAccess.organizationId,
-        isActive: true
-      },
-      order: [['level', 'ASC'], ['order', 'ASC'], ['name', 'ASC']]
-    });
-    
-    logger.info(`[getAccessibleCategories] Total categories in DB: ${allCategories.length}`);
+    // Fetch all active categories and accessible public items for itemCount calculation
+    const [allCategories, allActivePublicItems] = await Promise.all([
+      CatalogCategory.findAll({
+        where: {
+          organizationId: effectiveAccess.organizationId,
+          isActive: true
+        },
+        order: [['level', 'ASC'], ['order', 'ASC'], ['name', 'ASC']]
+      }),
+      CatalogItem.findAll({
+        where: {
+          organizationId: effectiveAccess.organizationId,
+          isActive: true,
+          isPublic: true
+        },
+        attributes: ['id', 'categoryId']
+      })
+    ]);
 
-    // If access mode is 'all', return full hierarchy
+    const parentMap = new Map(allCategories.map((c) => [c.id, c.parentCategoryId || null]));
+    const getAncestors = (categoryId) => {
+      const ancestors = [];
+      let current = parentMap.get(categoryId);
+      const seen = new Set();
+      while (current && !seen.has(current)) {
+        seen.add(current);
+        ancestors.push(current);
+        current = parentMap.get(current);
+      }
+      return ancestors;
+    };
+
+    // Contar itens realmente acessíveis por categoria para exibir no Portal Cliente
+    const accessibleItemCounts = new Map();
+    const itemPermittedCategoryIds = new Set();
+    for (const item of allActivePublicItems) {
+      if (!item.categoryId) continue;
+      const ancestors = getAncestors(item.categoryId);
+      if (this._isAccessible(effectiveAccess, item.categoryId, item.id, ancestors)) {
+        accessibleItemCounts.set(item.categoryId, (accessibleItemCounts.get(item.categoryId) || 0) + 1);
+        if ((effectiveAccess.allowedItems || []).includes(item.id)) {
+          itemPermittedCategoryIds.add(item.categoryId);
+        }
+      }
+    }
+
+    // If access mode is 'all', return full hierarchy with real item counts (respecting deniedCategories)
     if (effectiveAccess.accessMode === 'all') {
-      const hierarchy = this._buildCategoryHierarchy(allCategories, effectiveAccess);
-      logger.info(`[getAccessibleCategories] Access mode 'all', returning ${hierarchy.length} root categories`);
+      const deniedSet = new Set(effectiveAccess.deniedCategories || []);
+      const visibleAll = deniedSet.size > 0
+        ? allCategories.filter((cat) => !deniedSet.has(cat.id))
+        : allCategories;
+      const hierarchy = this._buildCategoryHierarchy(visibleAll, effectiveAccess, null, accessibleItemCounts);
       return hierarchy;
     }
 
-    // For 'selected' mode, we need to:
-    // 1. Find all directly permitted categories
-    // 2. Include all parent categories (for navigation) - but NOT their siblings
-    // 3. Include all child categories (subcategories) of permitted categories
-    // 4. Build the hierarchy tree
-    
-    const permittedCategoryIds = new Set(effectiveAccess.allowedCategories || []);
+    // For 'selected' mode, include:
+    // 1. Directly permitted categories AND categories holding permitted individual items
+    // 2. Descendants of directly permitted categories (not denied)
+    // 3. Ancestors along the navigation path
+    const permittedCategoryIds = new Set([
+      ...(effectiveAccess.allowedCategories || []),
+      ...itemPermittedCategoryIds
+    ]);
     const deniedCategoryIds = new Set(effectiveAccess.deniedCategories || []);
-    
-    logger.info(`[getAccessibleCategories] Permitted IDs: ${Array.from(permittedCategoryIds).join(', ')}`);
-    logger.info(`[getAccessibleCategories] Denied IDs: ${Array.from(deniedCategoryIds).join(', ')}`);
-    
-    // Find all categories that need to be included (permitted + their ancestors + their descendants)
+
     const categoriesToInclude = new Set();
-    
-    // Helper function to add all descendants of a category
+
     const addDescendants = (categoryId) => {
       const children = allCategories.filter(c => c.parentCategoryId === categoryId);
       for (const child of children) {
         if (!deniedCategoryIds.has(child.id)) {
           categoriesToInclude.add(child.id);
-          addDescendants(child.id); // Recursively add descendants
+          addDescendants(child.id);
         }
       }
     };
-    
-    // First, add all permitted categories and their descendants
+
     for (const category of allCategories) {
-      // Skip denied categories
-      if (deniedCategoryIds.has(category.id)) {
-        continue;
-      }
-      
-      // Check if this category is directly permitted
+      if (deniedCategoryIds.has(category.id)) continue;
       if (permittedCategoryIds.has(category.id)) {
         categoriesToInclude.add(category.id);
-        
-        // Add all descendants (subcategories)
-        addDescendants(category.id);
+        // Só expande subcategorias se a própria categoria foi permitida diretamente
+        if ((effectiveAccess.allowedCategories || []).includes(category.id)) {
+          addDescendants(category.id);
+        }
       }
     }
-    
-    // Now add ancestors for navigation (but only the direct path, not siblings)
+
     const ancestorsToAdd = new Set();
     for (const categoryId of categoriesToInclude) {
       const category = allCategories.find(c => c.id === categoryId);
-      logger.info(`[getAccessibleCategories] Processing category for ancestors: ${category?.name} (ID: ${categoryId}, parentCategoryId: ${category?.parentCategoryId})`);
       if (category && category.parentCategoryId) {
         let parentId = category.parentCategoryId;
         while (parentId) {
-          logger.info(`[getAccessibleCategories] Adding ancestor: ${parentId}`);
           if (!deniedCategoryIds.has(parentId)) {
             ancestorsToAdd.add(parentId);
           }
           const parent = allCategories.find(c => c.id === parentId);
-          logger.info(`[getAccessibleCategories] Found parent: ${parent?.name} (ID: ${parent?.id}, parentCategoryId: ${parent?.parentCategoryId})`);
           parentId = parent ? parent.parentCategoryId : null;
         }
       }
     }
-    
-    logger.info(`[getAccessibleCategories] Ancestors to add: ${Array.from(ancestorsToAdd).join(', ')}`);
-    
-    // Add ancestors to the set
+
     for (const ancestorId of ancestorsToAdd) {
       categoriesToInclude.add(ancestorId);
     }
-    
-    logger.info(`[getAccessibleCategories] Categories to include: ${Array.from(categoriesToInclude).join(', ')}`);
 
-    // Filter categories to only include permitted ones and their ancestors/descendants
-    const filteredCategories = allCategories.filter(cat => 
+    const filteredCategories = allCategories.filter(cat =>
       categoriesToInclude.has(cat.id) && !deniedCategoryIds.has(cat.id)
     );
-    
-    logger.info(`[getAccessibleCategories] Filtered categories count: ${filteredCategories.length}`);
-    filteredCategories.forEach(cat => {
-      logger.info(`[getAccessibleCategories] - ${cat.name} (ID: ${cat.id}, Parent: ${cat.parentCategoryId || 'root'}, Level: ${cat.level})`);
-    });
 
-    // Build hierarchy with permitted categories marked
-    const hierarchy = this._buildCategoryHierarchy(filteredCategories, effectiveAccess, permittedCategoryIds);
-    
-    logger.info(`[getAccessibleCategories] Final hierarchy root count: ${hierarchy.length}`);
-    hierarchy.forEach(cat => {
-      logger.info(`[getAccessibleCategories] Root: ${cat.name} (${cat.subcategories?.length || 0} subcategories)`);
-    });
-    
+    const hierarchy = this._buildCategoryHierarchy(
+      filteredCategories,
+      effectiveAccess,
+      permittedCategoryIds,
+      accessibleItemCounts
+    );
     return hierarchy;
   }
 
   /**
    * Build category hierarchy tree from flat list
    * @private
-   * @param {Array} categories - Flat list of categories
-   * @param {Object} effectiveAccess - Effective permissions
-   * @param {Set} permittedCategoryIds - Set of directly permitted category IDs
-   * @returns {Array} Hierarchical category tree
    */
-  _buildCategoryHierarchy(categories, effectiveAccess, permittedCategoryIds = null) {
+  _buildCategoryHierarchy(categories, effectiveAccess, permittedCategoryIds = null, itemCounts = new Map()) {
     const categoryMap = new Map();
     const rootCategories = [];
 
-    logger.info(`[_buildCategoryHierarchy] Building hierarchy from ${categories.length} categories`);
-
-    // First pass: create map of all categories
     for (const category of categories) {
       const catData = category.get ? category.get({ plain: true }) : { ...category };
       catData.subcategories = [];
-      
-      // Mark if this category is directly permitted (for UI indication)
+      catData.directItemCount = itemCounts.get(catData.id) || 0;
+      catData.itemCount = catData.directItemCount;
+
       if (permittedCategoryIds) {
         catData.isDirectlyPermitted = permittedCategoryIds.has(catData.id);
       }
-      
+
       categoryMap.set(catData.id, catData);
-      logger.info(`[_buildCategoryHierarchy] Added to map: ${catData.name} (ID: ${catData.id}, Parent: ${catData.parentCategoryId || 'root'})`);
     }
 
-    logger.info(`[_buildCategoryHierarchy] Category map has ${categoryMap.size} entries`);
-
-    // Second pass: build tree structure
-    for (const [id, category] of categoryMap) {
-      if (category.parentCategoryId) {
-        if (categoryMap.has(category.parentCategoryId)) {
-          const parent = categoryMap.get(category.parentCategoryId);
-          parent.subcategories.push(category);
-          logger.info(`[_buildCategoryHierarchy] Added ${category.name} as subcategory of ${parent.name}`);
-        } else {
-          // Parent not in map - this is an orphan, add as root for now
-          logger.warn(`[_buildCategoryHierarchy] ORPHAN: ${category.name} (ID: ${id}) - parent ${category.parentCategoryId} not in map, adding as root`);
-          rootCategories.push(category);
-        }
+    for (const [, category] of categoryMap) {
+      if (category.parentCategoryId && categoryMap.has(category.parentCategoryId)) {
+        categoryMap.get(category.parentCategoryId).subcategories.push(category);
       } else {
         rootCategories.push(category);
-        logger.info(`[_buildCategoryHierarchy] Added ${category.name} as root category`);
       }
     }
 
-    // Sort subcategories
-    const sortCategories = (cats) => {
+    const sortAndRollupCounts = (cats) => {
       cats.sort((a, b) => {
         if (a.order !== b.order) return a.order - b.order;
         return a.name.localeCompare(b.name);
       });
+      let sum = 0;
       for (const cat of cats) {
-        if (cat.subcategories && cat.subcategories.length > 0) {
-          sortCategories(cat.subcategories);
-        }
+        const subTotal = cat.subcategories?.length > 0 ? sortAndRollupCounts(cat.subcategories) : 0;
+        cat.totalItemCount = (cat.directItemCount || 0) + subTotal;
+        cat.itemCount = cat.totalItemCount;
+        sum += cat.totalItemCount;
       }
+      return sum;
     };
-    
-    sortCategories(rootCategories);
-    
-    // Log final hierarchy
-    const logTree = (cats, level = 0) => {
-      for (const cat of cats) {
-        logger.info(`[_buildCategoryHierarchy] ${'  '.repeat(level)}${cat.name} (${cat.subcategories?.length || 0} subcats)`);
-        if (cat.subcategories?.length > 0) {
-          logTree(cat.subcategories, level + 1);
-        }
-      }
-    };
-    logger.info(`[_buildCategoryHierarchy] Final tree structure:`);
-    logTree(rootCategories);
-    
+
+    sortAndRollupCounts(rootCategories);
     return rootCategories;
   }
 

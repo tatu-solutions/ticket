@@ -10,6 +10,8 @@
  */
 
 import { CatalogCategory, CatalogItem } from '../modules/catalog/catalogModel.js';
+import catalogAccessService from './catalogAccessService.js';
+import { initSlaStateForStatus, normalizePriorityKey } from '../utils/slaPauseHelper.js';
 import Ticket from '../modules/tickets/ticketModel.js';
 import { User, SLA, Department, ClientUser, OrganizationUser } from '../modules/models/index.js';
 import Attachment from '../modules/attachments/attachmentModel.js';
@@ -261,11 +263,53 @@ class CatalogService {
     });
 
     if (!item) {
-      throw new Error('Item do catálogo não encontrado ou inativo');
+      const err = new Error('Item do catálogo não encontrado ou inativo');
+      err.statusCode = 404;
+      throw err;
     }
 
-    // Aplicar regras de negócio
-    const finalPriority = this.determinePriorityByType(item, userProvidedPriority);
+    // Validar ACL e visibilidade pública para utilizadores cliente
+    if (isClientUser) {
+      if (item.isPublic === false) {
+        const err = new Error('Não tem permissão para solicitar este serviço');
+        err.statusCode = 403;
+        err.code = 'CATALOG_ACCESS_DENIED';
+        throw err;
+      }
+      const hasItemAccess = await catalogAccessService.hasAccessToItem(userId, catalogItemId);
+      if (!hasItemAccess) {
+        const err = new Error('Não tem permissão para solicitar este serviço');
+        err.statusCode = 403;
+        err.code = 'CATALOG_ACCESS_DENIED';
+        throw err;
+      }
+    }
+
+    // Validar campos dinâmicos obrigatórios (aceitando 0 e false como preenchidos)
+    if (Array.isArray(item.customFields) && item.customFields.length > 0) {
+      const missingFields = [];
+      for (const field of item.customFields) {
+        if (!field?.required || !field?.name) continue;
+        const val = formData?.[field.name];
+        const isEmpty =
+          val === undefined ||
+          val === null ||
+          (typeof val === 'string' && val.trim() === '') ||
+          (Array.isArray(val) && val.length === 0);
+        if (isEmpty) {
+          missingFields.push(field.label || field.name);
+        }
+      }
+      if (missingFields.length > 0) {
+        const err = new Error(`Campos obrigatórios não preenchidos: ${missingFields.join(', ')}`);
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    // Aplicar regras de negócio (respeitando userPriority quando fornecido)
+    const effectiveProvidedPriority = normalizePriorityKey(userProvidedPriority || userPriority);
+    const finalPriority = this.determinePriorityByType(item, effectiveProvidedPriority);
     const requiresApproval = this.requiresApprovalByType(item);
     const routing = await this.determineRouting(item, item.category);
     const workflowId = this.getWorkflowByType(item);
@@ -322,6 +366,18 @@ class CatalogService {
       const creatorType = isClientUser ? 'client' : 'organization';
       await notificationService.notifyTicketCreated(fullTicket, userId, creatorType);
       logger.info(`✅ Notificações de criação enviadas para ticket ${fullTicket.ticketNumber}`);
+
+      // Enviar email rico de confirmação com threading ao solicitante (mesmo padrão de createTicket)
+      const requesterObj = fullTicket.requesterClientUser || fullTicket.requesterOrgUser || fullTicket.requesterUser;
+      if (requesterObj?.email) {
+        import('./ticketEmailReplyService.js')
+          .then(({ sendTicketCreatedConfirmationEmail }) =>
+            sendTicketCreatedConfirmationEmail({ ticket: fullTicket, requester: requesterObj })
+          )
+          .catch((mailErr) => {
+            logger.warn(`⚠️ Falha ao enviar email de confirmação do catálogo para #${fullTicket.ticketNumber}: ${mailErr.message}`);
+          });
+      }
     } catch (error) {
       logger.error(`❌ Erro ao notificar watchers:`, error);
     }
@@ -396,27 +452,32 @@ class CatalogService {
       }
     }
 
+    // Status do ticket
+    const ticketStatus = requiresApproval ? 'aguardando_aprovacao' : 'novo';
+    const requestStatus = requiresApproval ? 'pending' : 'approved';
+    const approvalStatus = requiresApproval ? 'pending' : null;
+    const now = new Date();
+
     // Metadata
     const metadata = {
       catalogItem: {
         id: item.id,
         name: item.name,
         type: item.itemType,
-        typeLabel: this.getTypeLabel(item.itemType)
+        typeLabel: this.getTypeLabel(item.itemType),
+        estimatedDeliveryTime: item.estimatedDeliveryTime || null,
+        estimatedCost: item.estimatedCost || null,
+        costCurrency: item.costCurrency || 'EUR'
       },
       clientRequest: {
         userPriority: formData.userPriority || null,
         expectedResolutionTime: formData.expectedResolutionTime || null
-      }
+      },
+      slaState: initSlaStateForStatus(ticketStatus, now)
     };
 
     // Gerar número do ticket
     const ticketNumber = await this.generateTicketNumber();
-
-    // Status do ticket
-    const ticketStatus = requiresApproval ? 'aguardando_aprovacao' : 'novo';
-    const requestStatus = requiresApproval ? 'pending' : 'approved';
-    const approvalStatus = requiresApproval ? 'pending' : null;
 
     // Criar ticket
     const ticket = await Ticket.create({
@@ -612,6 +673,13 @@ class CatalogService {
     }
 
     const savedAttachments = [];
+    const ALLOWED_BASE64_EXTENSIONS = new Set([
+      '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv', '.rtf', '.odt', '.ods',
+      '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp',
+      '.zip', '.rar', '.7z', '.tar', '.gz',
+      '.json', '.xml', '.log', '.md'
+    ]);
+    const MAX_BASE64_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20MB
 
     for (const attachment of attachments) {
       try {
@@ -621,12 +689,22 @@ class CatalogService {
           continue;
         }
 
+        const safeName = path.basename(String(attachment.name || 'anexo'));
+        const ext = path.extname(safeName).toLowerCase();
+        if (!ext || !ALLOWED_BASE64_EXTENSIONS.has(ext)) {
+          logger.warn(`Anexo bloqueado por extensão não permitida: ${safeName}`);
+          continue;
+        }
+
         // Extrair dados base64 (remover prefixo data:mime/type;base64,)
         const base64Data = attachment.data.replace(/^data:[^;]+;base64,/, '');
         const buffer = Buffer.from(base64Data, 'base64');
+        if (buffer.length > MAX_BASE64_ATTACHMENT_BYTES) {
+          logger.warn(`Anexo ${safeName} excede limite de 20MB (${buffer.length} bytes), ignorando`);
+          continue;
+        }
 
         // Gerar nome único para o ficheiro
-        const ext = path.extname(attachment.name) || '';
         const uniqueFilename = `${uuidv4()}${ext}`;
         const filePath = path.join(uploadsDir, uniqueFilename);
 

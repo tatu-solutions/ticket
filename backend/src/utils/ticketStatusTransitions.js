@@ -8,6 +8,8 @@
  */
 
 import logger from '../config/logger.js';
+import { isClientActor } from './ticketApprovalHelper.js';
+import { applySlaPauseTransition } from './slaPauseHelper.js';
 
 /**
  * Verifica se o ticket deve ter seu status alterado automaticamente
@@ -31,8 +33,8 @@ export const checkStatusTransition = async (ticket, user, action) => {
   // Determinar se o usuário é o responsável pelo ticket
   const isAssignee = ticket.assigneeId && ticket.assigneeId === user.id;
   
-  // Determinar se o usuário é um cliente
-  const isClient = ['client-admin', 'client-user', 'client-viewer'].includes(user.role);
+  // Determinar se o usuário é um cliente (inclui client-admin, client-manager, client-user, client-viewer)
+  const isClient = isClientActor(user);
 
   // REGRA 1: Responsável interage com ticket 'novo' → muda para 'em_progresso'
   if (isAssignee && currentStatus === 'novo' && ['comment', 'timer_start', 'manual_time'].includes(action)) {
@@ -92,7 +94,8 @@ export const applyStatusTransition = async (ticket, user, action) => {
     }
 
     const oldStatus = ticket.status;
-    await ticket.update({ status: transition.newStatus });
+    const nextMetadata = applySlaPauseTransition(ticket.metadata, oldStatus, transition.newStatus);
+    await ticket.update({ status: transition.newStatus, metadata: nextMetadata });
     
     logger.info(
       `✅ Status do ticket ${ticket.ticketNumber} alterado automaticamente: ` +

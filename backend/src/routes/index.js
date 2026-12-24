@@ -117,9 +117,9 @@ router.post('/tickets', authenticate, validateContext, injectContext, requirePer
 router.put('/tickets/:id', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'update'), validate(schemas.updateTicket), validateAssignment, auditLog('update', 'ticket'), ticketController.updateTicket);
 router.patch('/tickets/:id', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'update'), validate(schemas.updateTicket), validateAssignment, auditLog('update', 'ticket'), ticketController.updateTicket);
 router.patch('/tickets/:id/watchers', authenticate, validateContext, injectContext, requireSmartPermission('tickets', 'update'), auditLog('update', 'ticket_watchers'), ticketController.updateTicketWatchers);
-// 🆕 Endpoints de aprovação/rejeição (aceita catalog.approve, catalog.manage ou tickets.update/update_all)
-router.patch('/tickets/:id/approve', authenticate, validateContext, injectContext, requireAnyPermission(['catalog', 'approve'], ['catalog', 'manage'], ['tickets', 'update'], ['tickets', 'update_all']), auditLog('approve', 'ticket'), ticketController.approveTicket);
-router.patch('/tickets/:id/reject', authenticate, validateContext, injectContext, requireAnyPermission(['catalog', 'approve'], ['catalog', 'manage'], ['tickets', 'update'], ['tickets', 'update_all']), auditLog('reject', 'ticket'), ticketController.rejectTicket);
+// 🆕 Endpoints de aprovação/rejeição polimórficos (Org Admin, Client Admin da mesma empresa ou utilizador com permissão de aprovador — validado em canUserApproveTicket)
+router.patch('/tickets/:id/approve', authenticate, validateContext, injectContext, auditLog('approve', 'ticket'), ticketController.approveTicket);
+router.patch('/tickets/:id/reject', authenticate, validateContext, injectContext, auditLog('reject', 'ticket'), ticketController.rejectTicket);
 // 🆕 Self-service do cliente: confirmar resolução, reabrir e cancelar solicitação
 router.post('/tickets/:id/client-action', authenticate, validateContext, injectContext, auditLog('client_action', 'ticket'), ticketController.clientTicketAction);
 router.post('/tickets/:id/cancel', authenticate, validateContext, injectContext, auditLog('cancel', 'ticket'), ticketController.cancelTicket);
@@ -463,7 +463,13 @@ router.put('/templates/:id', authenticate, authorize('org-admin', 'org-manager',
 router.delete('/templates/:id', authenticate, authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'gerente', 'supervisor', 'agente', 'technician', 'super-admin', 'provider-admin'), auditLog('delete', 'template'), templateController.deleteTemplate);
 
 // ==================== TICKET MERGE ====================
-router.post('/tickets/merge', authenticate, authorize('org-admin', 'agent'), auditLog('update', 'ticket'), ticketMergeController.mergeTickets);
+router.post(
+  '/tickets/merge',
+  authenticate,
+  authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'supervisor', 'gerente', 'agente', 'tecnico', 'admin', 'super-admin', 'provider-admin'),
+  auditLog('update', 'ticket'),
+  ticketMergeController.mergeTickets
+);
 router.get('/tickets/:ticketId/duplicates', authenticate, ticketMergeController.findDuplicates);
 
 // ==================== SERVICE CATALOG (V1 - LEGACY) ====================

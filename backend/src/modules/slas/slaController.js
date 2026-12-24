@@ -76,37 +76,62 @@ export const getSLAByPriority = async (req, res, next) => {
   }
 };
 
+const SLA_MANAGER_ROLES = ['org-admin', 'admin', 'super-admin', 'provider-admin', 'org-manager'];
+
 // POST /api/slas - Criar novo SLA
 export const createSLA = async (req, res, next) => {
   try {
-    const { name, priority, responseTimeMinutes, resolutionTimeMinutes } = req.body;
+    const { name, priority, responseTimeMinutes, resolutionTimeMinutes, description, isActive } = req.body;
     const organizationId = req.user.organizationId;
 
-    // Apenas admin-org pode criar SLAs
-    if (req.user.role !== 'org-admin') {
+    // Permitir roles administrativas/gestão (além do middleware requirePermission)
+    if (!SLA_MANAGER_ROLES.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        error: 'Apenas administradores podem criar SLAs',
+        error: 'Apenas administradores ou gestores com permissão podem criar SLAs',
       });
     }
 
-    // Verificar se já existe SLA para esta prioridade
-    const existingSLA = await SLA.findOne({
-      where: { priority, organizationId },
-    });
-
-    if (existingSLA) {
+    const respMin = Number(responseTimeMinutes);
+    const resolMin = Number(resolutionTimeMinutes);
+    if (!name || !String(name).trim() || !priority) {
       return res.status(400).json({
         success: false,
-        error: 'Já existe um SLA para esta prioridade',
+        error: 'Nome e prioridade são obrigatórios',
+      });
+    }
+    if (!Number.isFinite(respMin) || respMin <= 0 || !Number.isFinite(resolMin) || resolMin <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Tempos de resposta e resolução devem ser maiores que zero',
+      });
+    }
+    if (resolMin < respMin) {
+      return res.status(400).json({
+        success: false,
+        error: 'O tempo de resolução deve ser maior ou igual ao tempo de primeira resposta',
+      });
+    }
+
+    // Evitar apenas nomes duplicados na organização (permitindo múltiplos SLAs por prioridade para serviços/contratos VIP)
+    const existingByName = await SLA.findOne({
+      where: { name: String(name).trim(), organizationId },
+    });
+
+    if (existingByName) {
+      return res.status(400).json({
+        success: false,
+        error: 'Já existe um SLA com este nome nesta organização',
       });
     }
 
     const sla = await SLA.create({
-      name,
+      name: String(name).trim(),
       priority,
-      responseTimeMinutes,
-      resolutionTimeMinutes,
+      responseTimeMinutes: respMin,
+      resolutionTimeMinutes: resolMin,
+      ...(description !== undefined ? { description } : {}),
+      ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
       organizationId,
     });
 
@@ -125,13 +150,13 @@ export const createSLA = async (req, res, next) => {
 export const updateSLA = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, priority, responseTimeMinutes, resolutionTimeMinutes } = req.body;
+    const { name, priority, responseTimeMinutes, resolutionTimeMinutes, description, isActive } = req.body;
     const organizationId = req.user.organizationId;
 
-    if (req.user.role !== 'org-admin') {
+    if (!SLA_MANAGER_ROLES.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        error: 'Apenas administradores podem atualizar SLAs',
+        error: 'Apenas administradores ou gestores com permissão podem atualizar SLAs',
       });
     }
 
@@ -146,16 +171,29 @@ export const updateSLA = async (req, res, next) => {
       });
     }
 
-    // Se mudou prioridade, verificar conflito
-    if (priority && priority !== sla.priority) {
-      const existingSLA = await SLA.findOne({
-        where: { priority, organizationId, id: { [Op.ne]: id } },
+    const nextResp = responseTimeMinutes !== undefined ? Number(responseTimeMinutes) : sla.responseTimeMinutes;
+    const nextResol = resolutionTimeMinutes !== undefined ? Number(resolutionTimeMinutes) : sla.resolutionTimeMinutes;
+    if (!Number.isFinite(nextResp) || nextResp <= 0 || !Number.isFinite(nextResol) || nextResol <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Tempos de resposta e resolução devem ser maiores que zero',
       });
+    }
+    if (nextResol < nextResp) {
+      return res.status(400).json({
+        success: false,
+        error: 'O tempo de resolução deve ser maior ou igual ao tempo de primeira resposta',
+      });
+    }
 
-      if (existingSLA) {
+    if (name && String(name).trim() !== sla.name) {
+      const existingByName = await SLA.findOne({
+        where: { name: String(name).trim(), organizationId, id: { [Op.ne]: id } },
+      });
+      if (existingByName) {
         return res.status(400).json({
           success: false,
-          error: 'Já existe um SLA para esta prioridade',
+          error: 'Já existe um SLA com este nome nesta organização',
         });
       }
     }
@@ -186,10 +224,10 @@ export const deleteSLA = async (req, res, next) => {
     const { id } = req.params;
     const organizationId = req.user.organizationId;
 
-    if (req.user.role !== 'org-admin') {
+    if (!SLA_MANAGER_ROLES.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        error: 'Apenas administradores podem eliminar SLAs',
+        error: 'Apenas administradores ou gestores com permissão podem eliminar SLAs',
       });
     }
 

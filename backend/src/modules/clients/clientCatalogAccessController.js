@@ -6,9 +6,10 @@
  * each client can view and request.
  */
 
-import { CatalogAccessControl } from '../catalogAccess/catalogAccessModel.js';
+import Client from './clientModel.js';
+import catalogAccessService from '../../services/catalogAccessService.js';
+import catalogAccessAuditService from '../../services/catalogAccessAuditService.js';
 import logger from '../../config/logger.js';
-import { Op } from 'sequelize';
 
 /**
  * Get catalog access permissions for a client
@@ -21,62 +22,25 @@ export const getClientCatalogAccess = async (req, res, next) => {
     const { id: clientId } = req.params;
     const organizationId = req.user.organizationId;
 
-    // Get all access rules for this client
-    const rules = await CatalogAccessControl.findAll({
-      where: {
-        organizationId,
-        entityType: 'client',
-        entityId: clientId
-      }
-    });
-
-    // If no rules exist, client has full access (default)
-    if (rules.length === 0) {
-      return res.json({
-        success: true,
-        data: {
-          accessMode: 'all',
-          allowedCategories: [],
-          allowedItems: [],
-          deniedCategories: [],
-          deniedItems: []
-        }
+    const client = await Client.findOne({ where: { id: clientId, organizationId }, attributes: ['id'] });
+    if (!client) {
+      return res.status(404).json({
+        success: false,
+        error: 'Cliente não encontrado'
       });
     }
 
-    // Separate rules by access type and resource type
-    const allowedCategories = rules
-      .filter(r => r.accessType === 'allow' && r.resourceType === 'category')
-      .map(r => r.resourceId);
-
-    const allowedItems = rules
-      .filter(r => r.accessType === 'allow' && r.resourceType === 'item')
-      .map(r => r.resourceId);
-
-    const deniedCategories = rules
-      .filter(r => r.accessType === 'deny' && r.resourceType === 'category')
-      .map(r => r.resourceId);
-
-    const deniedItems = rules
-      .filter(r => r.accessType === 'deny' && r.resourceType === 'item')
-      .map(r => r.resourceId);
-
-    // Determine access mode
-    let accessMode = 'all';
-    if (allowedCategories.length > 0 || allowedItems.length > 0) {
-      accessMode = 'selected';
-    } else if (deniedCategories.length > 0 || deniedItems.length > 0) {
-      accessMode = 'none';
-    }
+    const access = await catalogAccessService.getClientAccess(clientId);
 
     res.json({
       success: true,
       data: {
-        accessMode,
-        allowedCategories,
-        allowedItems,
-        deniedCategories,
-        deniedItems
+        accessMode: access.accessMode || 'all',
+        allowedCategories: access.allowedCategories || [],
+        allowedItems: access.allowedItems || [],
+        deniedCategories: access.deniedCategories || [],
+        deniedItems: access.deniedItems || [],
+        isDefault: Boolean(access.isDefault)
       }
     });
   } catch (error) {
@@ -94,82 +58,47 @@ export const getClientCatalogAccess = async (req, res, next) => {
 export const updateClientCatalogAccess = async (req, res, next) => {
   try {
     const { id: clientId } = req.params;
-    const { accessMode, allowedCategories = [], allowedItems = [], deniedCategories = [], deniedItems = [] } = req.body;
+    const { accessMode = 'all', allowedCategories = [], allowedItems = [], deniedCategories = [], deniedItems = [] } = req.body;
     const organizationId = req.user.organizationId;
-    const createdBy = req.user.id;
 
-    // Validate access mode
     const validModes = ['all', 'selected', 'none'];
-    if (accessMode && !validModes.includes(accessMode)) {
+    if (!validModes.includes(accessMode)) {
       return res.status(400).json({
         success: false,
         error: `Modo de acesso inválido. Valores permitidos: ${validModes.join(', ')}`
       });
     }
 
-    // Remove all existing rules for this client
-    await CatalogAccessControl.destroy({
-      where: {
-        organizationId,
-        entityType: 'client',
-        entityId: clientId
-      }
-    });
-
-    // Create new rules based on access mode
-    const rulesToCreate = [];
-
-    if (accessMode === 'selected') {
-      // Add allow rules for selected categories
-      for (const categoryId of allowedCategories) {
-        rulesToCreate.push({
-          organizationId,
-          entityType: 'client',
-          entityId: clientId,
-          resourceType: 'category',
-          resourceId: categoryId,
-          accessType: 'allow',
-          createdBy
-        });
-      }
-
-      // Add allow rules for selected items
-      for (const itemId of allowedItems) {
-        rulesToCreate.push({
-          organizationId,
-          entityType: 'client',
-          entityId: clientId,
-          resourceType: 'item',
-          resourceId: itemId,
-          accessType: 'allow',
-          createdBy
-        });
-      }
-    } else if (accessMode === 'none') {
-      // For 'none' mode, we could add deny rules for all categories
-      // But it's simpler to just not have any allow rules
-      // The frontend will handle the 'none' mode by checking if there are no rules
-    }
-    // For 'all' mode, no rules are needed (default behavior)
-
-    // Bulk create rules if any
-    if (rulesToCreate.length > 0) {
-      await CatalogAccessControl.bulkCreate(rulesToCreate);
+    const client = await Client.findOne({ where: { id: clientId, organizationId }, attributes: ['id'] });
+    if (!client) {
+      return res.status(404).json({
+        success: false,
+        error: 'Cliente não encontrado'
+      });
     }
 
-    logger.info(`Client catalog access updated: client=${clientId}, mode=${accessMode}, rules=${rulesToCreate.length}`);
+    const updated = await catalogAccessService.setClientAccess(
+      clientId,
+      {
+        accessMode,
+        allowedCategories: accessMode === 'selected' ? allowedCategories : [],
+        allowedItems: accessMode === 'selected' ? allowedItems : [],
+        deniedCategories: accessMode === 'none' ? [] : deniedCategories,
+        deniedItems: accessMode === 'none' ? [] : deniedItems
+      },
+      req.user.id,
+      {
+        changedByName: req.user.name || req.user.email,
+        ipAddress: req.ip
+      }
+    );
+
+    logger.info(`Client catalog access updated via unified service: client=${clientId}, mode=${updated.accessMode}`);
 
     res.json({
       success: true,
       message: 'Permissões de catálogo atualizadas com sucesso',
-      data: {
-        accessMode,
-        allowedCategories,
-        allowedItems,
-        deniedCategories,
-        deniedItems,
-        rulesCreated: rulesToCreate.length
-      }
+      data: updated
     });
   } catch (error) {
     logger.error('Error updating client catalog access:', error);
@@ -189,29 +118,33 @@ export const getClientCatalogAccessAudit = async (req, res, next) => {
     const { page = 1, limit = 20 } = req.query;
     const organizationId = req.user.organizationId;
 
-    const offset = (parseInt(page) - 1) * parseInt(limit);
+    const client = await Client.findOne({ where: { id: clientId, organizationId }, attributes: ['id'] });
+    if (!client) {
+      return res.status(404).json({
+        success: false,
+        error: 'Cliente não encontrado'
+      });
+    }
 
-    // Get audit logs for this client's catalog access
-    const { rows: auditLogs, count } = await CatalogAccessControl.findAndCountAll({
-      where: {
-        organizationId,
-        entityType: 'client',
-        entityId: clientId
-      },
-      limit: parseInt(limit),
-      offset,
-      order: [['created_at', 'DESC']],
-      attributes: ['id', 'resourceType', 'resourceId', 'accessType', 'createdBy', 'created_at']
+    const parsedLimit = Math.max(1, parseInt(limit, 10) || 20);
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const offset = (parsedPage - 1) * parsedLimit;
+
+    const result = await catalogAccessAuditService.getAuditHistory('client', clientId, {
+      limit: parsedLimit,
+      offset
     });
+    const auditLogs = result?.logs || result?.auditLogs || [];
+    const total = result?.total ?? auditLogs.length;
 
     res.json({
       success: true,
       auditLogs,
       pagination: {
-        total: count,
-        page: parseInt(page),
-        limit: parseInt(limit),
-        pages: Math.ceil(count / parseInt(limit))
+        total,
+        page: parsedPage,
+        limit: parsedLimit,
+        pages: Math.ceil(total / parsedLimit)
       }
     });
   } catch (error) {

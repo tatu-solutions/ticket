@@ -12,6 +12,8 @@ import fs from 'fs';
 import { ProjectTicket, Project, ProjectTask } from '../projects/index.js';
 import ticketVisibilityService from '../../services/ticketVisibilityService.js';
 import clientTicketVisibilityService from '../../services/clientTicketVisibilityService.js';
+import { applySlaPauseTransition, getPriorityVariants, normalizePriorityKey } from '../../utils/slaPauseHelper.js';
+import { canUserApproveTicket, buildApprovalDecisionMetadata, isClientActor } from '../../utils/ticketApprovalHelper.js';
 
 // Listar tickets (com filtros e paginação)
 export const getTickets = async (req, res, next) => {
@@ -39,10 +41,16 @@ export const getTickets = async (req, res, next) => {
 
     const where = { organizationId: req.user.organizationId };
 
-    // Filtros
+    // Filtros (normalizando prioridade e tipo contra variações de capitalização/acentos)
     if (status) where.status = status;
-    if (priority) where.priority = priority;
-    if (type) where.type = type;
+    if (priority) {
+      const variants = getPriorityVariants(priority);
+      where.priority = variants.length > 0 ? { [Op.in]: variants } : priority;
+    }
+    if (type) {
+      const normalizedType = String(type).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      where.type = { [Op.in]: [...new Set([String(type).trim(), normalizedType])] };
+    }
     if (assigneeId) {
       where.assigneeId = assigneeId === 'null' ? null : assigneeId;
     }
@@ -91,8 +99,8 @@ export const getTickets = async (req, res, next) => {
       ];
     }
 
-    // Clientes - aplicar filtro de visibilidade estrutural
-    const isClientUser = ['client-user', 'client-admin', 'client-manager'].includes(req.user.role);
+    // Clientes - aplicar filtro de visibilidade estrutural (inclui client-viewer)
+    const isClientUser = isClientActor(req.user);
     if (isClientUser) {
       logger.info(`Usuário cliente detectado: ${req.user.email} (${req.user.id}) com role: ${req.user.role}`);
       const visibilityFilter = await clientTicketVisibilityService.buildVisibilityFilter(req.user);
@@ -377,7 +385,7 @@ export const getTicketById = async (req, res, next) => {
         {
           model: CatalogItem,
           as: 'catalogItem',
-          attributes: ['id', 'name', 'icon', 'shortDescription', 'priorityId'],
+          attributes: ['id', 'name', 'icon', 'shortDescription', 'priorityId', 'itemType', 'estimatedDeliveryTime', 'estimatedCost', 'costCurrency', 'requiresApproval', 'defaultApproverId'],
           required: false
         },
         {
@@ -454,8 +462,8 @@ export const getTicketById = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
-    // Clientes - verificar visibilidade estrutural (usar versão assíncrona para tickets sem clientId)
-    const isClientUser = ['client-user', 'client-admin', 'client-manager'].includes(req.user.role);
+    // Clientes - verificar visibilidade estrutural (inclui client-viewer)
+    const isClientUser = isClientActor(req.user);
     console.log('🔐 [getTicketById] É usuário cliente?', isClientUser);
     
     if (isClientUser) {
@@ -498,16 +506,23 @@ export const getTicketById = async (req, res, next) => {
       }
     }
 
-    // Buscar SLA baseado na prioridade do ticket
+    // Buscar SLA: priorizar ticket.slaId (definido pelo item de catálogo/contrato) com fallback por prioridade normalizada
     let sla = null;
-    if (ticket.priority) {
+    if (ticket.slaId) {
+      sla = await SLA.findOne({
+        where: { id: ticket.slaId, organizationId: req.user.organizationId },
+        attributes: ['id', 'name', 'priority', 'responseTimeMinutes', 'resolutionTimeMinutes']
+      });
+    }
+    if (!sla && ticket.priority) {
+      const priorityVariants = getPriorityVariants(ticket.priority);
       sla = await SLA.findOne({
         where: {
           organizationId: req.user.organizationId,
-          priority: ticket.priority,
+          priority: priorityVariants.length > 0 ? { [Op.in]: priorityVariants } : ticket.priority,
           isActive: true
         },
-        attributes: ['id', 'name', 'responseTimeMinutes', 'resolutionTimeMinutes']
+        attributes: ['id', 'name', 'priority', 'responseTimeMinutes', 'resolutionTimeMinutes']
       });
     }
 
@@ -800,9 +815,8 @@ export const updateTicket = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
-    // Clientes não podem atualizar tickets (exceto adicionar comentários)
-    const isClientUser = ['client-user', 'client-admin'].includes(req.user.role);
-    if (isClientUser) {
+    // Clientes não podem atualizar tickets diretamente (inclui client-manager e client-viewer)
+    if (isClientActor(req.user)) {
       return res.status(403).json({ error: 'Clientes não podem atualizar tickets diretamente' });
     }
 
@@ -814,12 +828,13 @@ export const updateTicket = async (req, res, next) => {
       });
     }
 
-    // Verificar permissão de atribuição se estiver tentando atribuir
+    // Verificar permissão de atribuição se estiver tentando atribuir (permitindo auto-atribuição/assumir ticket visível)
     if (updates.assigneeId !== undefined && updates.assigneeId !== ticket.assigneeId) {
-      if (!ticketVisibilityService.canAssignTicket(req.user, ticket)) {
+      const isSelfAssign = updates.assigneeId === req.user.id;
+      if (!isSelfAssign && !ticketVisibilityService.canAssignTicket(req.user, ticket)) {
         return res.status(403).json({ 
           error: 'Sem permissão para atribuir',
-          message: 'Apenas responsáveis da estrutura organizacional podem atribuir tickets.'
+          message: 'Apenas responsáveis da estrutura organizacional podem atribuir tickets a outros agentes.'
         });
       }
     }
@@ -905,18 +920,24 @@ export const updateTicket = async (req, res, next) => {
       }
     }
 
-    // ✅ Atribuição: Marcar primeira resposta
-    if (updates.assigneeId && !oldTicket.assigneeId && !ticket.firstResponseAt) {
-      updateData.firstResponseAt = new Date();
-      logger.info(`Primeira resposta registrada para ticket ${ticket.ticketNumber}`);
+    // Nota ITSM: atribuição de responsável NÃO conta como primeira resposta ao cliente (firstResponseAt é marcado ao comentar).
+    // Atualizar datas e pausas reais de SLA conforme transição de status
+    if (updates.status && updates.status !== oldTicket.status) {
+      updateData.metadata = applySlaPauseTransition(ticket.metadata, oldTicket.status, updates.status);
+      if (updates.status === 'resolvido' && !ticket.resolvedAt) {
+        updateData.resolvedAt = new Date();
+      }
+      if (updates.status === 'fechado' && !ticket.closedAt) {
+        updateData.closedAt = new Date();
+      }
+      // Ao reabrir explicitamente um ticket concluído, limpar timestamps de fecho/resolução
+      if (['fechado', 'resolvido'].includes(oldTicket.status) && ['novo', 'em_progresso', 'aguardando_cliente'].includes(updates.status)) {
+        updateData.closedAt = null;
+        updateData.resolvedAt = null;
+      }
     }
-
-    // Atualizar datas conforme status
-    if (updates.status === 'resolvido' && !ticket.resolvedAt) {
-      updateData.resolvedAt = new Date();
-    }
-    if (updates.status === 'fechado' && !ticket.closedAt) {
-      updateData.closedAt = new Date();
+    if (updates.priority) {
+      updateData.priority = normalizePriorityKey(updates.priority) || updates.priority;
     }
 
     // ✅ Parar cronômetro automaticamente quando ticket é concluído
@@ -2075,11 +2096,26 @@ export const getEligibleAssignees = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
-    // Verificar se usuário pode atribuir este ticket
-    if (!ticketVisibilityService.canAssignTicket(req.user, ticket)) {
-      return res.status(403).json({ 
-        error: 'Sem permissão',
-        message: 'Não tem permissão para atribuir este ticket.'
+    // Verificar se usuário pode atribuir este ticket; se só puder auto-atribuir (ver ticket), devolver apenas ele próprio
+    const canAssignAny = ticketVisibilityService.canAssignTicket(req.user, ticket);
+    if (!canAssignAny) {
+      if (!ticketVisibilityService.canViewTicket(req.user, ticket)) {
+        return res.status(403).json({
+          error: 'Sem permissão',
+          message: 'Não tem permissão para atribuir este ticket.'
+        });
+      }
+      return res.json({
+        success: true,
+        assignees: [
+          {
+            id: req.user.id,
+            name: req.user.name,
+            email: req.user.email,
+            role: req.user.role
+          }
+        ],
+        selfOnly: true
       });
     }
 
@@ -2149,6 +2185,16 @@ export const transferTicket = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
+    if (!ticketVisibilityService.canViewTicket(req.user, ticket)) {
+      await transaction.rollback();
+      return res.status(403).json({ error: 'Sem permissão para transferir este ticket' });
+    }
+
+    if (['fechado', 'resolvido'].includes(ticket.status)) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Não é possível transferir um ticket fechado ou resolvido' });
+    }
+
     // Salvar valores antigos
     const oldValues = {
       directionId: ticket.directionId,
@@ -2159,14 +2205,18 @@ export const transferTicket = async (req, res, next) => {
       type: ticket.type
     };
 
-    // Atualizar ticket (converter strings vazias em null para campos UUID)
+    // Atualizar ticket (converter strings vazias em null e normalizar tipo sem acentos)
+    const normalizeType = (val) => {
+      if (!val || typeof val !== 'string') return null;
+      return val.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    };
     const updates = {};
     if (directionId !== undefined) updates.directionId = directionId || null;
     if (departmentId !== undefined) updates.departmentId = departmentId || null;
     if (sectionId !== undefined) updates.sectionId = sectionId || null;
     if (assigneeId !== undefined) updates.assigneeId = assigneeId || null;
     if (finalCategoryId !== undefined) updates.catalogCategoryId = finalCategoryId || null;
-    if (type !== undefined) updates.type = type || null;
+    if (type !== undefined) updates.type = normalizeType(type);
 
     await ticket.update(updates, { transaction });
 
@@ -2187,10 +2237,12 @@ export const transferTicket = async (req, res, next) => {
       transaction
     );
 
-    // Adicionar comentário sobre a transferência
+    // Adicionar comentário sobre a transferência com autor polimórfico
     await Comment.create({
       ticketId,
       userId: req.user.id,
+      authorType: 'organization',
+      authorOrgUserId: req.user.id,
       organizationId: req.user.organizationId,
       content: `🔄 Ticket transferido${reason ? ': ' + reason : ''}`,
       isInternal: true,
@@ -2431,7 +2483,7 @@ export const approveTicket = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { comments } = req.body;
-    const { id: userId, organizationId, role } = req.user;
+    const { id: userId, organizationId } = req.user;
 
     // Buscar ticket
     const ticket = await Ticket.findOne({
@@ -2440,7 +2492,7 @@ export const approveTicket = async (req, res, next) => {
         { model: User, as: 'requesterUser', attributes: ['id', 'name', 'email'], required: false },
         { model: OrganizationUser, as: 'requesterOrgUser', attributes: ['id', 'name', 'email'], required: false },
         { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'name', 'email'], required: false },
-        { model: CatalogItem, as: 'catalogItem', attributes: ['id', 'name'], required: false }
+        { model: CatalogItem, as: 'catalogItem', attributes: ['id', 'name', 'defaultApproverId'], required: false }
       ]
     });
 
@@ -2448,12 +2500,15 @@ export const approveTicket = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
-    // Validar permissões - apenas usuários da organização podem aprovar
-    const isOrgUser = ['org-admin', 'org-manager', 'agent', 'technician', 'supervisor', 'agente', 'tecnico', 'gerente'].includes(role);
-    if (!isOrgUser) {
-      return res.status(403).json({ 
+    // Validar permissões polimórficas (Org Admin, Client Admin da mesma empresa, utilizador com permissão de aprovador ou defaultApproverId)
+    const approvalCheck = canUserApproveTicket(req.user, ticket, {
+      catalogItem: ticket.catalogItem,
+      canViewStructural: (u, t) => ticketVisibilityService.canViewTicket(u, t)
+    });
+    if (!approvalCheck.allowed) {
+      return res.status(403).json({
         error: 'Sem permissão',
-        message: 'Apenas usuários da organização podem aprovar tickets'
+        message: 'Não tem permissão de aprovador para aprovar esta solicitação.'
       });
     }
 
@@ -2465,7 +2520,7 @@ export const approveTicket = async (req, res, next) => {
       });
     }
 
-    // Validar se já foi aprovado/rejeitado
+    // Validar se já foi aprovado/rejeitado/cancelado
     if (ticket.approvalStatus === 'approved') {
       return res.status(400).json({
         error: 'Ticket já aprovado',
@@ -2480,16 +2535,34 @@ export const approveTicket = async (req, res, next) => {
       });
     }
 
+    if (ticket.approvalStatus === 'cancelled' || ticket.metadata?.cancelledByClient) {
+      return res.status(400).json({
+        error: 'Ticket cancelado',
+        message: 'Esta solicitação foi cancelada e não pode ser aprovada'
+      });
+    }
+
     const transaction = await sequelize.transaction();
+    const now = new Date();
 
     try {
-      // Atualizar ticket
+      const nextMetadata = buildApprovalDecisionMetadata(
+        applySlaPauseTransition(ticket.metadata, ticket.status, 'novo', now),
+        req.user,
+        approvalCheck.actorType,
+        'approved',
+        comments || null,
+        now
+      );
+
+      // Atualizar ticket (approvedBy tem FK para organization_users; para client approvers fica registado em metadata.approvalDecision)
       await ticket.update({
         approvalStatus: 'approved',
-        approvalComments: comments,
-        approvedBy: userId,
-        approvedAt: new Date(),
-        status: 'novo' // Mudar de aguardando_aprovacao para novo
+        approvalComments: comments || null,
+        approvedBy: approvalCheck.actorType === 'organization' ? userId : null,
+        approvedAt: now,
+        status: 'novo',
+        metadata: nextMetadata
       }, { transaction });
 
       // Registrar no histórico
@@ -2501,7 +2574,7 @@ export const approveTicket = async (req, res, next) => {
           field: 'approvalStatus',
           oldValue: 'pending',
           newValue: 'approved',
-          description: `Ticket aprovado${comments ? ': ' + comments : ''}`
+          description: `Ticket aprovado por ${req.user.name || req.user.email}${comments ? ': ' + comments : ''}`
         },
         transaction
       );
@@ -2519,7 +2592,7 @@ export const approveTicket = async (req, res, next) => {
         ]
       });
 
-      logger.info(`✅ Ticket aprovado: ${ticket.ticketNumber} por ${req.user.name || req.user.email}`);
+      logger.info(`✅ Ticket aprovado (${approvalCheck.actorType}): ${ticket.ticketNumber} por ${req.user.name || req.user.email}`);
 
       // Notificar requester (async)
       try {
@@ -2553,7 +2626,7 @@ export const rejectTicket = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { reason } = req.body;
-    const { id: userId, organizationId, role } = req.user;
+    const { id: userId, organizationId } = req.user;
 
     if (!reason || reason.trim() === '') {
       return res.status(400).json({
@@ -2569,7 +2642,7 @@ export const rejectTicket = async (req, res, next) => {
         { model: User, as: 'requesterUser', attributes: ['id', 'name', 'email'], required: false },
         { model: OrganizationUser, as: 'requesterOrgUser', attributes: ['id', 'name', 'email'], required: false },
         { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'name', 'email'], required: false },
-        { model: CatalogItem, as: 'catalogItem', attributes: ['id', 'name'], required: false }
+        { model: CatalogItem, as: 'catalogItem', attributes: ['id', 'name', 'defaultApproverId'], required: false }
       ]
     });
 
@@ -2577,12 +2650,15 @@ export const rejectTicket = async (req, res, next) => {
       return res.status(404).json({ error: 'Ticket não encontrado' });
     }
 
-    // Validar permissões - apenas usuários da organização podem rejeitar
-    const isOrgUser = ['org-admin', 'org-manager', 'agent', 'technician', 'supervisor', 'agente', 'tecnico', 'gerente'].includes(role);
-    if (!isOrgUser) {
-      return res.status(403).json({ 
+    // Validar permissões polimórficas (Org Admin, Client Admin da mesma empresa, utilizador com permissão de aprovador ou defaultApproverId)
+    const approvalCheck = canUserApproveTicket(req.user, ticket, {
+      catalogItem: ticket.catalogItem,
+      canViewStructural: (u, t) => ticketVisibilityService.canViewTicket(u, t)
+    });
+    if (!approvalCheck.allowed) {
+      return res.status(403).json({
         error: 'Sem permissão',
-        message: 'Apenas usuários da organização podem rejeitar tickets'
+        message: 'Não tem permissão de aprovador para rejeitar esta solicitação.'
       });
     }
 
@@ -2594,7 +2670,7 @@ export const rejectTicket = async (req, res, next) => {
       });
     }
 
-    // Validar se já foi aprovado/rejeitado
+    // Validar se já foi aprovado/rejeitado/cancelado
     if (ticket.approvalStatus === 'approved') {
       return res.status(400).json({
         error: 'Ticket já aprovado',
@@ -2609,16 +2685,35 @@ export const rejectTicket = async (req, res, next) => {
       });
     }
 
+    if (ticket.approvalStatus === 'cancelled' || ticket.metadata?.cancelledByClient) {
+      return res.status(400).json({
+        error: 'Ticket cancelado',
+        message: 'Esta solicitação já foi cancelada e não pode ser rejeitada'
+      });
+    }
+
     const transaction = await sequelize.transaction();
+    const now = new Date();
 
     try {
-      // Atualizar ticket
+      const nextMetadata = buildApprovalDecisionMetadata(
+        applySlaPauseTransition(ticket.metadata, ticket.status, 'fechado', now),
+        req.user,
+        approvalCheck.actorType,
+        'rejected',
+        reason,
+        now
+      );
+
+      // Atualizar ticket fechando e gravando closedAt
       await ticket.update({
         approvalStatus: 'rejected',
         rejectionReason: reason,
-        rejectedBy: userId,
-        rejectedAt: new Date(),
-        status: 'fechado' // Fechar ticket rejeitado
+        rejectedBy: approvalCheck.actorType === 'organization' ? userId : null,
+        rejectedAt: now,
+        closedAt: now,
+        status: 'fechado',
+        metadata: nextMetadata
       }, { transaction });
 
       // Registrar no histórico
@@ -2630,7 +2725,7 @@ export const rejectTicket = async (req, res, next) => {
           field: 'approvalStatus',
           oldValue: 'pending',
           newValue: 'rejected',
-          description: `Ticket rejeitado: ${reason}`
+          description: `Ticket rejeitado por ${req.user.name || req.user.email}: ${reason}`
         },
         transaction
       );
@@ -2648,7 +2743,7 @@ export const rejectTicket = async (req, res, next) => {
         ]
       });
 
-      logger.info(`❌ Ticket rejeitado: ${ticket.ticketNumber} por ${req.user.name || req.user.email}`);
+      logger.info(`❌ Ticket rejeitado (${approvalCheck.actorType}): ${ticket.ticketNumber} por ${req.user.name || req.user.email}`);
 
       // Notificar requester (async)
       try {
@@ -2996,9 +3091,15 @@ export const clientTicketAction = async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'Ticket não encontrado' });
     }
 
-    const isClientUser = req.user.userType === 'client' || String(req.user.role || '').startsWith('client-');
+    const isClientUser = isClientActor(req.user);
     if (isClientUser) {
-      const canView = await clientTicketVisibilityService.canViewTicket(req.user, ticket);
+      if (req.user.role === 'client-viewer') {
+        return res.status(403).json({
+          success: false,
+          error: 'Utilizadores com perfil só de visualização não podem executar esta ação.'
+        });
+      }
+      const canView = await clientTicketVisibilityService.canViewTicketAsync(req.user, ticket);
       if (!canView) {
         return res.status(403).json({
           success: false,
@@ -3220,10 +3321,11 @@ export const cancelTicket = async (req, res, next) => {
 
     const oldStatus = ticket.status;
     const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 1000) : '';
+    const now = new Date();
     const nextMetadata = {
-      ...(ticket.metadata || {}),
+      ...applySlaPauseTransition(ticket.metadata, oldStatus, 'fechado', now),
       cancelledByClient: true,
-      cancelledAt: new Date().toISOString(),
+      cancelledAt: now.toISOString(),
       cancelledBy: {
         id: req.user.id,
         name: req.user.name,
@@ -3234,7 +3336,7 @@ export const cancelTicket = async (req, res, next) => {
 
     await ticket.update({
       status: 'fechado',
-      closedAt: new Date(),
+      closedAt: now,
       resolutionStatus: 'nao_resolvido',
       approvalStatus: ticket.requiresApproval || ticket.approvalStatus === 'pending'
         ? 'cancelled'

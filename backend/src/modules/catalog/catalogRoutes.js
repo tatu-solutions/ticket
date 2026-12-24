@@ -11,7 +11,7 @@
  */
 
 import express from 'express';
-import { authenticate } from '../../middleware/auth.js';
+import { authenticate, authorize } from '../../middleware/auth.js';
 import { requirePermission } from '../../middleware/permission.js';
 import { requireSmartPermission } from '../../middleware/smartPermission.js';
 import { auditLog } from '../../middleware/audit.js';
@@ -82,6 +82,7 @@ router.get(
 router.post(
   '/organization/items/:id/ticket',
   authenticate,
+  authorize('org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'supervisor', 'gerente', 'agente', 'tecnico', 'admin', 'super-admin', 'provider-admin'),
   upload.array('attachments', 10),
   auditLog('create', 'ticket_from_catalog'),
   catalogOrganizationController.createTicketFromCatalogItem

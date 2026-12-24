@@ -18,6 +18,10 @@ import {
   computeNextScheduledRun
 } from './itsmEnterpriseService.js';
 import { dispatchScheduledReport } from '../../jobs/scheduledReportsJob.js';
+import TimeEntry from '../tickets/timeEntryModel.js';
+import ticketVisibilityService from '../../services/ticketVisibilityService.js';
+import { logTicketChange } from '../tickets/ticketHistoryHelper.js';
+import { applySlaPauseTransition, normalizePriorityKey } from '../../utils/slaPauseHelper.js';
 import { emitToOrganization } from '../../socket/index.js';
 import logger from '../../config/logger.js';
 
@@ -56,11 +60,24 @@ export const bulkUpdateTickets = async (req, res, next) => {
       }
     });
 
-    if (tickets.length === 0) {
+    // Garantir visibilidade estrutural do utilizador autenticado sobre os tickets selecionados
+    const visibleTickets = tickets.filter((t) => ticketVisibilityService.canViewTicket(req.user, t));
+
+    if (visibleTickets.length === 0) {
       return res.status(404).json({ success: false, error: 'Nenhum ticket elegível encontrado na organização' });
     }
 
+    const isPendingApproval = (t) =>
+      t.status === 'aguardando_aprovacao' || (t.requiresApproval && t.approvalStatus === 'pending');
+    const isTerminalTicket = (t) =>
+      ['fechado', 'resolvido'].includes(t.status) ||
+      t.approvalStatus === 'rejected' ||
+      t.approvalStatus === 'cancelled' ||
+      Boolean(t.metadata?.cancelledByClient);
+
     let updatedCount = 0;
+    let skippedCount = 0;
+    const updatedIds = [];
 
     if (action === 'assign') {
       if (value) {
@@ -72,56 +89,126 @@ export const bulkUpdateTickets = async (req, res, next) => {
           return res.status(400).json({ success: false, error: 'Agente selecionado inválido para esta organização' });
         }
       }
-      const [count] = await Ticket.update(
-        { assigneeId: value || null },
-        { where: { id: { [Op.in]: tickets.map((t) => t.id) }, organizationId } }
-      );
-      updatedCount = count;
+      for (const t of visibleTickets) {
+        if (isTerminalTicket(t)) {
+          skippedCount += 1;
+          continue;
+        }
+        const canAssign = value === req.user.id || ticketVisibilityService.canAssignTicket(req.user, t);
+        if (!canAssign) {
+          skippedCount += 1;
+          continue;
+        }
+        const oldAssignee = t.assigneeId || null;
+        await t.update({ assigneeId: value || null });
+        await logTicketChange(t.id, req.user.id, {
+          action: 'assigned',
+          field: 'assigneeId',
+          oldValue: oldAssignee,
+          newValue: value || null,
+          description: 'Atribuição atualizada em massa'
+        });
+        updatedIds.push(t.id);
+        updatedCount += 1;
+      }
     } else if (action === 'status' || action === 'close') {
       const targetStatus = action === 'close' ? 'fechado' : value;
       if (!VALID_BULK_STATUSES.includes(targetStatus)) {
         return res.status(400).json({ success: false, error: 'Status inválido' });
       }
-      const updatePayload = { status: targetStatus };
-      if (targetStatus === 'resolvido') updatePayload.resolvedAt = new Date();
-      if (targetStatus === 'fechado') updatePayload.closedAt = new Date();
-      const [count] = await Ticket.update(
-        updatePayload,
-        { where: { id: { [Op.in]: tickets.map((t) => t.id) }, organizationId } }
-      );
-      updatedCount = count;
+      const now = new Date();
+      for (const t of visibleTickets) {
+        // Impedir bypass de aprovação formal ou alteração em tickets já cancelados/rejeitados
+        if (isPendingApproval(t) || t.approvalStatus === 'rejected' || t.approvalStatus === 'cancelled' || t.metadata?.cancelledByClient) {
+          skippedCount += 1;
+          continue;
+        }
+        const oldStatus = t.status;
+        if (oldStatus === targetStatus) {
+          skippedCount += 1;
+          continue;
+        }
+        const updatePayload = {
+          status: targetStatus,
+          metadata: applySlaPauseTransition(t.metadata, oldStatus, targetStatus, now)
+        };
+        if (targetStatus === 'resolvido' && !t.resolvedAt) updatePayload.resolvedAt = now;
+        if (targetStatus === 'fechado' && !t.closedAt) updatePayload.closedAt = now;
+
+        // Parar cronómetros ativos ao resolver/fechar em massa
+        if (['resolvido', 'fechado'].includes(targetStatus)) {
+          const activeTimers = await TimeEntry.findAll({ where: { ticketId: t.id, isActive: true } });
+          for (const timer of activeTimers) {
+            const elapsedSeconds = Math.floor((now - new Date(timer.startTime)) / 1000);
+            const totalDuration = (timer.totalPausedTime || 0) > 0
+              ? Math.max(0, elapsedSeconds - timer.totalPausedTime)
+              : Math.max(0, elapsedSeconds);
+            await timer.update({ endTime: now, duration: totalDuration, isActive: false });
+          }
+        }
+
+        await t.update(updatePayload);
+        await logTicketChange(t.id, req.user.id, {
+          action: 'status_changed',
+          field: 'status',
+          oldValue: oldStatus,
+          newValue: targetStatus,
+          description: `Status alterado em massa de "${oldStatus}" para "${targetStatus}"`
+        });
+        updatedIds.push(t.id);
+        updatedCount += 1;
+      }
     } else if (action === 'priority') {
-      if (!value || !String(value).trim()) {
+      const normalizedPriority = normalizePriorityKey(String(value || ''));
+      if (!normalizedPriority) {
         return res.status(400).json({ success: false, error: 'Prioridade obrigatória' });
       }
-      const [count] = await Ticket.update(
-        { priority: String(value).trim() },
-        { where: { id: { [Op.in]: tickets.map((t) => t.id) }, organizationId } }
-      );
-      updatedCount = count;
+      for (const t of visibleTickets) {
+        if (isTerminalTicket(t)) {
+          skippedCount += 1;
+          continue;
+        }
+        const oldPriority = t.priority;
+        await t.update({ priority: normalizedPriority });
+        await logTicketChange(t.id, req.user.id, {
+          action: 'priority_changed',
+          field: 'priority',
+          oldValue: oldPriority,
+          newValue: normalizedPriority,
+          description: `Prioridade alterada em massa para "${normalizedPriority}"`
+        });
+        updatedIds.push(t.id);
+        updatedCount += 1;
+      }
     } else if (action === 'add_tag') {
       const tag = await Tag.findOne({ where: { id: value, organizationId } });
       if (!tag) {
         return res.status(404).json({ success: false, error: 'Tag não encontrada' });
       }
-      for (const t of tickets) {
+      for (const t of visibleTickets) {
         await TicketTag.findOrCreate({
           where: { ticketId: t.id, tagId: tag.id }
         });
+        updatedIds.push(t.id);
         updatedCount += 1;
       }
     }
 
-    emitToOrganization(organizationId, 'tickets_bulk_updated', {
-      action,
-      count: updatedCount,
-      ticketIds: tickets.map((t) => t.id)
-    });
+    if (updatedIds.length > 0) {
+      emitToOrganization(organizationId, 'tickets_bulk_updated', {
+        action,
+        count: updatedCount,
+        ticketIds: updatedIds
+      });
+    }
 
     res.json({
       success: true,
       updatedCount,
-      message: `${updatedCount} ticket(s) atualizado(s) com sucesso`
+      skippedCount,
+      message: skippedCount > 0
+        ? `${updatedCount} ticket(s) atualizado(s) (${skippedCount} ignorado(s) por regra de aprovação/estado/permissão)`
+        : `${updatedCount} ticket(s) atualizado(s) com sucesso`
     });
   } catch (error) {
     logger.error('Erro em bulkUpdateTickets:', error);

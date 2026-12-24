@@ -36,7 +36,9 @@ const TicketHistory = sequelize.define('TicketHistory', {
       'relationship_added',
       'relationship_removed',
       'approval',
-      'rejection'
+      'rejection',
+      'cancelled',
+      'merged'
     ),
     allowNull: false
   },
@@ -50,10 +52,21 @@ const TicketHistory = sequelize.define('TicketHistory', {
     allowNull: true,
     get() {
       const rawValue = this.getDataValue('oldValue');
-      return rawValue ? JSON.parse(rawValue) : null;
+      if (!rawValue) return null;
+      try {
+        return JSON.parse(rawValue);
+      } catch {
+        return rawValue;
+      }
     },
     set(value) {
-      this.setDataValue('oldValue', value ? JSON.stringify(value) : null);
+      if (value === undefined || value === null) {
+        this.setDataValue('oldValue', null);
+      } else if (typeof value === 'string') {
+        this.setDataValue('oldValue', value);
+      } else {
+        this.setDataValue('oldValue', JSON.stringify(value));
+      }
     }
   },
   newValue: {
@@ -61,10 +74,21 @@ const TicketHistory = sequelize.define('TicketHistory', {
     allowNull: true,
     get() {
       const rawValue = this.getDataValue('newValue');
-      return rawValue ? JSON.parse(rawValue) : null;
+      if (!rawValue) return null;
+      try {
+        return JSON.parse(rawValue);
+      } catch {
+        return rawValue;
+      }
     },
     set(value) {
-      this.setDataValue('newValue', value ? JSON.stringify(value) : null);
+      if (value === undefined || value === null) {
+        this.setDataValue('newValue', null);
+      } else if (typeof value === 'string') {
+        this.setDataValue('newValue', value);
+      } else {
+        this.setDataValue('newValue', JSON.stringify(value));
+      }
     }
   },
   description: {

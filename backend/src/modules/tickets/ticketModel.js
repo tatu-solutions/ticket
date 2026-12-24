@@ -324,11 +324,13 @@ const Ticket = sequelize.define('Ticket', {
   ],
   hooks: {
     beforeCreate: async (ticket) => {
-      // Gerar número do ticket: ORG-YYYYMMDD-XXXX
-      const date = new Date();
-      const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
-      const random = Math.floor(1000 + Math.random() * 9000);
-      ticket.ticketNumber = `TKT-${dateStr}-${random}`;
+      // Gerar número do ticket único apenas se ainda não tiver sido fornecido
+      if (!ticket.ticketNumber) {
+        const date = new Date();
+        const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
+        const random = Math.floor(100000 + Math.random() * 900000);
+        ticket.ticketNumber = `TKT-${dateStr}-${random}`;
+      }
       
       // Auto-preencher clientId se for ticket de cliente e não estiver preenchido
       if (ticket.requesterType === 'client' && ticket.requesterClientUserId && !ticket.clientId) {
@@ -342,8 +344,8 @@ const Ticket = sequelize.define('Ticket', {
             ticket.clientId = clientUser.clientId;
             debug(`✅ Auto-preenchido clientId: ${ticket.clientId} para ticket de cliente`);
           }
-        } catch (error) {
-          error('⚠️ Erro ao auto-preencher clientId:', error.message);
+        } catch (autoFillError) {
+          error('⚠️ Erro ao auto-preencher clientId:', autoFillError.message);
         }
       }
     }

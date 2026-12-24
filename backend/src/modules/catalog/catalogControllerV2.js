@@ -18,7 +18,24 @@ import { User, ClientUser, OrganizationUser } from '../models/index.js';
 import * as notificationService from '../notifications/notificationService.js';
 import { sequelize } from '../../config/database.js';
 import Ticket from '../tickets/ticketModel.js';
+import { logTicketChange } from '../tickets/ticketHistoryHelper.js';
+import { canUserApproveTicket, buildApprovalDecisionMetadata, isClientActor } from '../../utils/ticketApprovalHelper.js';
+import { applySlaPauseTransition } from '../../utils/slaPauseHelper.js';
 import { debug, info, warn, error } from '../../utils/debugLogger.js';
+
+const ALLOWED_CATEGORY_UPDATE_FIELDS = [
+  'name', 'description', 'icon', 'color', 'imageUrl', 'parentCategoryId',
+  'defaultDirectionId', 'defaultDepartmentId', 'defaultSectionId', 'order', 'isActive'
+];
+
+const ALLOWED_ITEM_UPDATE_FIELDS = [
+  'categoryId', 'name', 'shortDescription', 'fullDescription', 'icon', 'imageUrl',
+  'itemType', 'priorityId', 'typeId', 'slaId', 'defaultTicketCategoryId', 'defaultPriority',
+  'autoAssignPriority', 'skipApprovalForIncidents', 'requiresApproval', 'defaultApproverId',
+  'defaultDirectionId', 'defaultDepartmentId', 'defaultSectionId', 'assignedDepartmentId',
+  'incidentWorkflowId', 'estimatedCost', 'costCurrency', 'estimatedDeliveryTime',
+  'keywords', 'customFields', 'isPublic', 'isActive', 'order'
+];
 
 // ==================== CATEGORIAS DO CATÁLOGO ====================
 
@@ -42,32 +59,18 @@ export const getCatalogCategories = async (req, res, next) => {
     // Requirements: 4.1
     if (isClientUser && req.user.id) {
       try {
-        logger.info(`[getCatalogCategories] Calling getAccessibleCategories for user ${req.user.id}`);
         const accessibleCategories = await catalogAccessService.getAccessibleCategories(req.user.id);
-        
-        logger.info(`[getCatalogCategories] Got ${accessibleCategories.length} root categories`);
-        
-        // Log the full JSON structure being returned
-        const logCategoryTree = (cats, level = 0) => {
-          cats.forEach(cat => {
-            const subcatNames = cat.subcategories?.map(s => s.name) || [];
-            logger.info(`[getCatalogCategories] ${'  '.repeat(level)}${cat.name} (${cat.subcategories?.length || 0} subcats: [${subcatNames.join(', ')}])`);
-            if (cat.subcategories?.length > 0) {
-              logCategoryTree(cat.subcategories, level + 1);
-            }
-          });
-        };
-        logCategoryTree(accessibleCategories);
-        
         return res.json({
           success: true,
           categories: accessibleCategories,
           viewType: 'hierarchy'
         });
       } catch (accessError) {
-        // If there's an error with access control, log it and fall back to standard filtering
-        logger.warn(`Catalog access filtering failed for user ${req.user.id}, falling back to standard filtering:`, accessError.message);
-        logger.error(`[getCatalogCategories] Error stack:`, accessError.stack);
+        logger.error(`[getCatalogCategories] ACL check failed for client user ${req.user.id}:`, accessError);
+        return res.status(503).json({
+          success: false,
+          error: 'Não foi possível validar permissões de acesso ao catálogo. Tente novamente.'
+        });
       }
     }
 
@@ -124,6 +127,18 @@ export const getCategoryById = async (req, res, next) => {
 
     if (!category) {
       return res.status(404).json({ error: 'Categoria não encontrada' });
+    }
+
+    // Validar ACL para utilizadores cliente
+    if (isClientActor(req.user) && req.user.id) {
+      const hasAccess = await catalogAccessService.hasAccessToCategory(req.user.id, id);
+      if (!hasAccess) {
+        return res.status(403).json({
+          success: false,
+          error: 'CATALOG_ACCESS_DENIED',
+          message: 'Não tem permissão para aceder a esta categoria do catálogo'
+        });
+      }
     }
 
     // Obter path completo
@@ -225,7 +240,13 @@ export const createCatalogCategory = async (req, res, next) => {
 export const updateCatalogCategory = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const rawUpdates = req.body || {};
+    const updates = {};
+    for (const key of ALLOWED_CATEGORY_UPDATE_FIELDS) {
+      if (key in rawUpdates) {
+        updates[key] = rawUpdates[key];
+      }
+    }
 
     const category = await CatalogCategory.findOne({
       where: {
@@ -236,6 +257,18 @@ export const updateCatalogCategory = async (req, res, next) => {
 
     if (!category) {
       return res.status(404).json({ error: 'Categoria não encontrada' });
+    }
+
+    // Validar ACL para utilizadores cliente
+    if (isClientActor(req.user) && req.user.id) {
+      const hasAccess = await catalogAccessService.hasAccessToCategory(req.user.id, id);
+      if (!hasAccess) {
+        return res.status(403).json({
+          success: false,
+          error: 'CATALOG_ACCESS_DENIED',
+          message: 'Não tem permissão para aceder a esta categoria do catálogo'
+        });
+      }
     }
 
     // Converter strings vazias em null para campos UUID
@@ -257,14 +290,17 @@ export const updateCatalogCategory = async (req, res, next) => {
       updates.imageUrl = cleanUUID(updates.imageUrl);
     }
 
-    // Se mudou parentCategoryId, validar hierarquia
+    // Se mudou parentCategoryId, validar hierarquia dentro da mesma organização
     if (updates.parentCategoryId !== undefined) {
-      await catalogService.validateCategoryHierarchy(id, updates.parentCategoryId);
-
-      // Recalcular level
       if (updates.parentCategoryId) {
-        const parent = await CatalogCategory.findByPk(updates.parentCategoryId);
-        updates.level = parent ? parent.level + 1 : 1;
+        const parent = await CatalogCategory.findOne({
+          where: { id: updates.parentCategoryId, organizationId: req.user.organizationId }
+        });
+        if (!parent) {
+          return res.status(400).json({ error: 'Categoria pai não encontrada nesta organização' });
+        }
+        await catalogService.validateCategoryHierarchy(id, updates.parentCategoryId);
+        updates.level = parent.level + 1;
       } else {
         updates.level = 1;
       }
@@ -298,6 +334,18 @@ export const deleteCatalogCategory = async (req, res, next) => {
 
     if (!category) {
       return res.status(404).json({ error: 'Categoria não encontrada' });
+    }
+
+    // Validar ACL para utilizadores cliente
+    if (isClientActor(req.user) && req.user.id) {
+      const hasAccess = await catalogAccessService.hasAccessToCategory(req.user.id, id);
+      if (!hasAccess) {
+        return res.status(403).json({
+          success: false,
+          error: 'CATALOG_ACCESS_DENIED',
+          message: 'Não tem permissão para aceder a esta categoria do catálogo'
+        });
+      }
     }
 
     // Verificar subcategorias
@@ -374,8 +422,11 @@ export const getCatalogItems = async (req, res, next) => {
           count: filteredItems.length
         });
       } catch (accessError) {
-        // If there's an error with access control, log it and fall back to standard filtering
-        logger.warn(`Catalog access filtering failed for user ${req.user.id}, falling back to standard filtering:`, accessError.message);
+        logger.error(`[getCatalogItems] ACL check failed for client user ${req.user.id}:`, accessError);
+        return res.status(503).json({
+          success: false,
+          error: 'Não foi possível validar permissões de acesso ao catálogo. Tente novamente.'
+        });
       }
     }
 
@@ -458,9 +509,11 @@ export const getCatalogItemById = async (req, res, next) => {
           });
         }
       } catch (accessError) {
-        // Log the error but don't block access if the access control system fails
-        logger.warn(`Catalog access check failed for user ${req.user.id}, item ${id}:`, accessError.message);
-        // Fall back to basic public check which already passed
+        logger.error(`[getCatalogItemById] ACL check failed for client user ${req.user.id}, item ${id}:`, accessError);
+        return res.status(503).json({
+          success: false,
+          error: 'Não foi possível validar permissões de acesso a este item do catálogo.'
+        });
       }
     }
 
@@ -537,6 +590,24 @@ export const createCatalogItem = async (req, res, next) => {
       return isNaN(parsed) ? null : parsed;
     };
 
+    // Herdar defaultDirectionId da categoria se não tiver sido informado explicitamente
+    let resolvedDirectionId = cleanUUID(defaultDirectionId);
+    if (!resolvedDirectionId) {
+      const parentCat = await CatalogCategory.findOne({
+        where: { id: categoryId, organizationId: req.user.organizationId },
+        attributes: ['id', 'defaultDirectionId']
+      });
+      if (parentCat?.defaultDirectionId) {
+        resolvedDirectionId = parentCat.defaultDirectionId;
+      }
+    }
+    if (!resolvedDirectionId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Direção padrão é obrigatória para criar um item de catálogo'
+      });
+    }
+
     const item = await CatalogItem.create({
       organizationId: req.user.organizationId,
       categoryId,
@@ -555,7 +626,7 @@ export const createCatalogItem = async (req, res, next) => {
       skipApprovalForIncidents: skipApprovalForIncidents !== undefined ? skipApprovalForIncidents : true,
       requiresApproval: requiresApproval || false,
       defaultApproverId: cleanUUID(defaultApproverId),
-      defaultDirectionId: cleanUUID(defaultDirectionId),
+      defaultDirectionId: resolvedDirectionId,
       defaultDepartmentId: cleanUUID(defaultDepartmentId),
       defaultSectionId: cleanUUID(defaultSectionId),
       defaultWorkflowId: cleanUUID(defaultWorkflowId),
@@ -589,7 +660,13 @@ export const createCatalogItem = async (req, res, next) => {
 export const updateCatalogItem = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const rawUpdates = req.body || {};
+    const updates = {};
+    for (const key of ALLOWED_ITEM_UPDATE_FIELDS) {
+      if (key in rawUpdates) {
+        updates[key] = rawUpdates[key];
+      }
+    }
 
     const item = await CatalogItem.findOne({
       where: {
@@ -740,7 +817,13 @@ export const createServiceRequest = async (req, res, next) => {
       });
     }
 
-    const isClientUser = ['client-admin', 'client-user', 'client-manager'].includes(req.user.role);
+    const isClientUser = isClientActor(req.user);
+    if (req.user.role === 'client-viewer') {
+      return res.status(403).json({
+        success: false,
+        error: 'Utilizadores com perfil só de visualização não podem criar solicitações.'
+      });
+    }
 
     // Usar o service para aplicar regras de negócio
     const result = await catalogService.createServiceRequest(
@@ -1133,34 +1216,82 @@ export const approveServiceRequest = async (req, res, next) => {
     // Fallback unificado: solicitações criadas na V2 são registos em Ticket
     if (!serviceRequest) {
       const ticket = await Ticket.findOne({
-        where: { id, organizationId: req.user.organizationId }
+        where: { id, organizationId: req.user.organizationId },
+        include: [{ model: CatalogItem, as: 'catalogItem', attributes: ['id', 'name', 'defaultApproverId'], required: false }]
       });
       if (!ticket) {
         return res.status(404).json({ error: 'Solicitação não encontrada' });
       }
+      if (!ticket.requiresApproval) {
+        return res.status(400).json({ error: 'Esta solicitação não requer aprovação' });
+      }
       if (ticket.approvalStatus === 'approved' || ticket.approvalStatus === 'rejected') {
         return res.status(400).json({ error: 'Solicitação já foi processada' });
       }
+      if (ticket.approvalStatus === 'cancelled' || ticket.metadata?.cancelledByClient) {
+        return res.status(400).json({ error: 'Solicitação foi cancelada e não pode ser processada' });
+      }
 
+      const approvalCheck = canUserApproveTicket(req.user, ticket, { catalogItem: ticket.catalogItem });
+      if (!approvalCheck.allowed) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para aprovar ou rejeitar esta solicitação'
+        });
+      }
+
+      const now = new Date();
       if (approved) {
+        const nextMetadata = buildApprovalDecisionMetadata(
+          applySlaPauseTransition(ticket.metadata, ticket.status, 'novo', now),
+          req.user,
+          approvalCheck.actorType,
+          'approved',
+          comments || null,
+          now
+        );
         await ticket.update({
           approvalStatus: 'approved',
           approvalComments: comments || null,
-          approvedBy: req.user.id,
-          approvedAt: new Date(),
-          status: 'novo'
+          approvedBy: approvalCheck.actorType === 'organization' ? req.user.id : null,
+          approvedAt: now,
+          status: 'novo',
+          metadata: nextMetadata
+        });
+        await logTicketChange(ticket.id, req.user.id, {
+          action: 'approval',
+          field: 'approvalStatus',
+          oldValue: 'pending',
+          newValue: 'approved',
+          description: `Solicitação aprovada por ${req.user.name || req.user.email}${comments ? ': ' + comments : ''}`
         });
         notificationService.notifyTicketApproved(ticket, req.user.id, req.user.name)
           .catch(err => logger.error('Erro ao notificar aprovação:', err));
       } else {
         const reason = comments || 'Sem motivo informado';
+        const nextMetadata = buildApprovalDecisionMetadata(
+          applySlaPauseTransition(ticket.metadata, ticket.status, 'fechado', now),
+          req.user,
+          approvalCheck.actorType,
+          'rejected',
+          reason,
+          now
+        );
         await ticket.update({
           approvalStatus: 'rejected',
           rejectionReason: reason,
-          rejectedBy: req.user.id,
-          rejectedAt: new Date(),
+          rejectedBy: approvalCheck.actorType === 'organization' ? req.user.id : null,
+          rejectedAt: now,
+          closedAt: now,
           status: 'fechado',
-          resolution: `Solicitação rejeitada: ${reason}`
+          metadata: nextMetadata
+        });
+        await logTicketChange(ticket.id, req.user.id, {
+          action: 'rejection',
+          field: 'approvalStatus',
+          oldValue: 'pending',
+          newValue: 'rejected',
+          description: `Solicitação rejeitada por ${req.user.name || req.user.email}: ${reason}`
         });
         notificationService.notifyTicketRejected(ticket, req.user.id, req.user.name, reason)
           .catch(err => logger.error('Erro ao notificar rejeição:', err));
@@ -1286,8 +1417,11 @@ export const getPortalCategories = async (req, res, next) => {
           categories: accessibleCategories
         });
       } catch (accessError) {
-        // If there's an error with access control, log it and fall back to standard filtering
-        logger.warn(`Catalog access filtering failed for user ${req.user.id}, falling back to standard filtering:`, accessError.message);
+        logger.error(`[getCatalogItems] ACL check failed for client user ${req.user.id}:`, accessError);
+        return res.status(503).json({
+          success: false,
+          error: 'Não foi possível validar permissões de acesso ao catálogo. Tente novamente.'
+        });
       }
     }
 
@@ -1332,8 +1466,11 @@ export const getPortalCategoryItems = async (req, res, next) => {
           items: filteredItems
         });
       } catch (accessError) {
-        // If there's an error with access control, log it and fall back to standard filtering
-        logger.warn(`Catalog access filtering failed for user ${req.user.id}, falling back to standard filtering:`, accessError.message);
+        logger.error(`[getCatalogItems] ACL check failed for client user ${req.user.id}:`, accessError);
+        return res.status(503).json({
+          success: false,
+          error: 'Não foi possível validar permissões de acesso ao catálogo. Tente novamente.'
+        });
       }
     }
 
@@ -1388,8 +1525,11 @@ export const getPortalPopularItems = async (req, res, next) => {
           items: popularItems
         });
       } catch (accessError) {
-        // If there's an error with access control, log it and fall back to standard filtering
-        logger.warn(`Catalog access filtering failed for user ${req.user.id}, falling back to standard filtering:`, accessError.message);
+        logger.error(`[getCatalogItems] ACL check failed for client user ${req.user.id}:`, accessError);
+        return res.status(503).json({
+          success: false,
+          error: 'Não foi possível validar permissões de acesso ao catálogo. Tente novamente.'
+        });
       }
     }
 
