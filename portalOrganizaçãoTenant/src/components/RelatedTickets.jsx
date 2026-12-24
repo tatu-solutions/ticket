@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { confirmDelete } from '../utils/alerts';
+import { getTicketPriorityMeta, getTicketStatusMeta } from '../utils/ticketDisplay';
 
 const RelatedTickets = ({ ticketId }) => {
   const [relatedTickets, setRelatedTickets] = useState([]);
@@ -81,25 +82,9 @@ const RelatedTickets = ({ ticketId }) => {
     }
   };
 
-  const getStatusColor = (status) => {
-    const colors = {
-      'aberto': 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-      'em-progresso': 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300',
-      'resolvido': 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
-      'fechado': 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
-    };
-    return colors[status] || colors['aberto'];
-  };
-
-  const getPriorityColor = (priority) => {
-    const colors = {
-      'baixa': 'text-gray-500',
-      'media': 'text-blue-500',
-      'alta': 'text-orange-500',
-      'critica': 'text-red-500'
-    };
-    return colors[priority] || colors['media'];
-  };
+  const getStatusColor = (status) => getTicketStatusMeta(status).badgeClass;
+  const getStatusLabel = (status) => getTicketStatusMeta(status).label;
+  const getPriorityColor = (priority) => getTicketPriorityMeta(priority).textClass;
 
   if (loading) {
     return (
@@ -147,7 +132,7 @@ const RelatedTickets = ({ ticketId }) => {
                     <ExternalLink className="w-3 h-3" />
                   </button>
                   <span className={`px-2 py-0.5 text-xs rounded-full ${getStatusColor(ticket.status)}`}>
-                    {ticket.status}
+                    {getStatusLabel(ticket.status)}
                   </span>
                 </div>
                 <p className="text-sm text-gray-700 dark:text-gray-300 line-clamp-2 mb-1">
@@ -155,7 +140,9 @@ const RelatedTickets = ({ ticketId }) => {
                 </p>
                 <div className="flex items-center gap-2 text-xs text-gray-500">
                   <AlertCircle className={`w-3 h-3 ${getPriorityColor(ticket.priority)}`} />
-                  {ticket.category && <span>{ticket.category.name}</span>}
+                  {(ticket.catalogCategory || ticket.category) && (
+                    <span>{(ticket.catalogCategory || ticket.category).name}</span>
+                  )}
                 </div>
               </div>
               <button
@@ -192,7 +179,12 @@ const RelatedTickets = ({ ticketId }) => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSearch();
+                    }
+                  }}
                   placeholder="Pesquisar por número ou assunto..."
                   className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700"
                 />
@@ -226,7 +218,7 @@ const RelatedTickets = ({ ticketId }) => {
                         {ticket.ticketNumber}
                       </span>
                       <span className={`px-2 py-0.5 text-xs rounded-full ${getStatusColor(ticket.status)}`}>
-                        {ticket.status}
+                        {getStatusLabel(ticket.status)}
                       </span>
                     </div>
                     <p className="text-sm text-gray-700 dark:text-gray-300 mb-1">
@@ -234,7 +226,9 @@ const RelatedTickets = ({ ticketId }) => {
                     </p>
                     <div className="flex items-center gap-2 text-xs text-gray-500">
                       <AlertCircle className={`w-3 h-3 ${getPriorityColor(ticket.priority)}`} />
-                      {ticket.category && <span>{ticket.category.name}</span>}
+                      {(ticket.catalogCategory || ticket.category) && (
+                        <span>{(ticket.catalogCategory || ticket.category).name}</span>
+                      )}
                     </div>
                   </button>
                 ))

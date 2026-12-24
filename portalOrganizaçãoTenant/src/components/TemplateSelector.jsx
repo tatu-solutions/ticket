@@ -74,6 +74,7 @@ const TemplateSelector = ({ onSelect }) => {
           filtered.map((template) => (
             <button
               key={template.id}
+              type="button"
               onClick={() => handleSelect(template)}
               className="w-full text-left p-3 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600 transition-colors"
             >

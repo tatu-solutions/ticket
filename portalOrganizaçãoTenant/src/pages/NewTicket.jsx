@@ -1,22 +1,49 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, ShoppingCart, Clock, ArrowRight, Home, ChevronRight, FolderOpen, Lock, AlertTriangle, AlertCircle, Settings, FileText, Paperclip, Upload, X, Mail, Calendar, Euro } from 'lucide-react'
+import {
+  Search,
+  ShoppingCart,
+  Clock,
+  ArrowRight,
+  Home,
+  ChevronRight,
+  FolderOpen,
+  Lock,
+  AlertTriangle,
+  AlertCircle,
+  Settings,
+  FileText,
+  Paperclip,
+  Upload,
+  X,
+  Mail,
+  Calendar,
+  Coins,
+  PenSquare,
+  Send
+} from 'lucide-react'
+import toast from 'react-hot-toast'
 import catalogService from '../services/catalogService'
+import api, { ticketService } from '../services/api'
+import { useAuthStore } from '../store/authStore'
 import Swal from 'sweetalert2'
 import DynamicIcon from '../components/DynamicIcon'
 import RichTextEditor from '../components/RichTextEditor'
 import WatchersField from '../components/WatchersField'
+import CategoryTreeSelect from '../components/CategoryTreeSelect'
+import { formatEstimatedDelivery } from '../utils/ticketDisplay'
 
 /**
- * NewTicket Component - Navegação no Catálogo
- * 
- * Substitui o formulário direto por navegação hierárquica no catálogo.
- * Usuários navegam: Categorias → Subcategorias → Itens → Criar Ticket
+ * NewTicket Component - Catálogo de Serviços + Abertura Manual Livre (Onda Q)
  */
 const NewTicket = () => {
   const navigate = useNavigate()
-  
-  // Estado
+  const { user } = useAuthStore()
+
+  // Modo de abertura: 'catalog' | 'manual'
+  const [creationMode, setCreationMode] = useState('catalog')
+
+  // Estado do Catálogo
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
   const [currentCategory, setCurrentCategory] = useState(null)
@@ -27,40 +54,46 @@ const NewTicket = () => {
   const [submitting, setSubmitting] = useState(false)
   const [showRequestModal, setShowRequestModal] = useState(false)
   const [formData, setFormData] = useState({})
-  
-  // Campos adicionais do formulário
+  const [isDraggingCatalogFiles, setIsDraggingCatalogFiles] = useState(false)
+
+  // Campos adicionais do catálogo
   const [additionalDetails, setAdditionalDetails] = useState('')
   const [attachments, setAttachments] = useState([])
   const [userPriority, setUserPriority] = useState('')
   const [expectedResolutionTime, setExpectedResolutionTime] = useState('')
   const [watchers, setWatchers] = useState([])
-  
+
   // Access control
   const [effectiveAccess, setEffectiveAccess] = useState(null)
   const [hasNoAccess, setHasNoAccess] = useState(false)
-  
-  // Store full category tree
   const [categoryTree, setCategoryTree] = useState([])
 
-  /**
-   * Load effective permissions on mount
-   */
+  // Estado da Abertura Manual Livre
+  const [manualForm, setManualForm] = useState({
+    subject: '',
+    description: '',
+    type: 'incidente',
+    priority: 'media',
+    catalogCategoryId: '',
+    departmentId: '',
+    assigneeId: ''
+  })
+  const [manualAttachments, setManualAttachments] = useState([])
+  const [isDraggingManualFiles, setIsDraggingManualFiles] = useState(false)
+  const [departments, setDepartments] = useState([])
+  const [assignableUsers, setAssignableUsers] = useState([])
+
   useEffect(() => {
     loadEffectiveAccess()
+    loadManualOptions()
   }, [])
 
-  /**
-   * Load catalog when permissions are loaded
-   */
   useEffect(() => {
     if (effectiveAccess !== null) {
       loadCatalog()
     }
   }, [effectiveAccess])
 
-  /**
-   * Update displayed categories when navigation changes
-   */
   useEffect(() => {
     if (categoryTree.length > 0) {
       if (currentCategory) {
@@ -74,9 +107,6 @@ const NewTicket = () => {
     }
   }, [currentCategory, categoryTree])
 
-  /**
-   * Reload items when search changes (with debounce and restore on clear)
-   */
   useEffect(() => {
     if (effectiveAccess === null || hasNoAccess) return
 
@@ -93,9 +123,19 @@ const NewTicket = () => {
     return () => clearTimeout(timer)
   }, [searchTerm])
 
-  /**
-   * Find category by ID in tree
-   */
+  const loadManualOptions = async () => {
+    try {
+      const [deptsRes, usersRes] = await Promise.all([
+        api.get('/departments').catch(() => ({ data: { departments: [] } })),
+        api.get('/users/assignable').catch(() => ({ data: { users: [] } }))
+      ])
+      setDepartments(deptsRes.data.departments || [])
+      setAssignableUsers(usersRes.data.users || [])
+    } catch {
+      // Silencioso - campos opcionais
+    }
+  }
+
   const findCategoryById = (cats, id) => {
     for (const cat of cats) {
       if (cat.id === id) return cat
@@ -107,14 +147,9 @@ const NewTicket = () => {
     return null
   }
 
-  /**
-   * Build breadcrumb path
-   */
   const buildBreadcrumb = (cats, targetId, path = []) => {
     for (const cat of cats) {
-      if (cat.id === targetId) {
-        return [...path, cat]
-      }
+      if (cat.id === targetId) return [...path, cat]
       if (cat.subcategories?.length > 0) {
         const found = buildBreadcrumb(cat.subcategories, targetId, [...path, cat])
         if (found) return found
@@ -123,17 +158,15 @@ const NewTicket = () => {
     return null
   }
 
-  /**
-   * Load effective access permissions
-   */
   const loadEffectiveAccess = async () => {
     try {
       const response = await catalogService.getEffectiveAccess()
       const accessData = response.data || response
       setEffectiveAccess(accessData)
-      
+
       if (accessData?.accessMode === 'none') {
         setHasNoAccess(true)
+        setCreationMode('manual')
         setLoading(false)
       }
     } catch (error) {
@@ -142,21 +175,18 @@ const NewTicket = () => {
     }
   }
 
-  /**
-   * Load catalog categories
-   */
   const loadCatalog = async () => {
     if (hasNoAccess) {
       setLoading(false)
       return
     }
-    
+
     setLoading(true)
     try {
       catalogService.clearCache()
       const categoriesRes = await catalogService.getCategories(false)
       const cats = categoriesRes.categories || []
-      
+
       setCategoryTree(cats)
       setCategories(cats)
     } catch (error) {
@@ -164,24 +194,16 @@ const NewTicket = () => {
       if (error.response?.status === 403) {
         handleAccessDenied(error.response?.data)
       } else {
-        Swal.fire({
-          icon: 'error',
-          title: 'Erro',
-          text: 'Erro ao carregar catálogo',
-          confirmButtonColor: '#6366f1'
-        })
+        toast.error('Não foi possível carregar o catálogo. Pode abrir um ticket manual.')
       }
     } finally {
       setLoading(false)
     }
   }
 
-  /**
-   * Load catalog items
-   */
   const loadItems = async (categoryId = null) => {
     if (hasNoAccess) return
-    
+
     try {
       const params = {}
       if (categoryId) params.categoryId = categoryId
@@ -197,9 +219,6 @@ const NewTicket = () => {
     }
   }
 
-  /**
-   * Navigate to category
-   */
   const navigateToCategory = (category) => {
     setCurrentCategory(category)
     if (category) {
@@ -211,9 +230,6 @@ const NewTicket = () => {
     setSearchTerm('')
   }
 
-  /**
-   * Navigate to root
-   */
   const navigateToRoot = () => {
     setCurrentCategory(null)
     setBreadcrumb([])
@@ -222,9 +238,6 @@ const NewTicket = () => {
     setSearchTerm('')
   }
 
-  /**
-   * Handle access denied
-   */
   const handleAccessDenied = (errorData) => {
     const message = errorData?.message || 'Não tem permissão para aceder a este recurso'
     Swal.fire({
@@ -235,9 +248,17 @@ const NewTicket = () => {
     })
   }
 
-  /**
-   * Handle request service
-   */
+  const resetCatalogModal = () => {
+    setShowRequestModal(false)
+    setSelectedItem(null)
+    setFormData({})
+    setAdditionalDetails('')
+    setAttachments([])
+    setUserPriority('')
+    setExpectedResolutionTime('')
+    setWatchers([])
+  }
+
   const handleRequestService = async (item) => {
     try {
       const hasAccess = await catalogService.hasAccessToItem(item.id)
@@ -248,7 +269,7 @@ const NewTicket = () => {
     } catch (error) {
       console.warn('Não foi possível verificar acesso ao item:', error)
     }
-    
+
     setSelectedItem(item)
     setFormData({})
     setAdditionalDetails('')
@@ -259,108 +280,130 @@ const NewTicket = () => {
     setShowRequestModal(true)
   }
 
-  /**
-   * Handle submit request
-   */
   const handleSubmitRequest = async (e) => {
     e.preventDefault()
     if (submitting || !selectedItem) return
 
     setSubmitting(true)
     try {
-      // Preparar dados completos
       const requestData = {
         ...formData,
         additionalDetails,
         userPriority,
         expectedResolutionTime,
-        watchers: watchers.map(w => w.email)
+        watchers: watchers.map((w) => w.email)
       }
 
       const response = await catalogService.createTicketFromItem(selectedItem.id, requestData, attachments)
 
-      await Swal.fire({
-        icon: 'success',
-        title: 'Sucesso!',
-        text: response.requiresApproval 
-          ? 'Solicitação enviada para aprovação!' 
-          : 'Ticket criado com sucesso!',
-        timer: 2000,
-        showConfirmButton: false
-      })
+      toast.success(
+        response.requiresApproval
+          ? 'Solicitação enviada para aprovação!'
+          : 'Ticket criado com sucesso!'
+      )
 
-      setShowRequestModal(false)
-      setSelectedItem(null)
-      setFormData({})
-      setAdditionalDetails('')
-      setAttachments([])
-      setUserPriority('')
-      setExpectedResolutionTime('')
-      setWatchers([])
-      
-      // Redirecionar para o ticket criado
+      resetCatalogModal()
+
       if (response.ticket?.id) {
-        setTimeout(() => navigate(`/tickets/${response.ticket.id}`), 500)
+        navigate(`/tickets/${response.ticket.id}`)
       }
     } catch (error) {
       if (error.response?.status === 403) {
         handleAccessDenied(error.response?.data)
-        setShowRequestModal(false)
-        setSelectedItem(null)
+        resetCatalogModal()
       } else {
-        Swal.fire({
-          icon: 'error',
-          title: 'Erro',
-          text: error.response?.data?.error || 'Erro ao criar ticket',
-          confirmButtonColor: '#6366f1'
-        })
+        toast.error(error.response?.data?.error || 'Erro ao criar ticket')
       }
     } finally {
       setSubmitting(false)
     }
   }
 
-  /**
-   * Handle file upload
-   */
-  const handleFileUpload = (e) => {
-    const files = Array.from(e.target.files)
-    const maxSize = 10 * 1024 * 1024 // 10MB
-    
-    const validFiles = files.filter(file => {
+  const validateAndFilterFiles = (fileList) => {
+    const files = Array.from(fileList || [])
+    const maxSize = 10 * 1024 * 1024
+    return files.filter((file) => {
       if (file.size > maxSize) {
-        Swal.fire({
-          icon: 'warning',
-          title: 'Ficheiro muito grande',
-          text: `${file.name} excede o tamanho máximo de 10MB`,
-          confirmButtonColor: '#6366f1'
-        })
+        toast.error(`${file.name} excede o tamanho máximo de 10MB`)
         return false
       }
       return true
     })
-    
-    setAttachments(prev => [...prev, ...validFiles])
   }
 
-  /**
-   * Remove attachment
-   */
-  const removeAttachment = (index) => {
-    setAttachments(prev => prev.filter((_, i) => i !== index))
+  const handleFileUpload = (e) => {
+    const valid = validateAndFilterFiles(e.target.files)
+    setAttachments((prev) => [...prev, ...valid])
+    e.target.value = ''
   }
 
-  /**
-   * Render form field
-   */
+  const handleManualFileUpload = (e) => {
+    const valid = validateAndFilterFiles(e.target.files)
+    setManualAttachments((prev) => [...prev, ...valid].slice(0, 5))
+    e.target.value = ''
+  }
+
+  const handleSubmitManualTicket = async (e) => {
+    e.preventDefault()
+    if (submitting) return
+
+    const plainDesc = String(manualForm.description || '').replace(/<[^>]*>/g, '').trim()
+    if (manualForm.subject.trim().length < 5) {
+      toast.error('O assunto deve ter pelo menos 5 caracteres')
+      return
+    }
+    if (plainDesc.length < 10) {
+      toast.error('A descrição deve ter pelo menos 10 caracteres')
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const response = await ticketService.create({
+        subject: manualForm.subject.trim(),
+        description: manualForm.description,
+        type: manualForm.type,
+        priority: manualForm.priority,
+        catalogCategoryId: manualForm.catalogCategoryId || undefined,
+        departmentId: manualForm.departmentId || undefined,
+        assigneeId: manualForm.assigneeId || undefined,
+        source: 'portal'
+      })
+
+      const createdTicket = response.ticket
+      if (manualAttachments.length > 0 && createdTicket?.id) {
+        try {
+          await ticketService.uploadAttachments(createdTicket.id, manualAttachments)
+        } catch {
+          toast.error('Ticket criado, mas houve erro ao enviar anexos.')
+        }
+      }
+
+      toast.success(`Ticket ${createdTicket?.ticketNumber || ''} criado com sucesso!`)
+      if (createdTicket?.id) {
+        navigate(`/tickets/${createdTicket.id}`)
+      } else {
+        navigate('/tickets')
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Erro ao criar ticket manual')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   const renderFormField = (field) => {
-    const commonClasses = "w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500"
+    const commonClasses =
+      'w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500'
 
     switch (field.type) {
       case 'text':
+      case 'email':
+      case 'url':
+      case 'tel':
         return (
           <input
-            type="text"
+            type={field.type}
             value={formData[field.name] || ''}
             onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
             required={field.required}
@@ -383,7 +426,7 @@ const NewTicket = () => {
         return (
           <input
             type="number"
-            value={formData[field.name] || ''}
+            value={formData[field.name] ?? ''}
             onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
             required={field.required}
             min={field.min}
@@ -400,27 +443,34 @@ const NewTicket = () => {
             className={commonClasses}
           >
             <option value="">Selecione...</option>
-            {field.options?.map(option => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
+            {(field.options || []).map((option, idx) => {
+              const val = typeof option === 'object' ? option.value : option
+              const lbl = typeof option === 'object' ? option.label : option
+              return (
+                <option key={val || idx} value={val}>
+                  {lbl}
+                </option>
+              )
+            })}
           </select>
         )
       case 'checkbox':
         return (
-          <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              checked={formData[field.name] || false}
+              checked={Boolean(formData[field.name])}
               onChange={(e) => setFormData({ ...formData, [field.name]: e.target.checked })}
               className="rounded text-primary-600"
             />
-            <span className="text-sm">{field.label}</span>
-          </div>
+            <span className="text-sm">{field.placeholder || field.label}</span>
+          </label>
         )
       case 'date':
+      case 'datetime-local':
         return (
           <input
-            type="date"
+            type={field.type}
             value={formData[field.name] || ''}
             onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
             required={field.required}
@@ -428,48 +478,31 @@ const NewTicket = () => {
           />
         )
       default:
-        return null
+        return (
+          <input
+            type="text"
+            value={formData[field.name] || ''}
+            onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
+            required={field.required}
+            placeholder={field.placeholder}
+            className={commonClasses}
+          />
+        )
     }
   }
 
-  /**
-   * Render no access message
-   */
-  const renderNoAccessMessage = () => (
-    <div className="flex flex-col items-center justify-center py-16 px-4">
-      <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded-full p-6 mb-6">
-        <Lock className="w-16 h-16 text-yellow-500" />
-      </div>
-      <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-3">
-        Acesso ao Catálogo Restrito
-      </h2>
-      <p className="text-gray-600 dark:text-gray-400 text-center max-w-md mb-6">
-        Não tem acesso ao catálogo de serviços neste momento.
-      </p>
-      <button
-        onClick={() => navigate('/tickets')}
-        className="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors flex items-center gap-2"
-      >
-        <span>Ver Meus Tickets</span>
-        <ArrowRight className="w-4 h-4" />
-      </button>
-    </div>
-  )
-
-  /**
-   * Render breadcrumb
-   */
   const renderBreadcrumb = () => {
     if (breadcrumb.length === 0 && !currentCategory) return null
 
     return (
-      <nav className="flex items-center gap-2 text-sm mb-6 flex-wrap">
+      <nav className="flex items-center gap-2 text-sm mb-4 flex-wrap">
         <button
+          type="button"
           onClick={navigateToRoot}
           className="flex items-center gap-1 text-primary-600 hover:text-primary-700 font-medium"
         >
           <Home className="w-4 h-4" />
-          <span>Novo Ticket</span>
+          <span>Catálogo</span>
         </button>
         {breadcrumb.map((cat, index) => (
           <div key={cat.id} className="flex items-center gap-2">
@@ -478,6 +511,7 @@ const NewTicket = () => {
               <span className="text-gray-900 dark:text-white font-medium">{cat.name}</span>
             ) : (
               <button
+                type="button"
                 onClick={() => navigateToCategory(cat)}
                 className="text-primary-600 hover:text-primary-700"
               >
@@ -493,18 +527,7 @@ const NewTicket = () => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
-      </div>
-    )
-  }
-
-  if (hasNoAccess) {
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Novo Ticket</h1>
-        </div>
-        {renderNoAccessMessage()}
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600" />
       </div>
     )
   }
@@ -514,247 +537,483 @@ const NewTicket = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Novo Ticket</h1>
-        <p className="text-gray-600 dark:text-gray-400 mt-1">
-          Selecione um serviço do catálogo para criar um ticket
-        </p>
-      </div>
-
-      {/* Breadcrumb */}
-      {renderBreadcrumb()}
-
-      {/* Search */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Buscar serviços..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-800 focus:ring-2 focus:ring-primary-500"
-        />
-      </div>
-
-      {/* Categories Grid */}
-      {hasSubcategories && !searchTerm && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {categories.map(category => {
-            const hasChildren = category.subcategories?.length > 0
-            return (
-              <div
-                key={category.id}
-                onClick={() => navigateToCategory(category)}
-                style={{
-                  borderRadius: '16px',
-                  minHeight: '200px',
-                  padding: '24px',
-                  background: 'linear-gradient(to bottom right, #3B82F6, #2563EB)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  color: 'white',
-                  transition: 'all 0.2s ease'
-                }}
-                className="hover:shadow-lg hover:scale-105 group"
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-                  <div 
-                    style={{
-                      width: '64px',
-                      height: '64px',
-                      backgroundColor: 'rgba(255, 255, 255, 0.2)',
-                      borderRadius: '50%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginBottom: '16px'
-                    }}
-                    className="group-hover:bg-white/30 transition-colors"
-                  >
-                    <DynamicIcon 
-                      icon={category.icon} 
-                      className="w-8 h-8 text-white" 
-                      fallback="FolderOpen"
-                    />
-                  </div>
-                  <h3 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>
-                    {category.name}
-                  </h3>
-                  <p style={{ fontSize: '14px', lineHeight: '1.5', opacity: '0.9' }}>
-                    {category.description || `Serviços de ${category.name.toLowerCase()}`}
-                  </p>
-                </div>
-                <div style={{ 
-                  fontSize: '14px', 
-                  textAlign: 'center', 
-                  marginTop: '16px', 
-                  paddingTop: '16px', 
-                  borderTop: '1px solid rgba(255, 255, 255, 0.2)',
-                  opacity: '0.9',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px'
-                }}>
-                  {hasChildren ? (
-                    <>
-                      <FolderOpen className="w-4 h-4" />
-                      <span>{category.subcategories.length} subcategoria{category.subcategories.length !== 1 ? 's' : ''}</span>
-                    </>
-                  ) : (
-                    <span>Ver serviços</span>
-                  )}
-                  <ChevronRight className="w-4 h-4" />
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {/* Empty State - No categories */}
-      {!hasSubcategories && !hasItems && !searchTerm && !currentCategory && (
-        <div className="text-center py-12">
-          <ShoppingCart className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-          <h3 className="text-lg font-semibold text-gray-700 dark:text-gray-300 mb-2">
-            Nenhuma categoria disponível
-          </h3>
-          <p className="text-gray-500 dark:text-gray-400">
-            Não existem categorias de serviços disponíveis.
+      {/* Header + Mode Switcher (Catálogo vs Abertura Manual Livre) */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">Novo Ticket</h1>
+          <p className="text-gray-600 dark:text-gray-400 mt-1 text-sm sm:text-base">
+            {creationMode === 'catalog'
+              ? 'Selecione um serviço do catálogo ou mude para abertura manual livre'
+              : 'Registe diretamente um incidente ou pedido interno sem restrição de catálogo'}
           </p>
         </div>
-      )}
 
-      {/* Items Grid */}
-      {(currentCategory || searchTerm) && (
-        <>
-          {items.length === 0 ? (
-            <div className="text-center py-12">
-              <ShoppingCart className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-              <h3 className="text-lg font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                Nenhum serviço encontrado
-              </h3>
-              <p className="text-gray-500 dark:text-gray-400 mb-4">
-                {searchTerm 
-                  ? 'Tente ajustar a sua pesquisa'
-                  : hasSubcategories 
-                    ? 'Navegue pelas subcategorias para encontrar serviços'
-                    : 'Não existem serviços disponíveis nesta categoria'}
-              </p>
+        <div className="inline-flex rounded-xl bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-1 self-start">
+          <button
+            type="button"
+            disabled={hasNoAccess}
+            onClick={() => setCreationMode('catalog')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+              creationMode === 'catalog'
+                ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            <ShoppingCart className="w-4 h-4" />
+            Catálogo de Serviços
+          </button>
+          <button
+            type="button"
+            onClick={() => setCreationMode('manual')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              creationMode === 'manual'
+                ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            <PenSquare className="w-4 h-4" />
+            Ticket Manual Livre
+          </button>
+        </div>
+      </div>
+
+      {/* MODO MANUAL LIVRE */}
+      {creationMode === 'manual' ? (
+        <form
+          onSubmit={handleSubmitManualTicket}
+          className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 space-y-5 max-w-4xl"
+        >
+          {hasNoAccess && (
+            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
+              <Lock className="w-4 h-4 shrink-0" />
+              O acesso ao catálogo está restrito para a sua conta — pode registar o ticket diretamente abaixo.
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {items.map(item => (
-                <div
-                  key={item.id}
-                  className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden hover:shadow-lg transition-shadow"
-                >
-                  <div className="p-6">
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="flex items-center gap-3">
-                        <div 
-                          className="p-2 rounded-lg"
-                          style={{ backgroundColor: item.category?.color ? `${item.category.color}20` : '#3B82F620' }}
-                        >
-                          <DynamicIcon 
-                            icon={item.category?.icon || 'ShoppingCart'} 
-                            className="w-6 h-6"
-                            style={{ color: item.category?.color || '#3B82F6' }}
-                            fallback="ShoppingCart"
-                          />
-                        </div>
-                        <div>
-                          <h3 className="font-semibold text-gray-900 dark:text-white">
-                            {item.name}
-                          </h3>
-                          {item.category && (
-                            <span className="text-xs text-gray-500">{item.category.name}</span>
-                          )}
-                        </div>
-                      </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+              Assunto *
+            </label>
+            <input
+              type="text"
+              required
+              minLength={5}
+              value={manualForm.subject}
+              onChange={(e) => setManualForm({ ...manualForm, subject: e.target.value })}
+              placeholder="Ex: Falha de ligação ao servidor de faturação"
+              className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                Tipo
+              </label>
+              <select
+                value={manualForm.type}
+                onChange={(e) => setManualForm({ ...manualForm, type: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+              >
+                <option value="incidente">Incidente</option>
+                <option value="suporte">Suporte</option>
+                <option value="requisicao">Requisição</option>
+                <option value="problema">Problema</option>
+                <option value="mudanca">Mudança</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                Prioridade
+              </label>
+              <select
+                value={manualForm.priority}
+                onChange={(e) => setManualForm({ ...manualForm, priority: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+              >
+                <option value="baixa">Baixa</option>
+                <option value="media">Média</option>
+                <option value="alta">Alta</option>
+                <option value="urgente">Urgente</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                Departamento
+              </label>
+              <select
+                value={manualForm.departmentId}
+                onChange={(e) => setManualForm({ ...manualForm, departmentId: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+              >
+                <option value="">Selecionar...</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                Responsável
+              </label>
+              <select
+                value={manualForm.assigneeId}
+                onChange={(e) => setManualForm({ ...manualForm, assigneeId: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+              >
+                <option value="">Não atribuído</option>
+                {user?.id && <option value={user.id}>Atribuir a mim ({user.name})</option>}
+                {assignableUsers
+                  .filter((u) => u.id !== user?.id)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>{u.name}</option>
+                  ))}
+              </select>
+            </div>
+          </div>
+
+          {categoryTree.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                Categoria (opcional)
+              </label>
+              <CategoryTreeSelect
+                categories={categoryTree}
+                value={manualForm.catalogCategoryId}
+                onChange={(value) => setManualForm({ ...manualForm, catalogCategoryId: value })}
+                placeholder="Selecionar categoria..."
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+              Descrição Detalhada *
+            </label>
+            <RichTextEditor
+              value={manualForm.description}
+              onChange={(val) => setManualForm({ ...manualForm, description: val })}
+              placeholder="Descreva o incidente, passos para reproduzir, impacto ou pedido..."
+              minHeight="200px"
+            />
+          </div>
+
+          {/* Anexos com Drag-and-Drop real */}
+          <div className="space-y-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Anexos (opcional, máx. 5 ficheiros)
+            </label>
+            <label
+              onDragOver={(e) => {
+                e.preventDefault()
+                setIsDraggingManualFiles(true)
+              }}
+              onDragLeave={() => setIsDraggingManualFiles(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setIsDraggingManualFiles(false)
+                const valid = validateAndFilterFiles(e.dataTransfer.files)
+                setManualAttachments((prev) => [...prev, ...valid].slice(0, 5))
+              }}
+              className={`flex items-center justify-center gap-2 w-full p-4 border-2 border-dashed rounded-lg transition-colors cursor-pointer ${
+                isDraggingManualFiles
+                  ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                  : 'border-gray-300 dark:border-gray-600 hover:border-primary-500'
+              }`}
+            >
+              <Upload className="w-5 h-5 text-gray-400" />
+              <span className="text-sm text-gray-600 dark:text-gray-400">
+                Clique para selecionar ficheiros ou arraste para aqui (máx. 10MB)
+              </span>
+              <input
+                type="file"
+                multiple
+                onChange={handleManualFileUpload}
+                className="hidden"
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+              />
+            </label>
+            {manualAttachments.length > 0 && (
+              <div className="space-y-2">
+                {manualAttachments.map((file, idx) => (
+                  <div key={`${file.name}-${idx}`} className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Paperclip className="w-4 h-4 text-gray-400 shrink-0" />
+                      <span className="text-sm truncate">{file.name}</span>
+                      <span className="text-xs text-gray-500">({(file.size / 1024).toFixed(1)} KB)</span>
                     </div>
-
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-4 line-clamp-2">
-                      {item.shortDescription}
-                    </p>
-
-                    <div className="space-y-2 mb-4">
-                      {item.estimatedDeliveryTime && (
-                        <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                          <Clock className="w-4 h-4" />
-                          <span>{item.estimatedDeliveryTime}h estimadas</span>
-                        </div>
-                      )}
-                      {item.requiresApproval && (
-                        <div className="flex items-center gap-2 text-sm text-yellow-600 dark:text-yellow-400">
-                          <AlertTriangle className="w-4 h-4" />
-                          <span>Requer aprovação</span>
-                        </div>
-                      )}
-                    </div>
-
                     <button
-                      onClick={() => handleRequestService(item)}
-                      className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors"
+                      type="button"
+                      onClick={() => setManualAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                      className="p-1 hover:bg-gray-200 dark:hover:bg-gray-600 rounded"
                     >
-                      <span>Solicitar</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <X className="w-4 h-4 text-gray-500" />
                     </button>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+            <button
+              type="button"
+              onClick={() => navigate('/tickets')}
+              className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 px-5 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50 transition-colors"
+            >
+              <Send className="w-4 h-4" />
+              {submitting ? 'A criar...' : 'Criar Ticket'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        /* MODO CATÁLOGO DE SERVIÇOS */
+        <>
+          {renderBreadcrumb()}
+
+          {/* Search com Clear X */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Buscar serviços no catálogo..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-10 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label="Limpar pesquisa"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Categories Grid */}
+          {hasSubcategories && !searchTerm && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {categories.map((category) => {
+                const hasChildren = category.subcategories?.length > 0
+                const baseColor = category.color && /^#[0-9A-Fa-f]{6}$/.test(category.color)
+                  ? category.color
+                  : '#3B82F6'
+                return (
+                  <button
+                    key={category.id}
+                    type="button"
+                    onClick={() => navigateToCategory(category)}
+                    style={{
+                      background: `linear-gradient(135deg, ${baseColor}, ${baseColor}dd)`
+                    }}
+                    className="rounded-2xl min-h-[190px] p-6 text-white flex flex-col justify-between text-center hover:shadow-lg hover:-translate-y-0.5 transition-all group"
+                  >
+                    <div className="flex flex-col items-center">
+                      <div className="w-14 h-14 bg-white/20 rounded-full flex items-center justify-center mb-3 group-hover:bg-white/30 transition-colors">
+                        <DynamicIcon
+                          icon={category.icon}
+                          className="w-7 h-7 text-white"
+                          fallback="FolderOpen"
+                        />
+                      </div>
+                      <h3 className="text-lg font-bold mb-1">{category.name}</h3>
+                      <p className="text-sm opacity-90 line-clamp-2">
+                        {category.description || `Serviços de ${category.name.toLowerCase()}`}
+                      </p>
+                    </div>
+                    <div className="text-xs font-medium mt-4 pt-3 border-t border-white/20 flex items-center justify-center gap-2 opacity-95">
+                      {hasChildren ? (
+                        <>
+                          <FolderOpen className="w-4 h-4" />
+                          <span>
+                            {category.subcategories.length} subcategoria{category.subcategories.length !== 1 ? 's' : ''}
+                          </span>
+                        </>
+                      ) : category.totalItemCount > 0 || category.itemCount > 0 ? (
+                        <span>
+                          {category.totalItemCount || category.itemCount} serviço{(category.totalItemCount || category.itemCount) !== 1 ? 's' : ''}
+                        </span>
+                      ) : (
+                        <span>Ver serviços</span>
+                      )}
+                      <ChevronRight className="w-4 h-4" />
+                    </div>
+                  </button>
+                )
+              })}
             </div>
+          )}
+
+          {/* Empty State - No categories */}
+          {!hasSubcategories && !hasItems && !searchTerm && !currentCategory && (
+            <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+              <ShoppingCart className="w-14 h-14 mx-auto text-gray-400 mb-3" />
+              <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-1">
+                Nenhuma categoria disponível no catálogo
+              </h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+                Pode abrir diretamente um ticket manual sem depender do catálogo.
+              </p>
+              <button
+                type="button"
+                onClick={() => setCreationMode('manual')}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium"
+              >
+                <PenSquare className="w-4 h-4" />
+                Abrir Ticket Manual
+              </button>
+            </div>
+          )}
+
+          {/* Items Grid */}
+          {(currentCategory || searchTerm) && (
+            <>
+              {items.length === 0 ? (
+                <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+                  <ShoppingCart className="w-14 h-14 mx-auto text-gray-400 mb-3" />
+                  <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-1">
+                    Nenhum serviço encontrado
+                  </h3>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+                    {searchTerm
+                      ? 'Não encontrámos serviços para esta pesquisa.'
+                      : hasSubcategories
+                        ? 'Navegue pelas subcategorias acima ou abra um ticket manual.'
+                        : 'Não existem serviços nesta categoria.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCreationMode('manual')}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium"
+                  >
+                    <PenSquare className="w-4 h-4" />
+                    Abrir Ticket Manual Livre
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {items.map((item) => {
+                    const deliveryLabel = formatEstimatedDelivery(item.estimatedDeliveryTime)
+                    return (
+                      <div
+                        key={item.id}
+                        className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden hover:shadow-lg transition-shadow flex flex-col"
+                      >
+                        <div className="p-6 flex-1 flex flex-col">
+                          <div className="flex items-start justify-between mb-3">
+                            <div className="flex items-center gap-3">
+                              <div
+                                className="p-2 rounded-lg"
+                                style={{ backgroundColor: item.category?.color ? `${item.category.color}20` : '#3B82F620' }}
+                              >
+                                <DynamicIcon
+                                  icon={item.icon || item.category?.icon || 'ShoppingCart'}
+                                  className="w-6 h-6"
+                                  style={{ color: item.category?.color || '#3B82F6' }}
+                                  fallback="ShoppingCart"
+                                />
+                              </div>
+                              <div>
+                                <h3 className="font-semibold text-gray-900 dark:text-white">
+                                  {item.name}
+                                </h3>
+                                {item.category && (
+                                  <span className="text-xs text-gray-500">{item.category.name}</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4 line-clamp-2 flex-1">
+                            {item.shortDescription}
+                          </p>
+
+                          <div className="space-y-1.5 mb-4">
+                            {deliveryLabel && (
+                              <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                                <Clock className="w-4 h-4" />
+                                <span>Prazo estimado: {deliveryLabel}</span>
+                              </div>
+                            )}
+                            {item.requiresApproval && (
+                              <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 font-medium">
+                                <AlertTriangle className="w-4 h-4" />
+                                <span>Requer aprovação</span>
+                              </div>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRequestService(item)}
+                            className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium transition-colors"
+                          >
+                            <span>Solicitar</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </>
           )}
         </>
       )}
 
-      {/* Request Modal */}
+      {/* Request Modal (Catálogo) */}
       {showRequestModal && selectedItem && (
-        <div className="modal-overlay">
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+        <div className="modal-overlay" onClick={() => !submitting && resetCatalogModal()}>
+          <div
+            className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Header */}
             <div className="bg-primary-600 px-6 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-white/20 rounded-lg">
-                  <DynamicIcon 
-                    icon={selectedItem.category?.icon || 'ShoppingCart'} 
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2 bg-white/20 rounded-lg shrink-0">
+                  <DynamicIcon
+                    icon={selectedItem.icon || selectedItem.category?.icon || 'ShoppingCart'}
                     className="w-6 h-6 text-white"
                     fallback="ShoppingCart"
                   />
                 </div>
-                <div>
-                  <h2 className="text-xl font-bold text-white">{selectedItem.name}</h2>
+                <div className="min-w-0">
+                  <h2 className="text-xl font-bold text-white truncate">{selectedItem.name}</h2>
                   {selectedItem.shortDescription && (
-                    <p className="text-sm text-blue-100 mt-0.5">
+                    <p className="text-sm text-blue-100 mt-0.5 line-clamp-1">
                       {selectedItem.shortDescription}
                     </p>
                   )}
                 </div>
               </div>
               <button
-                onClick={() => {
-                  setShowRequestModal(false)
-                  setSelectedItem(null)
-                  setFormData({})
-                  setAdditionalDetails('')
-                  setAttachments([])
-                  setUserPriority('')
-                  setExpectedResolutionTime('')
-                  setWatchers([])
-                }}
-                className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
+                type="button"
+                onClick={resetCatalogModal}
+                aria-label="Fechar modal"
+                className="p-1.5 hover:bg-white/20 rounded-lg transition-colors shrink-0"
               >
                 <X className="w-5 h-5 text-white" />
               </button>
             </div>
 
-            {/* Body */}
+            {/* Body com form vinculado ao botão submit no footer */}
             <div className="flex-1 overflow-y-auto">
-              <form onSubmit={handleSubmitRequest} className="p-6 space-y-6">
-                {/* Sobre este serviço */}
+              <form id="catalog-request-form" onSubmit={handleSubmitRequest} className="p-6 space-y-6">
                 {selectedItem.fullDescription && (
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400">
@@ -767,9 +1026,8 @@ const NewTicket = () => {
                   </div>
                 )}
 
-                {/* Prazo e Custo */}
-                {(selectedItem.estimatedDeliveryTime || selectedItem.estimatedCost) && (
-                  <div className="grid grid-cols-2 gap-4 pl-7">
+                {(selectedItem.estimatedDeliveryTime || Number(selectedItem.estimatedCost) > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pl-7">
                     {selectedItem.estimatedDeliveryTime && (
                       <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
                         <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 mb-1">
@@ -777,26 +1035,27 @@ const NewTicket = () => {
                           <span className="text-xs font-medium">Prazo de Entrega</span>
                         </div>
                         <div className="text-lg font-bold text-gray-900 dark:text-white">
-                          {selectedItem.estimatedDeliveryTime}h
+                          {formatEstimatedDelivery(selectedItem.estimatedDeliveryTime)}
                         </div>
                       </div>
                     )}
 
-                    {selectedItem.estimatedCost && (
+                    {Number(selectedItem.estimatedCost) > 0 && (
                       <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
                         <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 mb-1">
-                          <Euro className="w-4 h-4" />
+                          <Coins className="w-4 h-4" />
                           <span className="text-xs font-medium">Custo Estimado</span>
                         </div>
                         <div className="text-lg font-bold text-gray-900 dark:text-white">
-                          €{selectedItem.estimatedCost}
+                          {Number(selectedItem.estimatedCost).toLocaleString('pt-PT', { minimumFractionDigits: 2 })}{' '}
+                          {selectedItem.costCurrency || 'AOA'}
                         </div>
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Informações da Solicitação (Custom Fields) */}
+                {/* Custom Fields */}
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400 mb-3">
                     <Settings className="w-5 h-5" />
@@ -805,7 +1064,7 @@ const NewTicket = () => {
 
                   {selectedItem.customFields && selectedItem.customFields.length > 0 ? (
                     <div className="space-y-4 pl-7">
-                      {selectedItem.customFields.map(field => (
+                      {selectedItem.customFields.map((field) => (
                         <div key={field.name}>
                           <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">
                             {field.label}
@@ -821,14 +1080,14 @@ const NewTicket = () => {
                   ) : (
                     <div className="ml-7 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg text-center">
                       <p className="text-sm text-gray-500 dark:text-gray-400">
-                        ✓ Este serviço não requer informações adicionais
+                        ✓ Este serviço não requer campos obrigatórios adicionais
                       </p>
                     </div>
                   )}
                 </div>
 
                 {/* Detalhes Adicionais */}
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400">
                     <FileText className="w-5 h-5" />
                     <h3 className="font-semibold">Detalhes Adicionais</h3>
@@ -837,23 +1096,37 @@ const NewTicket = () => {
                     <RichTextEditor
                       value={additionalDetails}
                       onChange={setAdditionalDetails}
-                      placeholder="Descreva detalhadamente a sua necessidade, problemas encontrados, ou qualquer informação adicional relevante..."
-                      minHeight="200px"
+                      placeholder="Descreva detalhadamente a sua necessidade..."
+                      minHeight="160px"
                     />
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                      Quanto mais detalhes fornecer, melhor poderemos atendê-lo
-                    </p>
                   </div>
                 </div>
 
-                {/* Upload de Ficheiros */}
-                <div className="space-y-4">
+                {/* Upload de Ficheiros com Drag-and-Drop real */}
+                <div className="space-y-3">
                   <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400">
                     <Paperclip className="w-5 h-5" />
                     <h3 className="font-semibold">Anexos</h3>
                   </div>
                   <div className="pl-7 space-y-3">
-                    <label className="flex items-center justify-center gap-2 w-full p-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg hover:border-primary-500 dark:hover:border-primary-500 transition-colors cursor-pointer">
+                    <label
+                      onDragOver={(e) => {
+                        e.preventDefault()
+                        setIsDraggingCatalogFiles(true)
+                      }}
+                      onDragLeave={() => setIsDraggingCatalogFiles(false)}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        setIsDraggingCatalogFiles(false)
+                        const valid = validateAndFilterFiles(e.dataTransfer.files)
+                        setAttachments((prev) => [...prev, ...valid])
+                      }}
+                      className={`flex items-center justify-center gap-2 w-full p-4 border-2 border-dashed rounded-lg transition-colors cursor-pointer ${
+                        isDraggingCatalogFiles
+                          ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                          : 'border-gray-300 dark:border-gray-600 hover:border-primary-500'
+                      }`}
+                    >
                       <Upload className="w-5 h-5 text-gray-400" />
                       <span className="text-sm text-gray-600 dark:text-gray-400">
                         Clique para selecionar ficheiros ou arraste aqui
@@ -873,16 +1146,12 @@ const NewTicket = () => {
                           <div key={index} className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-700 rounded-lg">
                             <div className="flex items-center gap-2 flex-1 min-w-0">
                               <Paperclip className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                              <span className="text-sm text-gray-700 dark:text-gray-300 truncate">
-                                {file.name}
-                              </span>
-                              <span className="text-xs text-gray-500">
-                                ({(file.size / 1024).toFixed(1)} KB)
-                              </span>
+                              <span className="text-sm text-gray-700 dark:text-gray-300 truncate">{file.name}</span>
+                              <span className="text-xs text-gray-500">({(file.size / 1024).toFixed(1)} KB)</span>
                             </div>
                             <button
                               type="button"
-                              onClick={() => removeAttachment(index)}
+                              onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== index))}
                               className="p-1 hover:bg-gray-200 dark:hover:bg-gray-600 rounded"
                             >
                               <X className="w-4 h-4 text-gray-500" />
@@ -891,68 +1160,50 @@ const NewTicket = () => {
                         ))}
                       </div>
                     )}
-
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Máximo 10MB por ficheiro. Formatos aceites: imagens, PDF, Word, Excel, texto
-                    </p>
                   </div>
                 </div>
 
-                {/* Urgência da Solicitação */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400">
-                    <AlertTriangle className="w-5 h-5" />
-                    <h3 className="font-semibold">Urgência da Solicitação</h3>
-                  </div>
-                  <div className="pl-7">
+                {/* Urgência e Prazo */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pl-7">
+                  <div>
+                    <label className="block text-sm font-medium mb-1.5 flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+                      <AlertTriangle className="w-4 h-4 text-primary-600" />
+                      Urgência
+                    </label>
                     <select
                       value={userPriority}
                       onChange={(e) => setUserPriority(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700 dark:text-white"
+                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
                     >
-                      <option value="">Selecione a urgência...</option>
-                      <option value="baixa">🟢 Baixa - Pode aguardar alguns dias</option>
-                      <option value="media">🟡 Média - Necessário em breve</option>
-                      <option value="alta">🟠 Alta - Necessário urgentemente</option>
-                      <option value="critica">🔴 Crítica - Bloqueando trabalho</option>
+                      <option value="">Padrão do serviço</option>
+                      <option value="baixa">🟢 Baixa</option>
+                      <option value="media">🟡 Média</option>
+                      <option value="alta">🟠 Alta</option>
+                      <option value="critica">🔴 Crítica</option>
                     </select>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      Esta informação ajuda-nos a priorizar o atendimento
-                    </p>
                   </div>
-                </div>
 
-                {/* Prazo Esperado */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400">
-                    <Calendar className="w-5 h-5" />
-                    <h3 className="font-semibold">Prazo Esperado</h3>
-                  </div>
-                  <div className="pl-7">
+                  <div>
+                    <label className="block text-sm font-medium mb-1.5 flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+                      <Calendar className="w-4 h-4 text-primary-600" />
+                      Prazo Esperado
+                    </label>
                     <input
                       type="date"
                       value={expectedResolutionTime}
                       onChange={(e) => setExpectedResolutionTime(e.target.value)}
                       min={new Date().toISOString().split('T')[0]}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700 dark:text-white"
+                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
                     />
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      Quando necessita que esta solicitação seja resolvida?
-                    </p>
                   </div>
                 </div>
 
                 {/* Notificar Outras Pessoas */}
-                <div className="border-t border-gray-200 dark:border-gray-700 pt-6 mt-6 bg-primary-50 dark:bg-primary-900/10 p-4 rounded-lg">
-                  <div className="mb-4">
-                    <h3 className="text-lg font-semibold text-primary-800 dark:text-primary-200 flex items-center gap-2">
-                      <Mail className="w-5 h-5" />
-                      📧 Notificar Outras Pessoas
-                    </h3>
-                    <p className="text-sm text-primary-600 dark:text-primary-300">
-                      Adicione emails de pessoas que devem receber notificações sobre este ticket
-                    </p>
-                  </div>
+                <div className="border-t border-gray-200 dark:border-gray-700 pt-4 bg-primary-50 dark:bg-primary-900/10 p-4 rounded-lg">
+                  <h3 className="text-sm font-semibold text-primary-800 dark:text-primary-200 flex items-center gap-2 mb-2">
+                    <Mail className="w-4 h-4" />
+                    Notificar Outras Pessoas (Observadores)
+                  </h3>
                   <WatchersField
                     watchers={watchers}
                     onChange={setWatchers}
@@ -962,13 +1213,13 @@ const NewTicket = () => {
               </form>
             </div>
 
-            {/* Footer */}
-            <div className="border-t border-gray-200 dark:border-gray-700 p-6 bg-gray-50 dark:bg-gray-800">
+            {/* Footer — Submit ligado via form="catalog-request-form" para validação HTML5 real */}
+            <div className="border-t border-gray-200 dark:border-gray-700 p-5 bg-gray-50 dark:bg-gray-800">
               {selectedItem.requiresApproval && (
-                <div className="mb-4 p-3 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-lg">
-                  <p className="text-sm text-orange-700 dark:text-orange-300 flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4" />
-                    Esta solicitação será enviada para aprovação antes de ser processada
+                <div className="mb-3 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg">
+                  <p className="text-xs sm:text-sm text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    Esta solicitação será enviada para aprovação antes de iniciar o atendimento.
                   </p>
                 </div>
               )}
@@ -976,25 +1227,16 @@ const NewTicket = () => {
               <div className="flex gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowRequestModal(false)
-                    setSelectedItem(null)
-                    setFormData({})
-                    setAdditionalDetails('')
-                    setAttachments([])
-                    setUserPriority('')
-                    setExpectedResolutionTime('')
-                    setWatchers([])
-                  }}
-                  className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                  onClick={resetCatalogModal}
+                  className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-sm font-medium"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
+                  form="catalog-request-form"
                   disabled={submitting}
-                  onClick={handleSubmitRequest}
-                  className="flex-1 px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors font-medium"
+                  className="flex-1 px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors text-sm font-semibold"
                 >
                   {submitting
                     ? 'A enviar...'

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Check, AlertCircle } from 'lucide-react'
+import { Check, AlertCircle, PlayCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 
@@ -9,7 +9,8 @@ const STATUS_OPTIONS = [
   { value: 'em_progresso', label: 'Em Progresso', color: 'yellow', icon: '⏳' },
   { value: 'aguardando_cliente', label: 'Aguardando Cliente', color: 'purple', icon: '⏸️' },
   { value: 'resolvido', label: 'Resolvido', color: 'green', icon: '✅' },
-  { value: 'fechado', label: 'Fechado', color: 'gray', icon: '🔒' }
+  { value: 'fechado', label: 'Fechado', color: 'gray', icon: '🔒' },
+  { value: 'cancelado', label: 'Cancelado', color: 'red', icon: '🚫', readOnlyOption: true }
 ]
 
 const STATUS_COLOR_CLASSES = {
@@ -18,10 +19,11 @@ const STATUS_COLOR_CLASSES = {
   yellow: { box: 'bg-yellow-100 dark:bg-yellow-900/20', icon: 'text-yellow-600 dark:text-yellow-400' },
   purple: { box: 'bg-purple-100 dark:bg-purple-900/20', icon: 'text-purple-600 dark:text-purple-400' },
   green: { box: 'bg-green-100 dark:bg-green-900/20', icon: 'text-green-600 dark:text-green-400' },
-  gray: { box: 'bg-gray-100 dark:bg-gray-700/60', icon: 'text-gray-600 dark:text-gray-400' }
+  gray: { box: 'bg-gray-100 dark:bg-gray-700/60', icon: 'text-gray-600 dark:text-gray-400' },
+  red: { box: 'bg-red-100 dark:bg-red-900/20', icon: 'text-red-600 dark:text-red-400' }
 }
 
-const StatusManager = ({ ticketId, currentStatus, onUpdate }) => {
+const StatusManager = ({ ticketId, currentStatus, assigneeId, currentUserId, onUpdate }) => {
   const [selectedStatus, setSelectedStatus] = useState(currentStatus || 'novo')
   const [updating, setUpdating] = useState(false)
 
@@ -32,11 +34,18 @@ const StatusManager = ({ ticketId, currentStatus, onUpdate }) => {
   const handleStartService = async () => {
     setUpdating(true)
     try {
-      await api.patch(`/tickets/${ticketId}`, {
-        status: 'em_progresso'
-      })
+      const payload = { status: 'em_progresso' }
+      // Auto-atribuir ao agente atual se o ticket ainda estiver sem responsável
+      if (!assigneeId && currentUserId) {
+        payload.assigneeId = currentUserId
+      }
+      await api.patch(`/tickets/${ticketId}`, payload)
 
-      toast.success('Atendimento iniciado com sucesso')
+      toast.success(
+        !assigneeId && currentUserId
+          ? 'Ticket assumido e atendimento iniciado!'
+          : 'Atendimento iniciado com sucesso'
+      )
       if (onUpdate) onUpdate()
     } catch (error) {
       console.error('Erro ao iniciar atendimento:', error)
@@ -54,9 +63,11 @@ const StatusManager = ({ ticketId, currentStatus, onUpdate }) => {
 
     setUpdating(true)
     try {
-      await api.patch(`/tickets/${ticketId}`, {
-        status: selectedStatus
-      })
+      const payload = { status: selectedStatus }
+      if (selectedStatus === 'em_progresso' && !assigneeId && currentUserId) {
+        payload.assigneeId = currentUserId
+      }
+      await api.patch(`/tickets/${ticketId}`, payload)
 
       toast.success('Status atualizado com sucesso')
       if (onUpdate) onUpdate()
@@ -80,94 +91,94 @@ const StatusManager = ({ ticketId, currentStatus, onUpdate }) => {
 
   const statusColorClasses = getStatusColor(currentStatus)
   const isPendingApproval = currentStatus === 'aguardando_aprovacao'
+  const isCancelled = currentStatus === 'cancelado'
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-      <div className="flex items-center gap-3 mb-4">
-        <div className={`w-10 h-10 rounded-lg ${statusColorClasses.box} flex items-center justify-center`}>
+    <div className="bg-white dark:bg-gray-800 rounded-xl p-4 border border-gray-200 dark:border-gray-700">
+      <div className="flex items-center gap-3 mb-3">
+        <div className={`w-9 h-9 rounded-lg ${statusColorClasses.box} flex items-center justify-center shrink-0`}>
           <AlertCircle className={`w-5 h-5 ${statusColorClasses.icon}`} />
         </div>
-        <div className="flex-1">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-            Status do Ticket
+        <div className="flex-1 min-w-0">
+          <h3 className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white">
+            Estado do Ticket
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Status atual: <span className="font-medium">{getCurrentStatusLabel()}</span>
+          <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+            Atual: <span className="font-medium text-gray-800 dark:text-gray-200">{getCurrentStatusLabel()}</span>
           </p>
         </div>
       </div>
 
       {isPendingApproval && (
-        <div className="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+        <div className="mb-3 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
           Utilize os botões <strong>Aprovar</strong> ou <strong>Rejeitar</strong> no topo do ticket para processar esta aprovação.
+        </div>
+      )}
+
+      {isCancelled && (
+        <div className="mb-3 p-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs text-red-800 dark:text-red-300">
+          Este ticket foi cancelado pelo solicitante e encontra-se encerrado.
         </div>
       )}
 
       {currentStatus === 'novo' && (
         <button
+          type="button"
           onClick={handleStartService}
           disabled={updating}
-          className="w-full bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white px-6 py-3 rounded-lg flex items-center justify-center gap-2 transition-all shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed mb-4 font-semibold text-base"
-        >
-          {updating ? (
-            <>
-              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              Iniciando...
-            </>
-          ) : (
-            <>
-              <Check className="w-5 h-5" />
-              🚀 Iniciar Atendimento
-            </>
-          )}
-        </button>
-      )}
-
-      <div className="space-y-3 mb-4">
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          Alterar Status
-        </label>
-        <select
-          value={selectedStatus}
-          disabled={isPendingApproval}
-          onChange={(e) => setSelectedStatus(e.target.value)}
-          className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {STATUS_OPTIONS.filter((s) => !s.readOnlyOption || s.value === currentStatus).map((status) => (
-            <option key={status.value} value={status.value}>
-              {status.icon} {status.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {selectedStatus !== currentStatus && (
-        <button
-          onClick={handleUpdate}
-          disabled={updating}
-          className="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed mb-3 font-semibold text-sm"
         >
           {updating ? (
             <>
               <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              Atualizando...
+              A iniciar...
             </>
           ) : (
             <>
-              <Check className="w-4 h-4" />
-              Atualizar Status
+              <PlayCircle className="w-4 h-4" />
+              {!assigneeId ? 'Assumir e Iniciar Atendimento' : 'Iniciar Atendimento'}
             </>
           )}
         </button>
       )}
 
-      <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-        <p className="text-xs text-blue-800 dark:text-blue-200">
-          ℹ️ <strong>Nota:</strong> Alterar o status do ticket irá notificar o cliente e o responsável.
-          {selectedStatus === 'fechado' && ' Tickets fechados não podem receber comentários.'}
-          {selectedStatus === 'resolvido' && ' Tickets resolvidos aguardam confirmação do cliente.'}
-        </p>
+      <div className="space-y-2">
+        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+          Alterar Estado
+        </label>
+        <div className="flex gap-2">
+          <select
+            value={selectedStatus}
+            disabled={isPendingApproval || isCancelled}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="flex-1 px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {STATUS_OPTIONS.filter((s) => !s.readOnlyOption || s.value === currentStatus).map((status) => (
+              <option key={status.value} value={status.value}>
+                {status.icon} {status.label}
+              </option>
+            ))}
+          </select>
+
+          {selectedStatus !== currentStatus && (
+            <button
+              type="button"
+              onClick={handleUpdate}
+              disabled={updating}
+              className="px-3.5 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              <Check className="w-4 h-4" />
+              {updating ? '...' : 'Aplicar'}
+            </button>
+          )}
+        </div>
       </div>
+
+      {selectedStatus === 'aguardando_cliente' && (
+        <p className="mt-2.5 text-[11px] text-purple-700 dark:text-purple-300">
+          ⏸️ O relógio de SLA pausa automaticamente enquanto aguarda resposta do cliente.
+        </p>
+      )}
     </div>
   )
 }

@@ -133,7 +133,9 @@ const TransferTicketModal = ({ ticketId, currentData, onClose, onSuccess }) => {
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Fechar modal"
             className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
           >
             <X className="w-5 h-5" />
@@ -285,9 +287,10 @@ const TransferTicketModal = ({ ticketId, currentData, onClose, onSuccess }) => {
               >
                 <option value="">Manter tipo atual</option>
                 <option value="incidente">Incidente</option>
-                <option value="requisição">Requisição</option>
+                <option value="suporte">Suporte</option>
+                <option value="requisicao">Requisição</option>
                 <option value="problema">Problema</option>
-                <option value="mudança">Mudança</option>
+                <option value="mudanca">Mudança</option>
               </select>
             </div>
 

@@ -24,7 +24,16 @@ const STATUS_LABELS = {
   em_progresso: 'Em Progresso',
   aguardando_cliente: 'Aguardando Cliente',
   resolvido: 'Resolvido',
-  fechado: 'Fechado'
+  fechado: 'Fechado',
+  cancelado: 'Cancelado'
+};
+
+const PRIORITY_LABELS = {
+  baixa: 'Baixa',
+  media: 'Média',
+  alta: 'Alta',
+  urgente: 'Urgente',
+  critica: 'Crítica'
 };
 
 const TYPE_LABELS = {
@@ -122,6 +131,7 @@ const AdvancedSearch = ({ onSearch, onSaveSearch, externalFilters }) => {
 
   const resolveFilterChipValue = (key, value) => {
     if (key === 'status') return STATUS_LABELS[value] || value;
+    if (key === 'priority') return PRIORITY_LABELS[String(value).toLowerCase()] || value;
     if (key === 'type') return TYPE_LABELS[value] || value;
     if (key === 'assigneeId') {
       if (value === 'unassigned' || value === 'null') return 'Não atribuído';
@@ -279,6 +289,7 @@ const AdvancedSearch = ({ onSearch, onSaveSearch, externalFilters }) => {
                 <option value="aguardando_cliente">Aguardando Cliente</option>
                 <option value="resolvido">Resolvido</option>
                 <option value="fechado">Fechado</option>
+                <option value="cancelado">Cancelado</option>
               </select>
             </div>
 
@@ -291,10 +302,11 @@ const AdvancedSearch = ({ onSearch, onSaveSearch, externalFilters }) => {
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700"
               >
                 <option value="">Todas</option>
-                <option value="Baixa">Baixa</option>
-                <option value="Média">Média</option>
-                <option value="Alta">Alta</option>
-                <option value="Crítica">Crítica</option>
+                <option value="baixa">Baixa</option>
+                <option value="media">Média</option>
+                <option value="alta">Alta</option>
+                <option value="urgente">Urgente</option>
+                <option value="critica">Crítica</option>
               </select>
             </div>
 

@@ -2,10 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { Play, Pause, Square, Clock, Plus, User, Calendar, X } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import Swal from 'sweetalert2';
 import { format } from 'date-fns';
 import { pt } from 'date-fns/locale';
 import Modal from './Modal';
+import { confirmAction } from '../utils/alerts';
 
 const TimeTracker = ({ ticketId, ticket }) => {
   const [timer, setTimer] = useState(null);
@@ -18,12 +18,12 @@ const TimeTracker = ({ ticketId, ticket }) => {
   const [manualDescription, setManualDescription] = useState('');
   const intervalRef = useRef(null);
 
-  // Verificar se ticket está atribuído e não está concluído
+  // Verificar se ticket está atribuído e não está concluído/cancelado
   const isTicketAssigned = ticket?.assigneeId !== null && ticket?.assigneeId !== undefined;
-  const isTicketClosed = ['fechado', 'resolvido', 'concluido'].includes(ticket?.status?.toLowerCase());
+  const isTicketClosed = ['fechado', 'resolvido', 'concluido', 'cancelado'].includes(ticket?.status?.toLowerCase());
   const canUseTimer = isTicketAssigned && !isTicketClosed;
 
-  // Buscar timer ativo e histórico ao montar
+  // Buscar timer ativo e histórico ao montar ou quando o estado do ticket muda
   useEffect(() => {
     loadActiveTimer();
     loadTimeEntries();
@@ -32,7 +32,7 @@ const TimeTracker = ({ ticketId, ticket }) => {
         clearInterval(intervalRef.current);
       }
     };
-  }, [ticketId]);
+  }, [ticketId, ticket?.status]);
 
   // Atualizar tempo decorrido
   useEffect(() => {
@@ -153,20 +153,15 @@ const TimeTracker = ({ ticketId, ticket }) => {
 
   const handleStop = async () => {
     if (loading || !timer) return;
-    
-    const result = await Swal.fire({
-      title: 'Parar Cronômetro?',
-      text: 'O tempo será registrado no histórico do ticket.',
-      icon: 'question',
-      showCancelButton: true,
-      confirmButtonColor: '#dc2626',
-      cancelButtonColor: '#6b7280',
-      confirmButtonText: 'Sim, parar',
-      cancelButtonText: 'Cancelar',
-      reverseButtons: true
-    });
-    
-    if (!result.isConfirmed) return;
+
+    const confirmed = await confirmAction(
+      'Parar Cronómetro?',
+      'O tempo será registado no histórico do ticket.',
+      'Sim, parar',
+      'Cancelar'
+    );
+
+    if (!confirmed) return;
     
     setLoading(true);
     try {
@@ -399,7 +394,9 @@ const TimeTracker = ({ ticketId, ticket }) => {
                 Adicionar Tempo Manual
               </h2>
               <button
+                type="button"
                 onClick={handleCancelManualTime}
+                aria-label="Fechar modal"
                 className="p-1 hover:bg-white/10 rounded-lg transition-colors"
               >
                 <X className="w-5 h-5" />

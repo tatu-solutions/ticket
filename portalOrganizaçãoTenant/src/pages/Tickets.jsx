@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import api, { ticketService } from '../services/api'
-import { Plus, Search, Filter, Eye, User, X, LayoutGrid, FileDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, PhoneCall, CheckSquare, AlertCircle, RefreshCw } from 'lucide-react'
+import { Plus, Search, Eye, User, UserCheck, X, LayoutGrid, FileDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, PhoneCall, CheckSquare, AlertCircle, RefreshCw, Clock, ShieldAlert } from 'lucide-react'
 import AssistedTicketModal from '../components/AssistedTicketModal'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
@@ -10,6 +10,8 @@ import AdvancedSearch from '../components/AdvancedSearch'
 import toast from 'react-hot-toast'
 import { exportTicketsToCSV, exportTicketsToPDF } from '../utils/exportUtils'
 import PermissionGate from '../components/PermissionGate'
+import { confirmAction } from '../utils/alerts'
+import { computeTicketSlaSnapshot, getTicketStatusMeta, normalizePriorityKey } from '../utils/ticketDisplay'
 
 const Tickets = () => {
   const navigate = useNavigate()
@@ -26,9 +28,11 @@ const Tickets = () => {
   const exportMenuRef = useRef(null)
   const [activeFilters, setActiveFilters] = useState({})
   const [savedSearches, setSavedSearches] = useState([])
-  const [ticketOriginFilter, setTicketOriginFilter] = useState('all') // 'all', 'catalog', 'manual'
+  const [ticketOriginFilter, setTicketOriginFilter] = useState('all') // 'all', 'catalog', 'assigned', 'unassigned', 'pending_approval'
   const [selectedTicketIds, setSelectedTicketIds] = useState([])
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [claimingId, setClaimingId] = useState(null)
+  const [assignableUsers, setAssignableUsers] = useState([])
   const [showAssistedModal, setShowAssistedModal] = useState(false)
   
   // Pagination states
@@ -50,7 +54,7 @@ const Tickets = () => {
       }))
     }
 
-    if (origin === 'assigned' || origin === 'catalog' || origin === 'all') {
+    if (['assigned', 'catalog', 'all', 'unassigned', 'pending_approval'].includes(origin)) {
       setTicketOriginFilter(origin)
     }
   }, [location.search])
@@ -77,6 +81,13 @@ const Tickets = () => {
   // Carregar metadados estáticos (SLAs, Prioridades, Tipos) apenas uma vez no mount
   useEffect(() => {
     Promise.all([loadSLAs(), loadPriorities(), loadTypes()])
+  }, [])
+
+  // Carregar lista de agentes atribuíveis para ações em massa
+  useEffect(() => {
+    api.get('/users/assignable')
+      .then(({ data }) => setAssignableUsers(data.users || []))
+      .catch(() => setAssignableUsers([]))
   }, [])
 
   // Carregar apenas a página/filtro atual de tickets sem refazer chamadas de metadados
@@ -137,15 +148,18 @@ const Tickets = () => {
         delete params.requesterOrgUserId
       }
       
-      // Filtrar por origem do ticket
+      // Filtrar por origem / fila rápida do ticket
       if (ticketOriginFilter === 'catalog') {
         params.hasCatalogItem = 'true' // Apenas solicitações de serviço
       } else if (ticketOriginFilter === 'assigned') {
         params.assigneeId = user.id // Apenas tickets atribuídos a mim
+      } else if (ticketOriginFilter === 'unassigned') {
+        params.assigneeId = 'null' // Fila de não atribuídos
+      } else if (ticketOriginFilter === 'pending_approval') {
+        params.status = 'aguardando_aprovacao' // Fila de aprovações pendentes
       } else {
-        // Remover filtros quando 'all' - mas preservar assigneeId se veio do filtro avançado
+        // Remover filtros quando 'all' - mas preservar assigneeId/status se vieram do filtro avançado
         delete params.hasCatalogItem
-        // Só remove assigneeId se não veio do filtro avançado
         if (!activeFilters.assigneeId) {
           delete params.assigneeId
         }
@@ -195,6 +209,18 @@ const Tickets = () => {
 
   const handleBulkAction = async (action, value) => {
     if (selectedTicketIds.length === 0) return
+
+    if (action === 'status' && ['fechado', 'resolvido'].includes(value)) {
+      const label = value === 'fechado' ? 'Fechado' : 'Resolvido'
+      const confirmed = await confirmAction(
+        `Marcar ${selectedTicketIds.length} ticket(s) como ${label}?`,
+        'Tickets em "Aguardando Aprovação" ou já encerrados serão preservados automaticamente pelo servidor.',
+        `Sim, marcar como ${label}`,
+        'Cancelar'
+      )
+      if (!confirmed) return
+    }
+
     setBulkBusy(true)
     try {
       const { data } = await api.post('/tickets/bulk', {
@@ -209,6 +235,25 @@ const Tickets = () => {
       toast.error(error.response?.data?.error || 'Erro ao executar ação em massa')
     } finally {
       setBulkBusy(false)
+    }
+  }
+
+  const handleQuickClaim = async (e, ticket) => {
+    e.stopPropagation()
+    if (claimingId || !user?.id) return
+    setClaimingId(ticket.id)
+    try {
+      const payload = { assigneeId: user.id }
+      if (ticket.status === 'novo') {
+        payload.status = 'em_progresso'
+      }
+      await ticketService.update(ticket.id, payload)
+      toast.success(`Ticket ${ticket.ticketNumber} atribuído a si!`)
+      loadTickets()
+    } catch (error) {
+      toast.error(error.response?.data?.message || error.response?.data?.error || 'Não foi possível assumir o ticket')
+    } finally {
+      setClaimingId(null)
     }
   }
 
@@ -287,25 +332,10 @@ const Tickets = () => {
   }
 
   const getStatusBadge = (status) => {
-    const styles = {
-      novo: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
-      aguardando_aprovacao: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300',
-      em_progresso: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
-      aguardando_cliente: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
-      resolvido: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
-      fechado: 'bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300',
-    }
-    const labels = {
-      novo: 'Novo',
-      aguardando_aprovacao: 'Aguardando Aprovação',
-      em_progresso: 'Em Progresso',
-      aguardando_cliente: 'Aguardando Cliente',
-      resolvido: 'Resolvido',
-      fechado: 'Fechado',
-    }
+    const meta = getTicketStatusMeta(status)
     return (
-      <span className={`px-2 py-1 text-xs font-medium rounded-full ${styles[status]}`}>
-        {labels[status]}
+      <span className={`px-2 py-1 text-xs font-medium rounded-full ${meta.badgeClass}`}>
+        {meta.label}
       </span>
     )
   }
@@ -370,30 +400,40 @@ const Tickets = () => {
   }
 
   const renderSLA = (ticket) => {
-    // Tenta usar o SLA que já vem com o ticket (backend association)
-    // Se não, tenta encontrar na lista de SLAs pela prioridade (fallback)
-    const sla = ticket.sla || slas.find(s => s.priority.toLowerCase() === ticket.priority?.toLowerCase())
+    const ticketPriorityKey = normalizePriorityKey(ticket.internalPriority || ticket.priority)
+    const sla =
+      ticket.sla ||
+      slas.find((s) => s.id === ticket.slaId) ||
+      slas.find((s) => normalizePriorityKey(s.priority) === ticketPriorityKey)
 
     if (!sla) {
-      return <span className="text-gray-400">-</span>
+      return <span className="text-gray-400 text-xs">—</span>
     }
 
-    const formatTime = (minutes) => {
-      if (!minutes) return '-'
-      const hours = Math.floor(minutes / 60)
-      const mins = minutes % 60
-      return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`
+    const snapshot = computeTicketSlaSnapshot(ticket, sla)
+    if (!snapshot) {
+      return <span className="text-gray-400 text-xs">—</span>
+    }
+
+    const toneClasses = {
+      ok: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800',
+      warning: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:border-orange-800',
+      breached: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800 font-semibold',
+      paused: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300 dark:border-purple-800',
+      completed: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800',
+      neutral: 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600'
     }
 
     return (
-      <div className="text-xs">
-        <div className="text-gray-600 dark:text-gray-400">
-          Resposta: <span className="font-medium text-gray-900 dark:text-gray-100">{formatTime(sla.responseTimeMinutes)}</span>
-        </div>
-        <div className="text-gray-600 dark:text-gray-400">
-          Resolução: <span className="font-medium text-gray-900 dark:text-gray-100">{formatTime(sla.resolutionTimeMinutes)}</span>
-        </div>
-      </div>
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-full border whitespace-nowrap ${
+          toneClasses[snapshot.summaryTone] || toneClasses.neutral
+        }`}
+        title={`SLA: ${snapshot.slaName}`}
+      >
+        <Clock className="w-3 h-3 shrink-0" />
+        {snapshot.summaryLabel}
+      </span>
     )
   }
 
@@ -532,6 +572,35 @@ const Tickets = () => {
             type="button"
             onClick={() => {
               setShowMyTickets(false)
+              handleOriginFilterChange('unassigned')
+            }}
+            className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+              ticketOriginFilter === 'unassigned' && !showMyTickets
+                ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            Não Atribuídos
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMyTickets(false)
+              handleOriginFilterChange('pending_approval')
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+              ticketOriginFilter === 'pending_approval' && !showMyTickets
+                ? 'bg-white dark:bg-gray-700 text-amber-600 dark:text-amber-400 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            Aguardando Aprovação
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMyTickets(false)
               handleOriginFilterChange('assigned')
             }}
             className={`px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
@@ -611,10 +680,31 @@ const Tickets = () => {
               type="button"
               disabled={bulkBusy}
               onClick={() => handleBulkAction('assign', user?.id)}
-              className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
             >
               Atribuir a Mim
             </button>
+            {assignableUsers.length > 0 && (
+              <select
+                disabled={bulkBusy}
+                defaultValue=""
+                aria-label="Atribuir tickets selecionados a um agente"
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleBulkAction('assign', e.target.value)
+                    e.target.value = ''
+                  }
+                }}
+                className="px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800"
+              >
+                <option value="">Atribuir a agente...</option>
+                {assignableUsers.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               disabled={bulkBusy}
               defaultValue=""
@@ -654,7 +744,7 @@ const Tickets = () => {
               disabled={bulkBusy}
               onClick={() => {
                 const subset = tickets.filter((t) => selectedTicketIds.includes(t.id))
-                exportTicketsToCSV(subset, 'tickets-selecionados')
+                exportTicketsToCSV(subset, `tickets-selecionados-${new Date().toISOString().split('T')[0]}.csv`)
               }}
               className="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg"
             >
@@ -787,15 +877,32 @@ const Tickets = () => {
                       {format(new Date(ticket.createdAt), 'dd/MM/yyyy', { locale: pt })}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          navigate(`/tickets/${ticket.id}`)
-                        }}
-                        className="text-primary-600 hover:text-primary-700 dark:text-primary-400"
-                      >
-                        <Eye className="w-5 h-5" />
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {!ticket.assigneeId && !['fechado', 'resolvido', 'cancelado', 'aguardando_aprovacao'].includes(ticket.status) && (
+                          <button
+                            type="button"
+                            disabled={claimingId === ticket.id}
+                            onClick={(e) => handleQuickClaim(e, ticket)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 transition-colors disabled:opacity-50"
+                            title="Assumir este ticket"
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                            {claimingId === ticket.id ? '...' : 'Assumir'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            navigate(`/tickets/${ticket.id}`)
+                          }}
+                          className="text-primary-600 hover:text-primary-700 dark:text-primary-400"
+                          title="Abrir detalhes"
+                          aria-label={`Abrir ticket ${ticket.ticketNumber}`}
+                        >
+                          <Eye className="w-5 h-5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

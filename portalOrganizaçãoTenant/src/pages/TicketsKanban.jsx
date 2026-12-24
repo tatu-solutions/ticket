@@ -1,18 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { DragDropContext, Droppable, Draggable } from 'react-beautiful-dnd';
-import { 
-  AlertCircle, 
-  Clock, 
-  CheckCircle2, 
+import {
+  AlertCircle,
+  Clock,
+  CheckCircle2,
   XCircle,
   User,
+  UserCheck,
   Calendar,
   Tag,
   MessageSquare,
   Paperclip,
-  MoreVertical,
   Filter,
-  X
+  X,
+  Search,
+  Lock,
+  EyeOff,
+  Eye
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -20,19 +24,17 @@ import { ticketService } from '../services/api';
 import clientService from '../services/clientService';
 import { getUsers } from '../services/userService';
 import { useAuthStore } from '../store/authStore';
+import { computeTicketSlaSnapshot, getTicketPriorityMeta } from '../utils/ticketDisplay';
+
+const LOCKED_DRAG_STATUSES = ['aguardando_aprovacao', 'resolvido', 'fechado', 'cancelado'];
 
 const TicketsKanban = () => {
   const { user: currentUser } = useAuthStore();
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [columns, setColumns] = useState({
-    novo: [],
-    aguardando_aprovacao: [],
-    em_progresso: [],
-    aguardando_cliente: [],
-    resolvido: [],
-    fechado: []
-  });
+  const [claimingId, setClaimingId] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [hideClosed, setHideClosed] = useState(false);
 
   // Estados de filtros
   const [showFilters, setShowFilters] = useState(false);
@@ -47,42 +49,42 @@ const TicketsKanban = () => {
   const statusConfig = {
     novo: {
       label: 'Novo',
-      color: 'bg-blue-100 dark:bg-blue-900',
+      color: 'bg-blue-100 dark:bg-blue-900/50',
       textColor: 'text-blue-800 dark:text-blue-200',
       borderColor: 'border-blue-300 dark:border-blue-700',
       icon: AlertCircle
     },
     aguardando_aprovacao: {
       label: 'Aguardando Aprovação',
-      color: 'bg-orange-100 dark:bg-orange-900',
-      textColor: 'text-orange-800 dark:text-orange-200',
-      borderColor: 'border-orange-300 dark:border-orange-700',
+      color: 'bg-amber-100 dark:bg-amber-900/50',
+      textColor: 'text-amber-800 dark:text-amber-200',
+      borderColor: 'border-amber-300 dark:border-amber-700',
       icon: Clock
     },
     em_progresso: {
       label: 'Em Progresso',
-      color: 'bg-yellow-100 dark:bg-yellow-900',
+      color: 'bg-yellow-100 dark:bg-yellow-900/50',
       textColor: 'text-yellow-800 dark:text-yellow-200',
       borderColor: 'border-yellow-300 dark:border-yellow-700',
       icon: Clock
     },
     aguardando_cliente: {
       label: 'Aguardando Cliente',
-      color: 'bg-purple-100 dark:bg-purple-900',
+      color: 'bg-purple-100 dark:bg-purple-900/50',
       textColor: 'text-purple-800 dark:text-purple-200',
       borderColor: 'border-purple-300 dark:border-purple-700',
       icon: User
     },
     resolvido: {
       label: 'Resolvido',
-      color: 'bg-green-100 dark:bg-green-900',
+      color: 'bg-green-100 dark:bg-green-900/50',
       textColor: 'text-green-800 dark:text-green-200',
       borderColor: 'border-green-300 dark:border-green-700',
       icon: CheckCircle2
     },
     fechado: {
       label: 'Fechado',
-      color: 'bg-gray-100 dark:bg-gray-900',
+      color: 'bg-gray-100 dark:bg-gray-800',
       textColor: 'text-gray-800 dark:text-gray-200',
       borderColor: 'border-gray-300 dark:border-gray-700',
       icon: XCircle
@@ -90,7 +92,6 @@ const TicketsKanban = () => {
   };
 
   useEffect(() => {
-    loadTickets();
     loadClients();
     loadUsers();
   }, []);
@@ -103,36 +104,14 @@ const TicketsKanban = () => {
     setLoading(true);
     try {
       const params = { limit: 100 };
-      
-      // Aplicar filtros
-      if (filters.clientId) {
-        params.clientId = filters.clientId;
-      }
-      if (filters.assigneeId) {
-        params.assigneeId = filters.assigneeId;
-      }
-      if (filters.myTickets && currentUser) {
-        params.assigneeId = currentUser.id;
-      }
+
+      if (filters.clientId) params.clientId = filters.clientId;
+      if (filters.assigneeId) params.assigneeId = filters.assigneeId;
+      if (filters.myTickets && currentUser) params.assigneeId = currentUser.id;
 
       const response = await ticketService.getTickets(params);
       const ticketsData = response.tickets || [];
-      
-      // Garantir que todos os tickets têm ID válido
-      const validTickets = ticketsData.filter(t => t && t.id);
-      setTickets(validTickets);
-      
-      // Organizar tickets por status
-      const organized = {
-        novo: validTickets.filter(t => t.status === 'novo'),
-        aguardando_aprovacao: validTickets.filter(t => t.status === 'aguardando_aprovacao'),
-        em_progresso: validTickets.filter(t => t.status === 'em_progresso'),
-        aguardando_cliente: validTickets.filter(t => t.status === 'aguardando_cliente'),
-        resolvido: validTickets.filter(t => t.status === 'resolvido'),
-        fechado: validTickets.filter(t => t.status === 'fechado')
-      };
-      
-      setColumns(organized);
+      setTickets(ticketsData.filter((t) => t && t.id));
     } catch (error) {
       console.error('Erro ao carregar tickets:', error);
       toast.error('Erro ao carregar tickets');
@@ -159,13 +138,32 @@ const TicketsKanban = () => {
     }
   };
 
+  const columns = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const visible = q
+      ? tickets.filter((t) =>
+          String(t.ticketNumber || '').toLowerCase().includes(q) ||
+          String(t.subject || '').toLowerCase().includes(q) ||
+          String(t.requester?.name || '').toLowerCase().includes(q) ||
+          String(t.assignee?.name || '').toLowerCase().includes(q)
+        )
+      : tickets;
+
+    return {
+      novo: visible.filter((t) => t.status === 'novo'),
+      aguardando_aprovacao: visible.filter((t) => t.status === 'aguardando_aprovacao'),
+      em_progresso: visible.filter((t) => t.status === 'em_progresso'),
+      aguardando_cliente: visible.filter((t) => t.status === 'aguardando_cliente'),
+      resolvido: visible.filter((t) => t.status === 'resolvido'),
+      fechado: visible.filter((t) => t.status === 'fechado')
+    };
+  }, [tickets, searchTerm]);
+
   const handleFilterChange = (key, value) => {
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
       [key]: value,
-      // Se selecionar "Meus Tickets", limpar assigneeId
       ...(key === 'myTickets' && value ? { assigneeId: '' } : {}),
-      // Se selecionar assigneeId, desmarcar "Meus Tickets"
       ...(key === 'assigneeId' && value ? { myTickets: false } : {})
     }));
   };
@@ -180,151 +178,156 @@ const TicketsKanban = () => {
 
   const hasActiveFilters = filters.clientId || filters.assigneeId || filters.myTickets;
 
+  const handleQuickClaim = async (ticket) => {
+    if (claimingId || !currentUser?.id) return;
+    setClaimingId(ticket.id);
+    try {
+      const payload = { assigneeId: currentUser.id };
+      if (ticket.status === 'novo') {
+        payload.status = 'em_progresso';
+      }
+      await ticketService.updateTicket(ticket.id, payload);
+      toast.success(`Ticket ${ticket.ticketNumber} assumido!`);
+      await loadTickets();
+    } catch (error) {
+      toast.error(error.response?.data?.message || error.response?.data?.error || 'Erro ao assumir ticket');
+    } finally {
+      setClaimingId(null);
+    }
+  };
+
   const onDragEnd = async (result) => {
-    console.log('🎯 onDragEnd chamado:', result.draggableId, '->', result.destination?.droppableId);
-    
     const { source, destination, draggableId } = result;
 
     if (!destination) return;
     if (source.droppableId === destination.droppableId && source.index === destination.index) return;
 
-    // Criar cópias dos arrays
-    const sourceColumn = Array.from(columns[source.droppableId] || []);
-    const destColumn = source.droppableId === destination.droppableId 
-      ? sourceColumn 
-      : Array.from(columns[destination.droppableId] || []);
-
-    // Encontrar o ticket movido
-    const movedTicket = sourceColumn[source.index];
+    const movedTicket = tickets.find((t) => String(t.id) === String(draggableId));
     if (!movedTicket) return;
 
-    // ✅ VALIDAÇÃO: Verificar se pode mover para "aguardando_aprovacao"
+    // Bloquear transições inválidas
+    if (LOCKED_DRAG_STATUSES.includes(movedTicket.status)) {
+      toast.error('Este ticket não pode ser movido diretamente no Kanban.');
+      return;
+    }
+
     if (destination.droppableId === 'aguardando_aprovacao') {
-      // Apenas tickets de solicitação de serviço (com catalogItemId) podem ir para aguardando aprovação
-      if (!movedTicket.catalogItemId) {
-        toast.error('Apenas solicitações de serviço podem ter status "Aguardando Aprovação"');
-        return;
-      }
-      
-      // Verificar se a solicitação requer aprovação
-      if (movedTicket.requestStatus && movedTicket.requestStatus !== 'pending') {
-        toast.error('Esta solicitação não requer aprovação');
-        return;
-      }
+      toast.error('Não é possível mover tickets manualmente para "Aguardando Aprovação".');
+      return;
     }
 
-    // Remover da coluna de origem
-    sourceColumn.splice(source.index, 1);
+    // Atualização otimista
+    const previousTickets = tickets;
+    setTickets((prev) =>
+      prev.map((t) => (String(t.id) === String(draggableId) ? { ...t, status: destination.droppableId } : t))
+    );
 
-    // Atualizar status do ticket
-    const updatedTicket = { ...movedTicket, status: destination.droppableId };
-    
-    if (source.droppableId === destination.droppableId) {
-      // Mesma coluna: apenas reordenar
-      sourceColumn.splice(destination.index, 0, updatedTicket);
-      setColumns({
-        ...columns,
-        [source.droppableId]: sourceColumn
-      });
-    } else {
-      // Colunas diferentes: mover entre colunas
-      destColumn.splice(destination.index, 0, updatedTicket);
-      setColumns({
-        ...columns,
-        [source.droppableId]: sourceColumn,
-        [destination.droppableId]: destColumn
-      });
-    }
-
-    // Atualizar no backend
     try {
-      await ticketService.updateTicket(draggableId, { status: destination.droppableId });
+      const payload = { status: destination.droppableId };
+      if (destination.droppableId === 'em_progresso' && !movedTicket.assigneeId && currentUser?.id) {
+        payload.assigneeId = currentUser.id;
+      }
+      await ticketService.updateTicket(draggableId, payload);
       toast.success(`Ticket movido para ${statusConfig[destination.droppableId].label}`);
+      if (payload.assigneeId) {
+        loadTickets();
+      }
     } catch (error) {
-      console.error('Erro ao atualizar ticket:', error);
-      console.log('📋 Error details:', {
-        error: error.response?.data?.error,
-        message: error.response?.data?.message,
-        reason: error.response?.data?.reason
-      });
-      
-      // Mostrar mensagem de erro específica
       const errorMessage = error.response?.data?.message || error.response?.data?.error || 'Erro ao atualizar status do ticket';
       const errorReason = error.response?.data?.reason;
-      
+
       if (errorReason === 'ticket_closed') {
         toast.error('Não é possível mover tickets concluídos (resolvido/fechado)');
       } else if (errorReason === 'ticket_not_assigned') {
         toast.error('Ticket deve ser atribuído antes de mudar o status');
-      } else if (errorMessage.includes('aprovação') || errorMessage.includes('approval')) {
-        toast.error(errorMessage);
       } else {
         toast.error(errorMessage);
       }
-      
-      // Reverter mudança em caso de erro
-      loadTickets();
+
+      setTickets(previousTickets);
     }
   };
 
-  const getPriorityColor = (priority) => {
-    switch (priority) {
-      case 'urgente': return 'text-red-600 dark:text-red-400';
-      case 'alta': return 'text-orange-600 dark:text-orange-400';
-      case 'media': return 'text-yellow-600 dark:text-yellow-400';
-      case 'baixa': return 'text-green-600 dark:text-green-400';
-      default: return 'text-gray-600 dark:text-gray-400';
-    }
-  };
-
-  const getPriorityLabel = (priority) => {
-    const labels = {
-      urgente: 'Urgente',
-      alta: 'Alta',
-      media: 'Média',
-      baixa: 'Baixa'
-    };
-    return labels[priority] || priority;
-  };
+  const visibleStatusEntries = Object.entries(statusConfig).filter(
+    ([status]) => !(hideClosed && status === 'fechado')
+  );
 
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Kanban de Tickets</h1>
-          <p className="text-gray-600 dark:text-gray-400 mt-1">
-            Arraste e solte para alterar o status dos tickets
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Kanban de Tickets</h1>
+          <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+            Arraste e solte tickets ativos para alterar o estado (tickets em aprovação ou encerrados ficam protegidos)
           </p>
         </div>
-        <div className="flex items-center gap-3">
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Pesquisa rápida */}
+          <div className="relative flex-1 sm:flex-none sm:w-64">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Filtrar no quadro..."
+              className="w-full pl-9 pr-8 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label="Limpar pesquisa"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
           <button
-            onClick={() => setShowFilters(!showFilters)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
-              hasActiveFilters
-                ? 'bg-primary-600 text-white hover:bg-primary-700'
-                : 'bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600'
+            type="button"
+            onClick={() => setHideClosed((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border transition-colors ${
+              hideClosed
+                ? 'bg-primary-50 dark:bg-primary-900/30 border-primary-300 dark:border-primary-700 text-primary-700 dark:text-primary-300'
+                : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'
             }`}
           >
-            <Filter className="w-5 h-5" />
+            {hideClosed ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            {hideClosed ? 'Mostrar Fechados' : 'Ocultar Fechados'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowFilters(!showFilters)}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg transition-colors ${
+              hasActiveFilters
+                ? 'bg-primary-600 text-white hover:bg-primary-700'
+                : 'bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'
+            }`}
+          >
+            <Filter className="w-4 h-4" />
             Filtros
             {hasActiveFilters && (
-              <span className="ml-1 px-2 py-0.5 bg-white/20 rounded-full text-xs font-medium">
+              <span className="px-1.5 py-0.5 bg-white/20 rounded-full text-xs font-medium">
                 {[filters.clientId, filters.assigneeId, filters.myTickets].filter(Boolean).length}
               </span>
             )}
           </button>
+
           <Link
             to="/tickets"
-            className="px-4 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg transition-colors"
+            className="px-3.5 py-2 text-sm font-medium bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-lg transition-colors"
           >
             Ver Tabela
           </Link>
@@ -338,6 +341,7 @@ const TicketsKanban = () => {
             <h3 className="font-semibold text-gray-900 dark:text-white">Filtros</h3>
             {hasActiveFilters && (
               <button
+                type="button"
                 onClick={clearFilters}
                 className="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white flex items-center gap-1"
               >
@@ -346,9 +350,8 @@ const TicketsKanban = () => {
               </button>
             )}
           </div>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Filtro por Cliente */}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Cliente
@@ -356,10 +359,10 @@ const TicketsKanban = () => {
               <select
                 value={filters.clientId}
                 onChange={(e) => handleFilterChange('clientId', e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700 dark:text-white"
               >
                 <option value="">Todos os clientes</option>
-                {clients.map(client => (
+                {clients.map((client) => (
                   <option key={client.id} value={client.id}>
                     {client.name}
                   </option>
@@ -367,7 +370,6 @@ const TicketsKanban = () => {
               </select>
             </div>
 
-            {/* Filtro por Usuário */}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Atribuído a
@@ -376,10 +378,10 @@ const TicketsKanban = () => {
                 value={filters.assigneeId}
                 onChange={(e) => handleFilterChange('assigneeId', e.target.value)}
                 disabled={filters.myTickets}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-700 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary-500 dark:bg-gray-700 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <option value="">Todos os usuários</option>
-                {users.map(user => (
+                {users.map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.name}
                   </option>
@@ -387,7 +389,6 @@ const TicketsKanban = () => {
               </select>
             </div>
 
-            {/* Meus Tickets */}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Visualização
@@ -411,102 +412,122 @@ const TicketsKanban = () => {
       {/* Kanban Board */}
       <DragDropContext onDragEnd={onDragEnd}>
         <div className="flex gap-4 overflow-x-auto pb-4" style={{ scrollBehavior: 'smooth' }}>
-          {Object.entries(statusConfig).map(([status, config]) => {
+          {visibleStatusEntries.map(([status, config]) => {
             const Icon = config.icon;
             const columnTickets = columns[status] || [];
+            const isDropDisabled = status === 'aguardando_aprovacao';
 
             return (
               <div key={status} className="flex flex-col w-[320px] flex-shrink-0">
                 {/* Column Header */}
-                <div className={`${config.color} ${config.textColor} rounded-t-lg p-4 border-b-2 ${config.borderColor}`}>
+                <div className={`${config.color} ${config.textColor} rounded-t-lg p-3.5 border-b-2 ${config.borderColor}`}>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Icon className="w-5 h-5" />
-                      <h3 className="font-semibold">{config.label}</h3>
+                      <Icon className="w-4 h-4" />
+                      <h3 className="font-semibold text-sm">{config.label}</h3>
                     </div>
-                    <span className="px-2 py-1 bg-white dark:bg-gray-800 rounded-full text-xs font-medium">
+                    <span className="px-2 py-0.5 bg-white dark:bg-gray-800 rounded-full text-xs font-semibold">
                       {columnTickets.length}
                     </span>
                   </div>
                 </div>
 
                 {/* Droppable Area */}
-                <Droppable droppableId={status}>
+                <Droppable droppableId={status} isDropDisabled={isDropDisabled}>
                   {(provided, snapshot) => (
                     <div
                       ref={provided.innerRef}
                       {...provided.droppableProps}
-                      className={`flex-1 p-2 rounded-b-lg min-h-[500px] transition-colors ${
-                        snapshot.isDraggingOver 
-                          ? 'bg-blue-50 dark:bg-blue-900/20' 
+                      className={`flex-1 p-2.5 rounded-b-lg min-h-[500px] transition-colors ${
+                        snapshot.isDraggingOver
+                          ? 'bg-blue-50 dark:bg-blue-900/20'
                           : 'bg-gray-50 dark:bg-gray-800/50'
                       }`}
                     >
                       <div className="space-y-3">
-                        {columnTickets.map((ticket, index) => (
-                          <Draggable
-                            key={String(ticket.id)}
-                            draggableId={String(ticket.id)}
-                            index={index}
-                          >
-                            {(provided, snapshot) => (
-                              <div
-                                ref={provided.innerRef}
-                                {...provided.draggableProps}
-                                {...provided.dragHandleProps}
-                                className={`bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-shadow cursor-move h-[200px] flex flex-col ${
-                                  snapshot.isDragging ? 'shadow-lg ring-2 ring-primary-500' : ''
-                                }`}
-                              >
-                                {/* Ticket Card */}
-                                <div className="flex flex-col h-full">
-                                  {/* Header - Fixo no topo */}
-                                  <div className="flex items-start justify-between gap-2 mb-3">
+                        {columnTickets.map((ticket, index) => {
+                          const isDragDisabled = LOCKED_DRAG_STATUSES.includes(ticket.status);
+                          const priorityMeta = getTicketPriorityMeta(ticket.internalPriority || ticket.priority);
+                          const slaSnap = ticket.sla ? computeTicketSlaSnapshot(ticket, ticket.sla) : null;
+                          const canClaim = !ticket.assigneeId && !isDragDisabled;
+
+                          return (
+                            <Draggable
+                              key={String(ticket.id)}
+                              draggableId={String(ticket.id)}
+                              index={index}
+                              isDragDisabled={isDragDisabled}
+                            >
+                              {(provided, snapshot) => (
+                                <div
+                                  ref={provided.innerRef}
+                                  {...provided.draggableProps}
+                                  {...provided.dragHandleProps}
+                                  className={`bg-white dark:bg-gray-800 rounded-lg p-3.5 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-shadow flex flex-col gap-2.5 ${
+                                    isDragDisabled ? 'cursor-default opacity-95' : 'cursor-move'
+                                  } ${snapshot.isDragging ? 'shadow-lg ring-2 ring-primary-500' : ''}`}
+                                >
+                                  {/* Header */}
+                                  <div className="flex items-start justify-between gap-2">
                                     <div className="flex-1 min-w-0">
                                       <Link
                                         to={`/tickets/${ticket.id}`}
-                                        className="font-medium text-sm hover:text-primary-600 dark:hover:text-primary-400 block break-words"
+                                        className="font-medium text-sm text-gray-900 dark:text-white hover:text-primary-600 dark:hover:text-primary-400 block break-words"
                                         title={ticket.subject}
-                                        style={{ wordBreak: 'break-word', overflowWrap: 'break-word' }}
                                       >
-                                        <span className="line-clamp-2">
-                                          {ticket.subject}
-                                        </span>
+                                        <span className="line-clamp-2">{ticket.subject}</span>
                                       </Link>
-                                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                                         #{ticket.ticketNumber}
                                       </p>
                                     </div>
-                                    <button className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 flex-shrink-0">
-                                      <MoreVertical className="w-4 h-4" />
-                                    </button>
+                                    {isDragDisabled && (
+                                      <span
+                                        className="p-1 rounded bg-gray-100 dark:bg-gray-700 text-gray-400 shrink-0"
+                                        title="Movimento por arrasto bloqueado neste estado — abra o ticket para agir"
+                                      >
+                                        <Lock className="w-3.5 h-3.5" />
+                                      </span>
+                                    )}
                                   </div>
 
-                                  {/* Conteúdo do meio - Flexível */}
-                                  <div className="flex-1 space-y-2 min-h-0">
-                                    {/* Priority */}
-                                    <div className="flex items-center gap-2">
-                                      <Tag className={`w-3 h-3 flex-shrink-0 ${getPriorityColor(ticket.priority)}`} />
-                                      <span className={`text-xs font-medium ${getPriorityColor(ticket.priority)}`}>
-                                        {getPriorityLabel(ticket.priority)}
+                                  {/* Priority & SLA */}
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-full ${priorityMeta.badgeClass}`}>
+                                      <Tag className="w-3 h-3" />
+                                      {priorityMeta.label}
+                                    </span>
+                                    {slaSnap && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-full ${
+                                          slaSnap.summaryTone === 'breached'
+                                            ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+                                            : slaSnap.summaryTone === 'paused'
+                                              ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
+                                              : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                                        }`}
+                                      >
+                                        <Clock className="w-3 h-3" />
+                                        {slaSnap.summaryLabel}
                                       </span>
-                                    </div>
+                                    )}
+                                  </div>
 
-                                    {/* Requester */}
+                                  {/* Requester & Assignee */}
+                                  <div className="space-y-1.5">
                                     {ticket.requester && (
                                       <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 min-w-0">
-                                        <User className="w-3 h-3 flex-shrink-0" />
+                                        <User className="w-3.5 h-3.5 flex-shrink-0" />
                                         <span className="truncate" title={ticket.requester.name}>
                                           {ticket.requester.name}
                                         </span>
                                       </div>
                                     )}
 
-                                    {/* Assignee */}
-                                    {ticket.assignee && (
+                                    {ticket.assignee ? (
                                       <div className="flex items-center gap-2 min-w-0">
-                                        <div className="w-6 h-6 bg-primary-100 dark:bg-primary-900 rounded-full flex items-center justify-center flex-shrink-0">
-                                          <span className="text-xs font-medium text-primary-600 dark:text-primary-400">
+                                        <div className="w-5 h-5 bg-primary-100 dark:bg-primary-900 rounded-full flex items-center justify-center flex-shrink-0">
+                                          <span className="text-[11px] font-medium text-primary-600 dark:text-primary-400">
                                             {ticket.assignee.name.charAt(0).toUpperCase()}
                                           </span>
                                         </div>
@@ -514,10 +535,20 @@ const TicketsKanban = () => {
                                           {ticket.assignee.name}
                                         </span>
                                       </div>
-                                    )}
+                                    ) : canClaim ? (
+                                      <button
+                                        type="button"
+                                        disabled={claimingId === ticket.id}
+                                        onClick={() => handleQuickClaim(ticket)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition-colors disabled:opacity-50"
+                                      >
+                                        <UserCheck className="w-3.5 h-3.5" />
+                                        {claimingId === ticket.id ? 'A assumir...' : 'Assumir Ticket'}
+                                      </button>
+                                    ) : null}
                                   </div>
 
-                                  {/* Footer - Fixo no fundo */}
+                                  {/* Footer */}
                                   <div className="flex items-center justify-between pt-2 border-t border-gray-200 dark:border-gray-700 mt-auto">
                                     <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                                       {ticket._count?.comments > 0 && (
@@ -536,18 +567,18 @@ const TicketsKanban = () => {
                                     <div className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
                                       <Calendar className="w-3 h-3" />
                                       <span>
-                                        {new Date(ticket.createdAt).toLocaleDateString('pt-PT', { 
-                                          day: '2-digit', 
-                                          month: 'short' 
+                                        {new Date(ticket.createdAt).toLocaleDateString('pt-PT', {
+                                          day: '2-digit',
+                                          month: 'short'
                                         })}
                                       </span>
                                     </div>
                                   </div>
                                 </div>
-                              </div>
-                            )}
-                          </Draggable>
-                        ))}
+                              )}
+                            </Draggable>
+                          );
+                        })}
                       </div>
                       {provided.placeholder}
 

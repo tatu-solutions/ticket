@@ -89,8 +89,9 @@ const RemoteAccessButton = ({ ticket }) => {
     Boolean(ticket?.requesterClientUserId) ||
     requesterRole.startsWith('client-') ||
     requesterRole === 'cliente-org';
+  const isTicketTerminal = ['fechado', 'resolvido', 'cancelado'].includes(ticket?.status);
 
-  if (!canRequestRemoteAccess || !isClientRequester) {
+  if (!canRequestRemoteAccess || !isClientRequester || (isTicketTerminal && !activeRequest)) {
     return null;
   }
 
@@ -103,17 +104,17 @@ const RemoteAccessButton = ({ ticket }) => {
     const statusConfig = {
       pending: {
         icon: Clock,
-        color: 'text-yellow-600 bg-yellow-50 border-yellow-200',
+        color: 'text-yellow-700 bg-yellow-50 border-yellow-200 dark:text-yellow-300 dark:bg-yellow-900/30 dark:border-yellow-700',
         text: 'Aguardando Aprovação'
       },
       accepted: {
         icon: CheckCircle,
-        color: 'text-green-600 bg-green-50 border-green-200',
+        color: 'text-green-700 bg-green-50 border-green-200 dark:text-green-300 dark:bg-green-900/30 dark:border-green-700',
         text: 'Aprovado - Aguardando Conexão'
       },
       active: {
         icon: Monitor,
-        color: 'text-blue-600 bg-blue-50 border-blue-200',
+        color: 'text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-300 dark:bg-blue-900/30 dark:border-blue-700',
         text: 'Sessão Ativa'
       }
     };
@@ -149,8 +150,8 @@ const RemoteAccessButton = ({ ticket }) => {
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setShowModal(false)}>
+          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-xl font-bold flex items-center gap-2">
                 <Monitor className="w-6 h-6" />

@@ -1,40 +1,50 @@
-# Plano de Implementação — Onda P (Fundações Backend: ACL Unificado, SLA com Pausas Reais, Aprovações Polimórficas & Ciclo de Vida)
+# Plano de Implementação — Onda Q: Cockpit do Agente & Operação de Tickets (Portal Organização)
 
-## 1. Objetivo da Tarefa
-Corrigir todas as falhas estruturais P0/P1 de backend na cadeia **Catálogo de Serviços → ACL → Aprovação → SLA → Ciclo de Vida de Tickets**, incorporando a regra de aprovação definida pelo utilizador (admin no respetivo portal + permissão/perfil de aprovador atribuível a qualquer utilizador da organização ou do cliente, sempre com segregação multi-tenant e de cliente B2B).
+## 1. Objetivo
+Elevar a operação diária de tickets no **Portal Organização** (`portalOrganizaçãoTenant`) para nível empresarial:
+- Eliminar vulnerabilidade **XSS** na `ActivityTimeline`, corrigir ordem cronológica, destacar notas internas em âmbar, suportar preview inline de anexos e substituir filtros mortos por filtros reais.
+- Eliminar o envio acidental de resposta ao clicar em templates removendo o `TemplateSelector` duplicado (mantendo `QuickMacroMenu` + corrigindo `type="button"` no `TemplateSelector`).
+- Exibir no `TicketDetail` todos os dados submetidos via catálogo (`customFields`, `formData`, `catalogItem`, `catalogCategory`, `clientRequest`), decisões de aprovação polimórficas (Org e Cliente) e banner de cancelamento.
+- Reorganizar o `TicketDetail` com cabeçalho rico (Status, Prioridade efetiva, SLA ao vivo, Canal, botão 1-clique **"Assumir Ticket"**), ação **"Enviar e Marcar como..."** e sidebar condensada de 12 cards para **3 blocos claros** (Controlo & SLA no topo, Contexto & Tempo, Relações & Auditoria sem duplicidade de "Histórico" e sem armadilha em `ResolutionStatusManager`).
+- Alinhar `SLAIndicator`, `StatusManager`, `InternalPriorityManager`, `TransferTicketModal`, `MergeTicketsModal`, `TicketHistoryPanel`, `TimeTracker`, `RelatedTickets`, `ClientHistory` e `RemoteAccessButton` com o motor backend da Onda P.
+- Evoluir `AdvancedSearch`, `Tickets`, `TicketsKanban`, `NewTicket` (Catálogo + Abertura Manual Livre) e `AssistedTicketModal` (busca de cliente, categoria, departamento e anexos).
 
-## 2. Ficheiros a Criar ou Alterar
-- **Criar:**
-  - `backend/src/utils/slaPauseHelper.js` — Cálculo de pausas reais de SLA (`aguardando_aprovacao` / `aguardando_cliente`), `applySlaPauseTransition`, `computeEffectiveBusinessHours`, e normalização de prioridades (`normalizePriorityKey`).
-  - `backend/src/utils/ticketApprovalHelper.js` — Avaliação centralizada `canUserApproveTicket` (Org Admin / Client Admin / permissão `catalog.approve` ou `settings.canApprove` / `defaultApproverId` com segregação estrita de tenant e cliente) + `buildApprovalDecisionMetadata` polimórfico.
-  - `backend/tests/unit/wavePCatalogTicketBackend.test.js` — Suite Mocha cobrindo todas as garantias da Onda P.
-- **Alterar:**
-  - `backend/src/modules/catalog/catalogModelSimple.js` — Re-exportar `CatalogCategory`/`CatalogItem` de `catalogModel.js` sem sobrescrever modelos Sequelize.
-  - `backend/src/modules/tickets/ticketModel.js` — Corrigir shadowing `catch (err)` no hook `beforeCreate` e respeitar `ticketNumber` explícito/evitar colisões.
-  - `backend/src/modules/clients/clientCatalogAccessController.js` — Delegar leitura/escrita em `catalogAccessService` (fim do split-brain + modo `'none'` funcional).
-  - `backend/src/modules/catalogAccess/catalogAccessController.js` — Delegar `getClientUserCatalogAccess`/`updateClientUserCatalogAccess` em `catalogAccessService`, retornar `clientAccess` e suportar `inheritanceMode` + `accessMode: 'all'|'selected'|'none'|'inherit'`.
-  - `backend/src/services/catalogAccessService.js` — Incluir categorias pai de `allowedItems` no modo `'selected'` e calcular `itemCount` real na hierarquia de categorias.
-  - `backend/src/modules/catalog/catalogControllerV2.js` — Validar ACL/`isPublic`/`client-viewer` no POST e `getCategoryById`, remover fail-open, impedir mass-assignment em updates, usar `canUserApproveTicket` no fallback de aprovação.
-  - `backend/src/services/catalogService.js` — Validar ACL/`isPublic`/`customFields` obrigatórios, usar `userPriority`, validar extensão/tamanho em `saveAttachmentsFromBase64`, inicializar `slaState` pausado quando `aguardando_aprovacao`.
-  - `backend/src/modules/catalog/catalogRoutes.js` + `backend/src/modules/catalog/catalogOrganizationController.js` — Proteger rota org contra clientes, gravar `customFields`/`metadata`/`watchers`/`priority`/`expectedResolutionTime` limpos, corrigir horas→dias e `slaState` inicial.
-  - `backend/src/jobs/slaMonitor.js` — Descontar pausas reais via `computeEffectiveBusinessHours` e suportar `'critica'` + `'urgente'`.
-  - `backend/src/modules/tickets/ticketController.js` — Prioridade/tipo normalizados em `getTickets`; `ticket.slaId` primeiro em `getTicketById`; incluir `'client-viewer'` em `isClientUser`; auto-atribuição (`assign_self`); parar de marcar `firstResponseAt` na atribuição; aplicar `applySlaPauseTransition`; aprovação polimórfica Org+Cliente (`canUserApproveTicket`) sem ressuscitar cancelados + `closedAt` na rejeição; `canViewTicketAsync` + bloqueio `client-viewer` em `clientTicketAction`; validações e autor polimórfico em `transferTicket`.
-  - `backend/src/modules/tickets/ticketHistoryModel.js` + `ticketHistoryHelper.js` — Adicionar `'cancelled'` e `'merged'` ao ENUM, evitar double `JSON.stringify`, enriquecer `getTicketHistory` com autor real (`user: { id, name, email }`).
-  - `backend/src/modules/itsm/itsmEnterpriseController.js` — Proteger `bulkUpdateTickets` contra bypass de aprovação/fechados/visibilidade, parar timers, pausar SLA e gravar histórico.
-  - `backend/src/modules/tickets/ticketMergeController.js` + `backend/src/routes/index.js` — Ampliar `authorize` de `/tickets/merge`, bloquear self-merge/cross-client/fechados/pendentes de aprovação, parar timers, gravar histórico e autor polimórfico.
-  - `backend/src/utils/ticketStatusTransitions.js` — Incluir `'client-manager'` e aplicar `applySlaPauseTransition` ao retomar de `aguardando_cliente`.
-  - `backend/src/modules/comments/commentController.js` — Usar `clientTicketVisibilityService.canViewTicketAsync`.
-  - `backend/src/modules/slas/slaController.js` — Respeitar RBAC e permitir múltiplos SLAs distintos por nome (sem bloqueio artificial 1-por-prioridade) + validar `resolutionTimeMinutes >= responseTimeMinutes`.
+## 2. Ficheiros a Criar / Alterar
+- **Criar**:
+  - `portalOrganizaçãoTenant/src/utils/ticketDisplay.js` — Helpers partilhados de status, prioridades, canais, cálculo de SLA com pausas reais (`computeTicketSlaSnapshot`) e extração/formatação segura de `customFields`.
+  - `portalOrganizaçãoTenant/tests/waveQOrgTicketCockpit.test.js` — Testes unitários e de regressão estrutural da Onda Q (Vitest).
+- **Alterar**:
+  - `portalOrganizaçãoTenant/src/components/ActivityTimeline.jsx`
+  - `portalOrganizaçãoTenant/src/components/TemplateSelector.jsx`
+  - `portalOrganizaçãoTenant/src/components/SLAIndicator.jsx`
+  - `portalOrganizaçãoTenant/src/components/StatusManager.jsx`
+  - `portalOrganizaçãoTenant/src/components/ResolutionStatusManager.jsx`
+  - `portalOrganizaçãoTenant/src/components/InternalPriorityManager.jsx`
+  - `portalOrganizaçãoTenant/src/components/TransferTicketModal.jsx`
+  - `portalOrganizaçãoTenant/src/components/MergeTicketsModal.jsx`
+  - `portalOrganizaçãoTenant/src/components/TicketHistoryPanel.jsx`
+  - `portalOrganizaçãoTenant/src/components/TimeTracker.jsx`
+  - `portalOrganizaçãoTenant/src/components/RelatedTickets.jsx`
+  - `portalOrganizaçãoTenant/src/components/ClientHistory.jsx`
+  - `portalOrganizaçãoTenant/src/components/RemoteAccessButton.jsx`
+  - `portalOrganizaçãoTenant/src/pages/TicketDetail.jsx`
+  - `portalOrganizaçãoTenant/src/components/AdvancedSearch.jsx`
+  - `portalOrganizaçãoTenant/src/pages/Tickets.jsx`
+  - `portalOrganizaçãoTenant/src/pages/TicketsKanban.jsx`
+  - `portalOrganizaçãoTenant/src/pages/NewTicket.jsx`
+  - `portalOrganizaçãoTenant/src/components/AssistedTicketModal.jsx`
 
 ## 3. Estratégia de Testes
-- Mocha unit fast: `backend/tests/unit/wavePCatalogTicketBackend.test.js` + toda a suite existente (`npm run test:backend:unit`).
-- Validação completa: `npm run check` (ESLint Backend + Vitest + Mocha + 4 builds Vite) + `buildChunksIntegrity.test.js`.
+- **Vitest (Portal Organização)**: `npm test` na raiz (inclui `waveQOrgTicketCockpit.test.js` e toda a suite de regressão existente + `buildChunksIntegrity.test.js`).
+- **Validação Global**: `npm run check` (ESLint backend + Vitest + Mocha `test:unit:fast` + 4 builds Vite) e reexecução pós-build de `tests/buildChunksIntegrity.test.js`.
 
-## 4. Checklist Atômico de Implementação
-- [ ] Criar `slaPauseHelper.js` e `ticketApprovalHelper.js`.
-- [ ] Corrigir `catalogModelSimple.js` e `ticketModel.js`.
-- [ ] Unificar ACL (`clientCatalogAccessController.js`, `catalogAccessController.js`, `catalogAccessService.js`) e endurecer Catálogo (`catalogControllerV2.js`, `catalogService.js`, `catalogRoutes.js`, `catalogOrganizationController.js`).
-- [ ] Integrar pausas reais de SLA (`slaMonitor.js`, `slaController.js`) e aprovações polimórficas + ciclo de vida seguro (`ticketController.js`, `ticketHistoryModel.js`, `ticketHistoryHelper.js`, `itsmEnterpriseController.js`, `ticketMergeController.js`, `routes/index.js`, `ticketStatusTransitions.js`, `commentController.js`).
-- [ ] Criar `wavePCatalogTicketBackend.test.js` e registar no `backend/package.json` (`test:unit:fast`).
-- [ ] Executar `npm run check` + `buildChunksIntegrity.test.js` (exit code 0).
-- [ ] Publicar branch `feat/wave-p-catalog-ticket-backend`, merge e push em `QaS`, voltar à branch da tarefa.
+## 4. Checklist Atómico
+- [ ] Criar `ticketDisplay.js` (status, prioridades, canais, SLA com pausas reais, `customFields` seguro).
+- [ ] Atualizar `ActivityTimeline.jsx` (sanitização `sanitizeHtml`, ordem cronológica com toggle, notas internas âmbar, filtros reais com contagem, preview inline).
+- [ ] Corrigir `TemplateSelector.jsx` (`type="button"`).
+- [ ] Atualizar `SLAIndicator.jsx`, `StatusManager.jsx`, `ResolutionStatusManager.jsx` e `InternalPriorityManager.jsx`.
+- [ ] Atualizar `TransferTicketModal.jsx`, `MergeTicketsModal.jsx`, `TicketHistoryPanel.jsx`, `TimeTracker.jsx`, `RelatedTickets.jsx`, `ClientHistory.jsx` e `RemoteAccessButton.jsx`.
+- [ ] Renovar `TicketDetail.jsx` (header com badges e "Assumir Ticket", aprovação polimórfica, banner cancelado, card "Detalhes do Serviço & Formulário", composer com "Enviar e Marcar como...", sidebar em 3 blocos, remover `TemplateSelector` duplicado).
+- [ ] Atualizar `AdvancedSearch.jsx`, `Tickets.jsx`, `TicketsKanban.jsx`, `NewTicket.jsx` e `AssistedTicketModal.jsx`.
+- [ ] Criar `waveQOrgTicketCockpit.test.js` e executar `npm run check` + `buildChunksIntegrity.test.js` até aprovação 100%.
+- [ ] Versionar na branch `feat/wave-q-org-ticket-cockpit`, fazer merge/push em `QaS` e retornar à branch da tarefa.

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Flag, AlertTriangle } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import { getTicketPriorityMeta } from '../utils/ticketDisplay';
 
 const InternalPriorityManager = ({ ticketId, clientPriority, internalPriority, catalogItemPriority, onUpdate }) => {
   const [priority, setPriority] = useState(internalPriority || '');
@@ -9,6 +10,10 @@ const InternalPriorityManager = ({ ticketId, clientPriority, internalPriority, c
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [showReason, setShowReason] = useState(false);
+
+  useEffect(() => {
+    setPriority(internalPriority || '');
+  }, [internalPriority]);
 
   useEffect(() => {
     loadPriorities();
@@ -23,25 +28,13 @@ const InternalPriorityManager = ({ ticketId, clientPriority, internalPriority, c
     }
   };
 
-  const getPriorityColor = (priorityName) => {
-    const colors = {
-      'baixa': 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
-      'media': 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-      'média': 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-      'alta': 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300',
-      'critica': 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300',
-      'crítica': 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'
-    };
-    return colors[priorityName?.toLowerCase()] || 'bg-gray-100 text-gray-700';
-  };
-
   const handleUpdate = async () => {
-    if (priority === internalPriority && !reason.trim()) {
+    if (priority === (internalPriority || '') && !reason.trim()) {
       toast.error('Nenhuma alteração detectada');
       return;
     }
 
-    if (priority !== internalPriority && !reason.trim()) {
+    if (priority !== (internalPriority || '') && !reason.trim()) {
       toast.error('Por favor, informe o motivo da alteração');
       setShowReason(true);
       return;
@@ -53,7 +46,7 @@ const InternalPriorityManager = ({ ticketId, clientPriority, internalPriority, c
         internalPriority: priority,
         reason: reason.trim()
       });
-      
+
       toast.success('Prioridade interna atualizada');
       onUpdate?.();
       setReason('');
@@ -65,132 +58,100 @@ const InternalPriorityManager = ({ ticketId, clientPriority, internalPriority, c
     }
   };
 
+  const clientMeta = getTicketPriorityMeta(clientPriority, priorities);
+  const catalogMeta = catalogItemPriority ? getTicketPriorityMeta(catalogItemPriority, priorities) : null;
+  const internalMeta = internalPriority ? getTicketPriorityMeta(internalPriority, priorities) : null;
+  const isDirty = priority !== (internalPriority || '') || Boolean(reason.trim());
+
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-      <div className="flex items-center gap-2 mb-3">
-        <Flag className="w-5 h-5 text-primary-600" />
-        <h3 className="font-semibold">Prioridades</h3>
+    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Flag className="w-4 h-4 text-primary-600" />
+          <h3 className="font-semibold text-sm sm:text-base text-gray-900 dark:text-white">Prioridade</h3>
+        </div>
+        <span className={`px-2 py-0.5 text-xs font-semibold rounded-full ${internalMeta ? internalMeta.badgeClass : clientMeta.badgeClass}`}>
+          {internalMeta ? `${internalMeta.label} (Interna)` : clientMeta.label}
+        </span>
       </div>
 
-      {/* Catalog Item Priority */}
-      {catalogItemPriority && (
-        <div className="mb-3">
-          <label className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-1 flex items-center gap-1">
-            📦 Prioridade do Item/Serviço
-          </label>
-          <div className={`px-3 py-2 rounded-lg ${getPriorityColor(catalogItemPriority)}`}>
-            <span className="font-medium">{catalogItemPriority}</span>
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="p-2 rounded-lg bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700">
+          <span className="text-gray-500 dark:text-gray-400 block">Cliente</span>
+          <span className="font-medium text-gray-900 dark:text-gray-100">{clientMeta.label}</span>
+        </div>
+        {catalogMeta ? (
+          <div className="p-2 rounded-lg bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700">
+            <span className="text-gray-500 dark:text-gray-400 block">Serviço</span>
+            <span className="font-medium text-gray-900 dark:text-gray-100">{catalogMeta.label}</span>
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Prioridade definida no catálogo para este serviço
-          </p>
-        </div>
-      )}
-
-      {/* Client Priority */}
-      <div className="mb-3">
-        <label className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-1 flex items-center gap-1">
-          👤 Prioridade do Cliente
-        </label>
-        <div className={`px-3 py-2 rounded-lg ${getPriorityColor(clientPriority)}`}>
-          <span className="font-medium">{clientPriority || 'Não definida'}</span>
-        </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-          Prioridade selecionada pelo cliente ao criar o ticket
-        </p>
-      </div>
-
-      {/* Internal Priority */}
-      <div className="space-y-3">
-        <div>
-          <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-            Prioridade Interna da Organização
-          </label>
-          <select
-            value={priority}
-            onChange={(e) => setPriority(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700"
-          >
-            <option value="">Usar prioridade do cliente</option>
-            {priorities.map((p) => (
-              <option key={p.id} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Warning if different */}
-        {priority && priority !== clientPriority && (
-          <div className="p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded flex items-start gap-2 text-xs text-yellow-700 dark:text-yellow-300">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <span>
-              A prioridade interna está diferente da prioridade do cliente. 
-              Certifique-se de documentar o motivo.
+        ) : (
+          <div className="p-2 rounded-lg bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700">
+            <span className="text-gray-500 dark:text-gray-400 block">Interna</span>
+            <span className="font-medium text-gray-900 dark:text-gray-100">
+              {internalMeta ? internalMeta.label : 'Padrão'}
             </span>
           </div>
         )}
+      </div>
 
-        {/* Toggle Reason */}
-        {!showReason && priority !== internalPriority && (
-          <button
-            onClick={() => setShowReason(true)}
-            className="text-sm text-primary-600 hover:text-primary-700 flex items-center gap-1"
-          >
-            <AlertTriangle className="w-4 h-4" />
-            {priority ? 'Adicionar motivo (obrigatório)' : 'Adicionar observação'}
-          </button>
+      {/* Internal Priority selector */}
+      <div className="space-y-2">
+        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
+          Ajustar Prioridade Interna
+        </label>
+        <select
+          value={priority}
+          onChange={(e) => {
+            setPriority(e.target.value);
+            if (e.target.value !== (internalPriority || '')) {
+              setShowReason(true);
+            }
+          }}
+          className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+        >
+          <option value="">Usar prioridade do cliente</option>
+          {priorities.map((p) => (
+            <option key={p.id} value={p.name}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+
+        {priority && priority !== clientPriority && (
+          <div className="p-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg flex items-start gap-2 text-xs text-yellow-800 dark:text-yellow-300">
+            <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+            <span>Divergente da prioridade do cliente — indique o motivo abaixo.</span>
+          </div>
         )}
 
-        {/* Reason Input */}
         {showReason && (
           <div>
-            <label className="block text-sm font-medium mb-2">
-              Motivo da Alteração {priority !== internalPriority && <span className="text-red-500">*</span>}
+            <label className="block text-xs font-medium mb-1 text-gray-700 dark:text-gray-300">
+              Motivo da Alteração {priority !== (internalPriority || '') && <span className="text-red-500">*</span>}
             </label>
             <textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               rows={2}
-              required={priority !== internalPriority}
-              placeholder="Explique por que a prioridade interna é diferente..."
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700"
+              required={priority !== (internalPriority || '')}
+              placeholder="Explique o motivo do ajuste interno..."
+              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
             />
           </div>
         )}
 
-        {/* Update Button */}
-        <button
-          onClick={handleUpdate}
-          disabled={loading || (priority === internalPriority && !reason.trim())}
-          className="w-full px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-        >
-          {loading ? (
-            'Atualizando...'
-          ) : (
-            <>
-              <Flag className="w-4 h-4" />
-              Atualizar Prioridade
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* Current Internal Priority Display */}
-      {internalPriority && internalPriority !== clientPriority && (
-        <div className="mt-3 p-2 bg-purple-50 dark:bg-purple-900/20 rounded text-xs">
-          <p className="text-purple-700 dark:text-purple-300 font-medium mb-1">
-            ⚡ Prioridade Interna Ativa:
-          </p>
-          <div className={`inline-block px-2 py-1 rounded ${getPriorityColor(internalPriority)}`}>
-            {internalPriority}
-          </div>
-        </div>
-      )}
-
-      {/* Info */}
-      <div className="mt-3 p-2 bg-blue-50 dark:bg-blue-900/20 rounded text-xs text-blue-700 dark:text-blue-300">
-        💡 A prioridade interna permite que a organização ajuste a urgência do ticket sem alterar a prioridade definida pelo cliente.
+        {isDirty && (
+          <button
+            type="button"
+            onClick={handleUpdate}
+            disabled={loading}
+            className="w-full px-3 py-2 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition-colors"
+          >
+            <Flag className="w-4 h-4" />
+            {loading ? 'A atualizar...' : 'Atualizar Prioridade'}
+          </button>
+        )}
       </div>
     </div>
   );
