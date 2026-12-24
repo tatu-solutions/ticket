@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Plus, Edit2, UserX, UserCheck, Mail, Phone, Key, Shield, X, Eye, EyeOff, User, Lock, Save, Settings, UserPlus, FolderOpen } from 'lucide-react'
+import { ArrowLeft, Plus, Edit2, UserX, UserCheck, Mail, Phone, Key, Shield, X, Eye, EyeOff, User, Lock, Save, Settings, UserPlus, FolderOpen, CheckCircle2 } from 'lucide-react'
 import api from '../services/api'
 import toast from 'react-hot-toast'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
@@ -25,6 +25,7 @@ const ClientDetails = () => {
     phone: '',
     password: '',
     isAdmin: false,
+    canApprove: false,
     isActive: true
   })
   // Estado para modal de reset de senha
@@ -77,7 +78,8 @@ const ClientDetails = () => {
           email: userForm.email,
           phone: userForm.phone,
           isActive: userForm.isActive,
-          isAdmin: userForm.isAdmin
+          isAdmin: userForm.isAdmin,
+          canApprove: userForm.isAdmin ? true : Boolean(userForm.canApprove)
         })
         showSuccess('Atualizado!', 'Utilizador atualizado com sucesso')
       } else {
@@ -86,7 +88,8 @@ const ClientDetails = () => {
           email: userForm.email,
           phone: userForm.phone,
           password: userForm.password,
-          isAdmin: userForm.isAdmin
+          isAdmin: userForm.isAdmin,
+          canApprove: userForm.isAdmin ? true : Boolean(userForm.canApprove)
         })
         showSuccess('Criado!', 'Utilizador criado com sucesso')
       }
@@ -100,12 +103,19 @@ const ClientDetails = () => {
 
   const handleEditUser = (user) => {
     setEditingUser(user)
+    const isClientAdmin = user.role === 'client-admin' || Boolean(user.settings?.clientAdmin)
+    const canApprove = Boolean(
+      isClientAdmin ||
+      user.settings?.canApprove ||
+      user.permissions?.canApproveRequests
+    )
     setUserForm({
       name: user.name,
       email: user.email,
       phone: user.phone || '',
       password: '',
-      isAdmin: user.settings?.clientAdmin || false,
+      isAdmin: isClientAdmin,
+      canApprove,
       isActive: user.isActive
     })
     setShowUserModal(true)
@@ -162,7 +172,7 @@ const ClientDetails = () => {
   }
 
   const resetUserForm = () => {
-    setUserForm({ name: '', email: '', phone: '', password: '', isAdmin: false, isActive: true })
+    setUserForm({ name: '', email: '', phone: '', password: '', isAdmin: false, canApprove: false, isActive: true })
     setEditingUser(null)
     setUserModalTab('info')
   }
@@ -292,10 +302,28 @@ const ClientDetails = () => {
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <div>
-                              <div className="font-medium flex items-center gap-2">
+                              <div className="font-medium flex flex-wrap items-center gap-2">
                                 {user.name}
-                                {user.settings?.clientAdmin && (
-                                  <Shield className="w-4 h-4 text-orange-500" title="Admin do Cliente" />
+                                {(user.role === 'client-admin' || user.settings?.clientAdmin) && (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300"
+                                    title="Admin do Cliente"
+                                  >
+                                    <Shield className="w-3 h-3" />
+                                    Admin
+                                  </span>
+                                )}
+                                {(user.role === 'client-admin' ||
+                                  user.settings?.clientAdmin ||
+                                  user.settings?.canApprove ||
+                                  user.permissions?.canApproveRequests) && (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+                                    title="Pode aprovar solicitações da empresa cliente"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    Aprovador
+                                  </span>
                                 )}
                               </div>
                               <div className="text-sm text-gray-500 flex items-center gap-1">
@@ -505,7 +533,13 @@ const ClientDetails = () => {
                     <input
                       type="checkbox"
                       checked={userForm.isAdmin}
-                      onChange={(e) => setUserForm({ ...userForm, isAdmin: e.target.checked })}
+                      onChange={(e) =>
+                        setUserForm({
+                          ...userForm,
+                          isAdmin: e.target.checked,
+                          canApprove: e.target.checked ? true : userForm.canApprove
+                        })
+                      }
                       className="w-5 h-5 text-primary-500 rounded focus:ring-2 focus:ring-primary-500"
                     />
                     <div className="flex-1">
@@ -513,7 +547,36 @@ const ClientDetails = () => {
                         <Shield className="w-4 h-4 text-orange-500" />
                         Admin do Cliente
                       </span>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">Pode gerir utilizadores e configurações do cliente</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        Pode gerir utilizadores, configurações e aprovar solicitações da empresa cliente
+                      </p>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-3 px-4 py-2.5 border-2 rounded-lg transition-colors ${
+                      userForm.isAdmin
+                        ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-900/20 cursor-not-allowed'
+                        : 'border-gray-300 dark:border-gray-600 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={userForm.isAdmin || Boolean(userForm.canApprove)}
+                      disabled={userForm.isAdmin}
+                      onChange={(e) => setUserForm({ ...userForm, canApprove: e.target.checked })}
+                      className="w-5 h-5 mt-0.5 text-emerald-600 rounded focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <div className="flex-1">
+                      <span className="font-medium flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        Pode Aprovar Solicitações da Empresa (Aprovador)
+                      </span>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {userForm.isAdmin
+                          ? 'Administradores do cliente já têm permissão automática para aprovar solicitações da empresa.'
+                          : 'Atribui o perfil de aprovador a este utilizador para aprovar ou rejeitar solicitações da sua empresa no Portal Cliente.'}
+                      </p>
                     </div>
                   </label>
 

@@ -296,11 +296,23 @@ const PERMISSION_ALIASES = {
   // Roles/RBAC - mapear para settings
   'roles.view': ['settings.manage_roles'],
   
-  // SLAs, Priorities, Types - mapear para settings
-  'slas.view': ['settings.manage_sla', 'settings.view'],
-  'priorities.view': ['settings.manage_sla', 'settings.view'],
-  'types.view': ['settings.manage_sla', 'settings.view'],
-  'categories.view': ['settings.manage_sla', 'settings.view'],
+  // SLAs, Priorities, Types - mapear para settings e permissões granulares
+  'slas.view': ['settings.manage_sla', 'settings.view', 'slas.manage'],
+  'slas.manage': ['settings.manage_sla', 'slas.manage'],
+  'slas.create': ['settings.manage_sla', 'slas.manage', 'slas.create'],
+  'slas.update': ['settings.manage_sla', 'slas.manage', 'slas.update'],
+  'slas.delete': ['settings.manage_sla', 'slas.manage', 'slas.delete'],
+  'priorities.view': ['settings.manage_sla', 'settings.view', 'priorities.manage'],
+  'priorities.manage': ['settings.manage_sla', 'priorities.manage'],
+  'priorities.create': ['settings.manage_sla', 'priorities.manage', 'priorities.create'],
+  'priorities.update': ['settings.manage_sla', 'priorities.manage', 'priorities.update'],
+  'priorities.delete': ['settings.manage_sla', 'priorities.manage', 'priorities.delete'],
+  'types.view': ['settings.manage_sla', 'settings.view', 'types.manage'],
+  'types.manage': ['settings.manage_sla', 'types.manage'],
+  'types.create': ['settings.manage_sla', 'types.manage', 'types.create'],
+  'types.update': ['settings.manage_sla', 'types.manage', 'types.update'],
+  'types.delete': ['settings.manage_sla', 'types.manage', 'types.delete'],
+  'categories.view': ['settings.manage_sla', 'settings.view', 'catalog.view'],
   
   // Settings do sistema
   'settings.manage_sla': ['settings.manage_sla'],
@@ -375,6 +387,14 @@ export const usePermissions = () => {
     
     // Dashboard é sempre acessível para utilizadores autenticados
     if (permission === 'dashboard.view') return true
+
+    // Perfil/Permissão explícita de Aprovador atribuída ao utilizador
+    if (
+      (permission === 'catalog.approve' || permission === 'tickets.approve') &&
+      (user?.settings?.canApprove === true || user?.canApprove === true)
+    ) {
+      return true
+    }
     
     // Verificar permissão exata
     if (permissions.includes(permission)) {
@@ -403,7 +423,7 @@ export const usePermissions = () => {
     }
     
     return false
-  }, [permissions, isAdmin])
+  }, [permissions, isAdmin, user])
 
   /**
    * Verifica se o utilizador tem QUALQUER uma das permissões (OR)

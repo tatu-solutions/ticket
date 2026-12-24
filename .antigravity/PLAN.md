@@ -1,50 +1,48 @@
-# Plano de Implementação — Onda Q: Cockpit do Agente & Operação de Tickets (Portal Organização)
+# Plano de Implementação — Onda R: Administração Completa do Catálogo, Construtor de Formulários & Perfil de Aprovador
 
 ## 1. Objetivo
-Elevar a operação diária de tickets no **Portal Organização** (`portalOrganizaçãoTenant`) para nível empresarial:
-- Eliminar vulnerabilidade **XSS** na `ActivityTimeline`, corrigir ordem cronológica, destacar notas internas em âmbar, suportar preview inline de anexos e substituir filtros mortos por filtros reais.
-- Eliminar o envio acidental de resposta ao clicar em templates removendo o `TemplateSelector` duplicado (mantendo `QuickMacroMenu` + corrigindo `type="button"` no `TemplateSelector`).
-- Exibir no `TicketDetail` todos os dados submetidos via catálogo (`customFields`, `formData`, `catalogItem`, `catalogCategory`, `clientRequest`), decisões de aprovação polimórficas (Org e Cliente) e banner de cancelamento.
-- Reorganizar o `TicketDetail` com cabeçalho rico (Status, Prioridade efetiva, SLA ao vivo, Canal, botão 1-clique **"Assumir Ticket"**), ação **"Enviar e Marcar como..."** e sidebar condensada de 12 cards para **3 blocos claros** (Controlo & SLA no topo, Contexto & Tempo, Relações & Auditoria sem duplicidade de "Histórico" e sem armadilha em `ResolutionStatusManager`).
-- Alinhar `SLAIndicator`, `StatusManager`, `InternalPriorityManager`, `TransferTicketModal`, `MergeTicketsModal`, `TicketHistoryPanel`, `TimeTracker`, `RelatedTickets`, `ClientHistory` e `RemoteAccessButton` com o motor backend da Onda P.
-- Evoluir `AdvancedSearch`, `Tickets`, `TicketsKanban`, `NewTicket` (Catálogo + Abertura Manual Livre) e `AssistedTicketModal` (busca de cliente, categoria, departamento e anexos).
+Entregar uma experiência de administração completa, sem dependência de edição manual na BD, no **Portal Organização** e nos seus contratos **Backend**:
+- Criar o **Construtor Visual de Formulários (`CatalogFormBuilder.jsx`)** com Preview ao vivo integrado em `ServiceCatalog.jsx`.
+- Completar `ServiceCatalog.jsx` (pesquisa, filtros, paginação, duplicar item, `itemType`, `defaultApproverId`, `estimatedCost`/`costCurrency`, ícone, `keywords`, switch `isActive`, cascata Direção→Dept→Secção e correção `mostPopular`).
+- Consolidar `Categories.jsx` → `CatalogCategories.jsx` (redirecionamento de `/categories` e `/system/categories`), enriquecendo `GET /catalog/categories` com `itemCount` e roteamento organizacional reais.
+- Corrigir `CatalogApprovals.jsx` (paginação e filtro server-side via `GET /tickets?requiresApproval=true&approvalStatus=...`, link direto `/tickets/:id`, aprovação polimórfica e formatação segura sem `[object Object]`) e `CatalogAnalytics.jsx` (métricas reais `topCategories`, `topRequesters`, `topRejectionReason` + gráfico temporal `timeline`).
+- Evoluir `SLAs.jsx` (input em minutos/horas/dias + presets), `Priorities.jsx` e `Types.jsx` (RBAC, Dark Mode e `resetForm`).
+- Expor a **permissão/perfil de Aprovador (`canApprove`)** na gestão de utilizadores da Organização (`Users.jsx`) e de Clientes B2B (`ClientDetails.jsx`) com persistência real no backend (`userController`, `clientUserManagementController`, `clientStructureController`, `ticketApprovalHelper`).
 
 ## 2. Ficheiros a Criar / Alterar
 - **Criar**:
-  - `portalOrganizaçãoTenant/src/utils/ticketDisplay.js` — Helpers partilhados de status, prioridades, canais, cálculo de SLA com pausas reais (`computeTicketSlaSnapshot`) e extração/formatação segura de `customFields`.
-  - `portalOrganizaçãoTenant/tests/waveQOrgTicketCockpit.test.js` — Testes unitários e de regressão estrutural da Onda Q (Vitest).
-- **Alterar**:
-  - `portalOrganizaçãoTenant/src/components/ActivityTimeline.jsx`
-  - `portalOrganizaçãoTenant/src/components/TemplateSelector.jsx`
-  - `portalOrganizaçãoTenant/src/components/SLAIndicator.jsx`
-  - `portalOrganizaçãoTenant/src/components/StatusManager.jsx`
-  - `portalOrganizaçãoTenant/src/components/ResolutionStatusManager.jsx`
-  - `portalOrganizaçãoTenant/src/components/InternalPriorityManager.jsx`
-  - `portalOrganizaçãoTenant/src/components/TransferTicketModal.jsx`
-  - `portalOrganizaçãoTenant/src/components/MergeTicketsModal.jsx`
-  - `portalOrganizaçãoTenant/src/components/TicketHistoryPanel.jsx`
-  - `portalOrganizaçãoTenant/src/components/TimeTracker.jsx`
-  - `portalOrganizaçãoTenant/src/components/RelatedTickets.jsx`
-  - `portalOrganizaçãoTenant/src/components/ClientHistory.jsx`
-  - `portalOrganizaçãoTenant/src/components/RemoteAccessButton.jsx`
-  - `portalOrganizaçãoTenant/src/pages/TicketDetail.jsx`
-  - `portalOrganizaçãoTenant/src/components/AdvancedSearch.jsx`
-  - `portalOrganizaçãoTenant/src/pages/Tickets.jsx`
-  - `portalOrganizaçãoTenant/src/pages/TicketsKanban.jsx`
-  - `portalOrganizaçãoTenant/src/pages/NewTicket.jsx`
-  - `portalOrganizaçãoTenant/src/components/AssistedTicketModal.jsx`
+  - `portalOrganizaçãoTenant/src/components/CatalogFormBuilder.jsx`
+  - `portalOrganizaçãoTenant/tests/waveRCatalogAdminBuilder.test.js`
+  - `backend/tests/unit/waveRCatalogAdminBackend.test.js`
+- **Alterar (Backend)**:
+  - `backend/src/modules/catalog/catalogControllerV2.js`
+  - `backend/src/modules/tickets/ticketController.js`
+  - `backend/src/utils/ticketApprovalHelper.js`
+  - `backend/src/modules/users/userController.js`
+  - `backend/src/modules/clients/clientUserManagementController.js`
+  - `backend/src/modules/clients/clientStructureController.js`
+  - `backend/package.json`
+- **Alterar (Portal Organização)**:
+  - `portalOrganizaçãoTenant/src/pages/ServiceCatalog.jsx`
+  - `portalOrganizaçãoTenant/src/pages/CatalogCategories.jsx`
+  - `portalOrganizaçãoTenant/src/pages/CatalogApprovals.jsx`
+  - `portalOrganizaçãoTenant/src/pages/CatalogAnalytics.jsx`
+  - `portalOrganizaçãoTenant/src/pages/SLAs.jsx`
+  - `portalOrganizaçãoTenant/src/pages/Priorities.jsx`
+  - `portalOrganizaçãoTenant/src/pages/Types.jsx`
+  - `portalOrganizaçãoTenant/src/pages/Users.jsx`
+  - `portalOrganizaçãoTenant/src/pages/ClientDetails.jsx`
+  - `portalOrganizaçãoTenant/src/App.jsx`
 
 ## 3. Estratégia de Testes
-- **Vitest (Portal Organização)**: `npm test` na raiz (inclui `waveQOrgTicketCockpit.test.js` e toda a suite de regressão existente + `buildChunksIntegrity.test.js`).
-- **Validação Global**: `npm run check` (ESLint backend + Vitest + Mocha `test:unit:fast` + 4 builds Vite) e reexecução pós-build de `tests/buildChunksIntegrity.test.js`.
+- **Backend (Mocha)**: `waveRCatalogAdminBackend.test.js` integrada em `test:unit:fast`.
+- **Frontend (Vitest)**: `waveRCatalogAdminBuilder.test.js` + suite completa + `buildChunksIntegrity.test.js`.
+- **Validação Global**: `npm run check` (ESLint backend + Vitest + Mocha + 4 builds Vite) + verificação de chunks pós-build.
 
 ## 4. Checklist Atómico
-- [ ] Criar `ticketDisplay.js` (status, prioridades, canais, SLA com pausas reais, `customFields` seguro).
-- [ ] Atualizar `ActivityTimeline.jsx` (sanitização `sanitizeHtml`, ordem cronológica com toggle, notas internas âmbar, filtros reais com contagem, preview inline).
-- [ ] Corrigir `TemplateSelector.jsx` (`type="button"`).
-- [ ] Atualizar `SLAIndicator.jsx`, `StatusManager.jsx`, `ResolutionStatusManager.jsx` e `InternalPriorityManager.jsx`.
-- [ ] Atualizar `TransferTicketModal.jsx`, `MergeTicketsModal.jsx`, `TicketHistoryPanel.jsx`, `TimeTracker.jsx`, `RelatedTickets.jsx`, `ClientHistory.jsx` e `RemoteAccessButton.jsx`.
-- [ ] Renovar `TicketDetail.jsx` (header com badges e "Assumir Ticket", aprovação polimórfica, banner cancelado, card "Detalhes do Serviço & Formulário", composer com "Enviar e Marcar como...", sidebar em 3 blocos, remover `TemplateSelector` duplicado).
-- [ ] Atualizar `AdvancedSearch.jsx`, `Tickets.jsx`, `TicketsKanban.jsx`, `NewTicket.jsx` e `AssistedTicketModal.jsx`.
-- [ ] Criar `waveQOrgTicketCockpit.test.js` e executar `npm run check` + `buildChunksIntegrity.test.js` até aprovação 100%.
-- [ ] Versionar na branch `feat/wave-q-org-ticket-cockpit`, fazer merge/push em `QaS` e retornar à branch da tarefa.
+- [ ] Enriquecer backend (`catalogControllerV2`, `ticketController`, `ticketApprovalHelper`, `userController`, `clientUserManagementController`, `clientStructureController`).
+- [ ] Criar `CatalogFormBuilder.jsx` e atualizar `ServiceCatalog.jsx`.
+- [ ] Consolidar rotas de categorias em `App.jsx` e atualizar `CatalogCategories.jsx`, `CatalogApprovals.jsx` e `CatalogAnalytics.jsx`.
+- [ ] Atualizar `SLAs.jsx`, `Priorities.jsx`, `Types.jsx`, `Users.jsx` e `ClientDetails.jsx` (com toggle Aprovador).
+- [ ] Criar testes unitários backend + frontend e executar `npm run check` + `buildChunksIntegrity.test.js`.
+- [ ] Versionar na branch `feat/wave-r-catalog-admin-builder`, atualizar `QaS` e apresentar resumo executivo.

@@ -29,6 +29,9 @@ export const isClientActor = (user) => {
 export const hasExplicitApproverPermission = (user) => {
   if (!user) return false;
   if (user.settings?.canApprove === true) return true;
+  if (user.permissions && !Array.isArray(user.permissions) && user.permissions.canApproveRequests === true) {
+    return true;
+  }
 
   const permissions = Array.isArray(user.permissions) ? user.permissions : [];
   return permissions.some((perm) => {

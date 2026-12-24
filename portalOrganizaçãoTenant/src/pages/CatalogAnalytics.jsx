@@ -9,7 +9,9 @@ import {
   Loader2,
   BarChart3,
   PieChart,
-  Calendar
+  Calendar,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
@@ -18,6 +20,7 @@ import DynamicIcon from '../components/DynamicIcon';
 const CatalogAnalytics = () => {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [period, setPeriod] = useState('30'); // dias
 
   useEffect(() => {
@@ -26,6 +29,7 @@ const CatalogAnalytics = () => {
 
   const loadAnalytics = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const response = await api.get('/catalog/analytics', {
         params: { period }
@@ -33,6 +37,7 @@ const CatalogAnalytics = () => {
       setStats(response.data.data || {});
     } catch (error) {
       console.error('Erro ao carregar analytics:', error);
+      setLoadError(error.response?.data?.error || 'Não foi possível carregar as métricas do catálogo.');
       toast.error('Erro ao carregar estatísticas');
     } finally {
       setLoading(false);
@@ -43,6 +48,23 @@ const CatalogAnalytics = () => {
     return (
       <div className="flex items-center justify-center h-96">
         <Loader2 className="w-8 h-8 animate-spin text-primary-500" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-8 text-center space-y-3">
+        <AlertCircle className="w-10 h-10 text-red-500 mx-auto" />
+        <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{loadError}</p>
+        <button
+          type="button"
+          onClick={loadAnalytics}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium"
+        >
+          <RefreshCw className="w-4 h-4" />
+          Tentar novamente
+        </button>
       </div>
     );
   }
@@ -119,6 +141,49 @@ const CatalogAnalytics = () => {
           <div className="text-sm text-gray-500">Rejeitadas</div>
         </div>
       </div>
+
+      {/* Evolução Temporal de Solicitações (Últimos 7 dias) */}
+      {Array.isArray(stats.timeline) && stats.timeline.length > 0 && (
+        <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold flex items-center gap-2 text-gray-900 dark:text-white">
+              <BarChart3 className="w-5 h-5 text-primary-600" />
+              Evolução Diária de Solicitações
+            </h2>
+            <span className="text-xs text-gray-500 dark:text-gray-400">Últimos {stats.timeline.length} dias</span>
+          </div>
+          {(() => {
+            const maxVal = Math.max(1, ...stats.timeline.map((d) => Number(d.count || 0)));
+            return (
+              <div className="grid grid-cols-7 gap-3 items-end h-40 pt-4">
+                {stats.timeline.map((point) => {
+                  const count = Number(point.count || 0);
+                  const heightPct = Math.max(count > 0 ? 12 : 4, Math.round((count / maxVal) * 100));
+                  const label = new Date(`${point.date}T00:00:00`).toLocaleDateString('pt-PT', {
+                    day: '2-digit',
+                    month: 'short'
+                  });
+                  return (
+                    <div key={point.date} className="flex flex-col items-center justify-end h-full gap-1.5">
+                      <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">{count}</span>
+                      <div className="w-full max-w-[44px] flex-1 flex items-end">
+                        <div
+                          className={`w-full rounded-t-md transition-all ${
+                            count > 0 ? 'bg-primary-600 dark:bg-primary-500' : 'bg-gray-200 dark:bg-gray-700'
+                          }`}
+                          style={{ height: `${heightPct}%` }}
+                          title={`${label}: ${count} solicitação(ões)`}
+                        />
+                      </div>
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      )}
 
       {/* Top Items */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

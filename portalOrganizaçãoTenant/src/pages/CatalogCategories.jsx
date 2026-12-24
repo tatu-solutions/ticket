@@ -19,7 +19,8 @@ import {
   Layers,
   Settings,
   HelpCircle,
-  ArrowRight
+  ArrowRight,
+  Search
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
@@ -37,6 +38,8 @@ const CatalogCategories = () => {
   const [directions, setDirections] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [sections, setSections] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
 
   const [formData, setFormData] = useState({
     name: '',
@@ -202,6 +205,16 @@ const CatalogCategories = () => {
   };
 
   const hierarchicalCategories = getCategoriesHierarchy();
+  const filteredCategories = hierarchicalCategories.filter((cat) => {
+    if (statusFilter === 'active' && cat.isActive === false) return false;
+    if (statusFilter === 'inactive' && cat.isActive !== false) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const hay = `${cat.name || ''} ${cat.description || ''} ${cat.defaultDirection?.name || ''} ${cat.defaultDepartment?.name || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
   if (loading) {
     return (
@@ -268,6 +281,39 @@ const CatalogCategories = () => {
         </div>
       </div>
 
+      {/* Pesquisa e Filtro */}
+      <div className="bg-white dark:bg-gray-800 rounded-lg p-4 border border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Pesquisar categoria, descrição ou área responsável..."
+            className="w-full pl-9 pr-8 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Limpar pesquisa"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+        >
+          <option value="all">Todos os estados</option>
+          <option value="active">Apenas ativas</option>
+          <option value="inactive">Apenas inativas</option>
+        </select>
+      </div>
+
       {/* Categories List */}
       <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
         <div className="overflow-x-auto">
@@ -298,12 +344,12 @@ const CatalogCategories = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-              {hierarchicalCategories.length === 0 ? (
+              {filteredCategories.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="px-6 py-12 text-center">
                     <FolderTree className="w-16 h-16 mx-auto text-gray-300 dark:text-gray-600 mb-4" />
                     <p className="text-lg font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                      Nenhuma categoria criada ainda
+                      {categories.length === 0 ? 'Nenhuma categoria criada ainda' : 'Nenhuma categoria corresponde aos filtros'}
                     </p>
                     <p className="text-sm text-gray-500 dark:text-gray-400 mb-6 max-w-md mx-auto">
                       Comece criando categorias raiz (nível 1) como "Hardware", "Software", etc. Depois você pode criar subcategorias dentro delas.
@@ -328,7 +374,7 @@ const CatalogCategories = () => {
                   </td>
                 </tr>
               ) : (
-                hierarchicalCategories.map((category) => (
+                filteredCategories.map((category) => (
                   <tr key={category.id} className={category.isActive === false ? 'opacity-50' : ''}>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3" style={{ paddingLeft: `${(category.level - 1) * 24}px` }}>

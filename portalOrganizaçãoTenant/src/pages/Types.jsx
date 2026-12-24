@@ -1,13 +1,36 @@
 import { useEffect, useState } from 'react'
 import { Plus, Edit2, Trash2, FileType, X, Save, FileText, Palette, Hash, AlignLeft } from 'lucide-react'
 import api from '../services/api'
-import { useTranslation } from 'react-i18next'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
 import Modal from '../components/Modal'
 import PermissionGate from '../components/PermissionGate'
 
+const TYPE_MANAGE_PERMISSIONS = [
+  'types.manage',
+  'types.create',
+  'types.update',
+  'settings.manage_sla',
+  'settings.update',
+]
+const TYPE_DELETE_PERMISSIONS = [
+  'types.manage',
+  'types.delete',
+  'settings.manage_sla',
+  'settings.update',
+]
+
+const COLOR_OPTIONS = [
+  { label: 'Azul', color: '#3B82F6' },
+  { label: 'Verde', color: '#10B981' },
+  { label: 'Laranja', color: '#F59E0B' },
+  { label: 'Vermelho', color: '#EF4444' },
+  { label: 'Roxo', color: '#8B5CF6' },
+  { label: 'Ciano', color: '#06B6D4' },
+  { label: 'Rosa', color: '#EC4899' },
+  { label: 'Cinza', color: '#6B7280' },
+]
+
 const Types = () => {
-  const { t } = useTranslation()
   const [types, setTypes] = useState([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -17,7 +40,7 @@ const Types = () => {
     description: '',
     icon: '',
     color: '#3B82F6',
-    order: 0
+    order: 0,
   })
 
   useEffect(() => {
@@ -37,16 +60,23 @@ const Types = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    
+    const payload = {
+      name: formData.name.trim(),
+      description: formData.description.trim(),
+      icon: formData.icon || '',
+      color: formData.color || '#3B82F6',
+      order: Math.max(0, Number.parseInt(formData.order, 10) || 0),
+    }
+
     try {
       if (editingType) {
-        await api.put(`/types/${editingType.id}`, formData)
+        await api.put(`/types/${editingType.id}`, payload)
         showSuccess('Atualizado!', 'Tipo atualizado com sucesso')
       } else {
-        await api.post('/types', formData)
+        await api.post('/types', payload)
         showSuccess('Criado!', 'Tipo criado com sucesso')
       }
-      
+
       setShowModal(false)
       resetForm()
       fetchTypes()
@@ -59,11 +89,11 @@ const Types = () => {
   const handleEdit = (type) => {
     setEditingType(type)
     setFormData({
-      name: type.name,
+      name: type.name || '',
       description: type.description || '',
       icon: type.icon || '',
-      color: type.color,
-      order: type.order || 0
+      color: type.color || '#3B82F6',
+      order: Number.isFinite(Number(type.order)) ? Number(type.order) : 0,
     })
     setShowModal(true)
   }
@@ -73,9 +103,9 @@ const Types = () => {
       'Tem certeza que deseja eliminar este tipo?',
       'Esta ação não pode ser revertida!'
     )
-    
+
     if (!confirmed) return
-    
+
     try {
       await api.delete(`/types/${id}`)
       showSuccess('Eliminado!', 'Tipo eliminado com sucesso')
@@ -92,7 +122,7 @@ const Types = () => {
       description: '',
       icon: '',
       color: '#3B82F6',
-      order: 0
+      order: 0,
     })
     setEditingType(null)
   }
@@ -100,28 +130,28 @@ const Types = () => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
       </div>
     )
   }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Tipos</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">Tipos</h1>
           <p className="text-gray-600 dark:text-gray-400 mt-1">
             Criar e gerir tipos personalizados de tickets
           </p>
         </div>
-        <PermissionGate permission="settings.manage_sla">
+        <PermissionGate permissions={TYPE_MANAGE_PERMISSIONS}>
           <button
+            type="button"
             onClick={() => {
               resetForm()
               setShowModal(true)
             }}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors font-medium"
           >
             <Plus size={20} />
             Novo Tipo
@@ -129,8 +159,7 @@ const Types = () => {
         </PermissionGate>
       </div>
 
-      {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700">
+      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
             <thead className="bg-gray-50 dark:bg-gray-900">
@@ -158,17 +187,17 @@ const Types = () => {
                 </tr>
               ) : (
                 types.map((type) => (
-                  <tr key={type.id} className="hover:bg-gray-50 dark:hover:bg-gray-700">
+                  <tr key={type.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className="text-sm font-medium text-gray-900 dark:text-white">
-                        {type.order}
+                        {type.order ?? 0}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center gap-3">
                         <div
-                          className="w-4 h-4 rounded"
-                          style={{ backgroundColor: type.color }}
+                          className="w-4 h-4 rounded-full shrink-0"
+                          style={{ backgroundColor: type.color || '#3B82F6' }}
                         />
                         <span className="text-sm font-medium text-gray-900 dark:text-white">
                           {type.name}
@@ -181,22 +210,30 @@ const Types = () => {
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                      <PermissionGate permission="settings.manage_sla">
-                        <button
-                          onClick={() => handleEdit(type)}
-                          className="text-blue-600 hover:text-blue-900 dark:text-blue-400 dark:hover:text-blue-300 mr-4"
-                        >
-                          <Edit2 size={18} />
-                        </button>
-                      </PermissionGate>
-                      <PermissionGate permission="settings.manage_sla">
-                        <button
-                          onClick={() => handleDelete(type.id)}
-                          className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </PermissionGate>
+                      <div className="inline-flex items-center gap-1">
+                        <PermissionGate permissions={TYPE_MANAGE_PERMISSIONS}>
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(type)}
+                            aria-label={`Editar tipo ${type.name}`}
+                            className="p-2 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
+                            title="Editar"
+                          >
+                            <Edit2 size={18} />
+                          </button>
+                        </PermissionGate>
+                        <PermissionGate permissions={TYPE_DELETE_PERMISSIONS}>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(type.id)}
+                            aria-label={`Eliminar tipo ${type.name}`}
+                            className="p-2 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                            title="Eliminar"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </PermissionGate>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -206,11 +243,14 @@ const Types = () => {
         </div>
       </div>
 
-      {/* Modal */}
-      <Modal isOpen={showModal} onClose={() => { setShowModal(false); resetForm(); }}>
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-hidden">
-          
-          {/* Header com gradiente */}
+      <Modal
+        isOpen={showModal}
+        onClose={() => {
+          setShowModal(false)
+          resetForm()
+        }}
+      >
+        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden">
           <div className="sticky top-0 bg-gradient-to-r from-primary-500 to-primary-600 text-white px-6 py-5">
             <div className="flex items-center justify-between">
               <div>
@@ -219,14 +259,17 @@ const Types = () => {
                   {editingType ? 'Editar Tipo' : 'Novo Tipo'}
                 </h2>
                 <p className="text-primary-100 text-sm mt-1">
-                  {editingType 
+                  {editingType
                     ? 'Atualize as informações do tipo de ticket'
-                    : 'Crie um novo tipo para classificar tickets'
-                  }
+                    : 'Crie um novo tipo para classificar tickets'}
                 </p>
               </div>
               <button
-                onClick={() => { setShowModal(false); resetForm(); }}
+                type="button"
+                onClick={() => {
+                  setShowModal(false)
+                  resetForm()
+                }}
                 className="p-2 hover:bg-white/20 rounded-lg transition-colors"
                 title="Fechar"
               >
@@ -234,96 +277,122 @@ const Types = () => {
               </button>
             </div>
           </div>
-          
-          {/* Scrollable Content */}
-          <div className="overflow-y-auto max-h-[calc(90vh-200px)]">
+
+          <div className="overflow-y-auto max-h-[calc(90vh-190px)]">
             <div className="bg-gray-50 dark:bg-gray-900 p-6">
               <form id="typeForm" onSubmit={handleSubmit} className="space-y-5">
-                {/* Card: Informações Básicas */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-8 space-y-6">
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
+                <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-6 space-y-4">
+                  <h3 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2">
                     <FileText className="w-5 h-5 text-primary-500" />
                     Informações Básicas
                   </h3>
-                  
-                  <div className="max-w-2xl">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Nome do Tipo *</label>
-                    <input
-                      type="text"
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
-                      placeholder="Ex: Solicitação, Incidente, Mudança"
-                      required
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="sm:col-span-2">
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                        Nome do Tipo *
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.name}
+                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-primary-500"
+                        placeholder="Ex: Solicitação, Incidente, Mudança"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1">
+                        <Hash className="w-4 h-4 text-gray-400" />
+                        Ordem
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.order}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            order: Math.max(0, Number.parseInt(e.target.value, 10) || 0),
+                          })
+                        }
+                        className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-primary-500"
+                        placeholder="0"
+                        min="0"
+                      />
+                    </div>
                   </div>
 
-                  <div className="max-w-2xl">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-1">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1">
                       <AlignLeft className="w-4 h-4 text-gray-400" />
                       Descrição
                     </label>
                     <textarea
                       value={formData.description}
                       onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all resize-none text-base"
-                      rows="4"
+                      className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-primary-500 resize-none"
+                      rows="3"
                       placeholder="Descreva brevemente este tipo de ticket..."
                     />
                   </div>
-
-                  <div className="max-w-2xl">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-1">
-                      <Hash className="w-4 h-4 text-gray-400" />
-                      Ordem de Exibição
-                    </label>
-                    <input
-                      type="number"
-                      value={formData.order}
-                      onChange={(e) => setFormData({ ...formData, order: parseInt(e.target.value) || 0 })}
-                      className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all text-base"
-                      placeholder="0"
-                      min="0"
-                    />
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">Ordem de apresentação nas listas (menor número aparece primeiro)</p>
-                  </div>
                 </div>
 
-                {/* Card: Aparência */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-8 space-y-6">
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
+                <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-6 space-y-4">
+                  <h3 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2">
                     <Palette className="w-5 h-5 text-primary-500" />
                     Aparência Visual
                   </h3>
-                  
-                  <div className="max-w-2xl">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Cor do Tipo *</label>
-                    <div className="flex items-center gap-6">
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                      Paleta Rápida
+                    </label>
+                    <div className="flex flex-wrap gap-2 mb-4">
+                      {COLOR_OPTIONS.map((option) => (
+                        <button
+                          key={option.color}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, color: option.color })}
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+                            formData.color.toLowerCase() === option.color.toLowerCase()
+                              ? 'border-gray-900 dark:border-white ring-2 ring-primary-500 bg-gray-100 dark:bg-gray-700'
+                              : 'border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
+                          }`}
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-full"
+                            style={{ backgroundColor: option.color }}
+                          />
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                      Cor Personalizada *
+                    </label>
+                    <div className="flex items-center gap-4">
                       <input
                         type="color"
                         value={formData.color}
                         onChange={(e) => setFormData({ ...formData, color: e.target.value })}
-                        className="w-24 h-14 border-2 border-gray-300 dark:border-gray-600 rounded-lg cursor-pointer"
+                        className="w-16 h-12 border-2 border-gray-300 dark:border-gray-600 rounded-lg cursor-pointer"
                         required
                       />
-                      <div className="flex-1">
-                        <div 
-                          className="px-6 py-3 rounded-lg font-medium text-center text-white shadow-sm text-base"
-                          style={{ backgroundColor: formData.color }}
-                        >
-                          Prévia da Cor
-                        </div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">Cor para identificação visual deste tipo</p>
+                      <div
+                        className="flex-1 px-4 py-2.5 rounded-lg font-medium text-center text-white shadow-sm"
+                        style={{ backgroundColor: formData.color }}
+                      >
+                        {formData.name || 'Prévia do Tipo'}
                       </div>
                     </div>
                   </div>
                 </div>
-
               </form>
             </div>
           </div>
-          
-          {/* Footer fixo com botões */}
+
           <div className="sticky bottom-0 bg-gray-50 dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 px-6 py-4">
             <div className="flex gap-3">
               <button

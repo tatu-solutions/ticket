@@ -36,7 +36,9 @@ export const getTickets = async (req, res, next) => {
       dateFrom,
       dateTo,
       categoryId,
-      catalogCategoryId
+      catalogCategoryId,
+      requiresApproval,
+      approvalStatus
     } = req.query;
 
     const where = { organizationId: req.user.organizationId };
@@ -89,6 +91,26 @@ export const getTickets = async (req, res, next) => {
       where.catalogItemId = { [Op.ne]: null };
     } else if (hasCatalogItem === 'false') {
       where.catalogItemId = null;
+    }
+
+    // Filtros server-side de aprovação (para CatalogApprovals sem limite artificial de 100)
+    if (requiresApproval === 'true') {
+      where.requiresApproval = true;
+    } else if (requiresApproval === 'false') {
+      where.requiresApproval = false;
+    }
+    if (approvalStatus) {
+      if (approvalStatus === 'pending') {
+        const pendingCond = {
+          [Op.or]: [
+            { approvalStatus: 'pending' },
+            { status: 'aguardando_aprovacao' }
+          ]
+        };
+        where[Op.and] = [...(where[Op.and] || []), pendingCond];
+      } else {
+        where.approvalStatus = approvalStatus;
+      }
     }
 
     // Busca por texto
@@ -223,7 +245,7 @@ export const getTickets = async (req, res, next) => {
         {
           model: CatalogItem,
           as: 'catalogItem',
-          attributes: ['id', 'name', 'icon', 'itemType', 'shortDescription'],
+          attributes: ['id', 'name', 'icon', 'itemType', 'shortDescription', 'estimatedCost', 'costCurrency', 'estimatedDeliveryTime', 'requiresApproval'],
           required: false
         },
         {

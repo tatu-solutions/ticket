@@ -109,14 +109,14 @@ function App() {
                         <Route path="/directions" element={<ProtectedRoute permission="directions.view"><Directions /></ProtectedRoute>} />
                         <Route path="/departments" element={<ProtectedRoute permission="departments.view"><Departments /></ProtectedRoute>} />
                         <Route path="/sections" element={<ProtectedRoute permission="sections.view"><Sections /></ProtectedRoute>} />
-                        {/* Rotas antigas (compatibilidade) */}
-                        <Route path="/categories" element={<ProtectedRoute permission="categories.view"><Categories /></ProtectedRoute>} />
+                        {/* Rotas antigas de categorias consolidadas em /catalog/categories (Onda R) */}
+                        <Route path="/categories" element={<Navigate to="/catalog/categories" replace />} />
                         <Route path="/slas" element={<ProtectedRoute permission="slas.view"><SLAs /></ProtectedRoute>} />
                         <Route path="/priorities" element={<ProtectedRoute permission="priorities.view"><Priorities /></ProtectedRoute>} />
                         <Route path="/types" element={<ProtectedRoute permission="types.view"><Types /></ProtectedRoute>} />
 
                         {/* Rotas novas com prefixo /system/ */}
-                        <Route path="/system/categories" element={<ProtectedRoute permission="categories.view"><Categories /></ProtectedRoute>} />
+                        <Route path="/system/categories" element={<Navigate to="/catalog/categories" replace />} />
                         <Route path="/system/slas" element={<ProtectedRoute permission="slas.view"><SLAs /></ProtectedRoute>} />
                         <Route path="/system/priorities" element={<ProtectedRoute permission="priorities.view"><Priorities /></ProtectedRoute>} />
                         <Route path="/system/types" element={<ProtectedRoute permission="types.view"><Types /></ProtectedRoute>} />

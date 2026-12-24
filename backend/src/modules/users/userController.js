@@ -34,7 +34,8 @@ export const getUsers = async (req, res, next) => {
       attributes: [
         'id', 'name', 'email', 'phone', 'role',
         'isActive', 'createdAt', 'lastLogin',
-        'directionId', 'departmentId', 'sectionId'
+        'directionId', 'departmentId', 'sectionId',
+        'settings'
       ],
       include: [
         {
@@ -94,7 +95,8 @@ export const getUserById = async (req, res, next) => {
       attributes: [
         'id', 'name', 'email', 'phone', 'role',
         'isActive', 'createdAt', 'lastLogin',
-        'directionId', 'departmentId', 'sectionId'
+        'directionId', 'departmentId', 'sectionId',
+        'settings'
       ],
       include: [
         {
@@ -136,7 +138,7 @@ export const createUser = async (req, res, next) => {
   try {
     debug('📥 POST /api/users - Body:', JSON.stringify(req.body, null, 2));
     
-    const { name, email, phone, password, role, directionId, departmentId, sectionId } = req.body;
+    const { name, email, phone, password, role, directionId, departmentId, sectionId, canApprove } = req.body;
     const organizationId = req.user.organizationId;
 
     // Apenas admin pode criar usuários (org-admin é o admin principal da organização)
@@ -182,7 +184,15 @@ export const createUser = async (req, res, next) => {
       directionId: directionId || null,
       departmentId: departmentId || null,
       sectionId: sectionId || null,
-      isActive: true
+      isActive: true,
+      settings: {
+        notifications: true,
+        emailNotifications: true,
+        theme: 'light',
+        language: 'pt',
+        timezone: 'Europe/Lisbon',
+        canApprove: Boolean(canApprove)
+      }
     });
 
     // Remover senha da resposta
@@ -205,7 +215,7 @@ export const createUser = async (req, res, next) => {
 export const updateUser = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, email, phone, role, directionId, departmentId, sectionId, isActive } = req.body;
+    const { name, email, phone, role, directionId, departmentId, sectionId, isActive, canApprove } = req.body;
     const organizationId = req.user.organizationId;
 
     const allowedAdminRoles = ['org-admin', 'super-admin', 'org-admin', 'provider-admin'];
@@ -257,6 +267,10 @@ export const updateUser = async (req, res, next) => {
       }
     }
 
+    const updatedSettings = canApprove !== undefined
+      ? { ...(user.settings || {}), canApprove: Boolean(canApprove) }
+      : user.settings;
+
     await user.update({
       name,
       email,
@@ -265,7 +279,8 @@ export const updateUser = async (req, res, next) => {
       directionId: directionId !== undefined ? (directionId || null) : user.directionId,
       departmentId: departmentId !== undefined ? (departmentId || null) : user.departmentId,
       sectionId: sectionId !== undefined ? (sectionId || null) : user.sectionId,
-      isActive
+      isActive,
+      settings: updatedSettings
     });
 
     const userData = user.toJSON();

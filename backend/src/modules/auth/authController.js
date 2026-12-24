@@ -149,6 +149,7 @@ export const login = async (req, res, next) => {
     });
 
     // Preparar resposta com dados do usuário e contexto
+    const userSettings = userRecord?.settings || {};
     const userResponse = {
       id: selectedContext.userId,
       email: selectedContext.email,
@@ -156,6 +157,8 @@ export const login = async (req, res, next) => {
       role: selectedContext.role,
       avatar: selectedContext.avatar,
       userType: selectedContext.userType,
+      settings: userSettings,
+      canApprove: Boolean(userSettings?.canApprove || userRecord?.permissions?.canApproveRequests),
       permissions
     };
 
@@ -295,6 +298,7 @@ export const selectContext = async (req, res, next) => {
     });
 
     // Preparar resposta com dados do usuário e contexto
+    const selectedSettings = userRecord?.settings || {};
     const userResponse = {
       id: contextData.userId,
       email: contextData.email,
@@ -302,6 +306,8 @@ export const selectContext = async (req, res, next) => {
       role: contextData.role,
       avatar: userRecord.avatar,
       userType: contextData.userType,
+      settings: selectedSettings,
+      canApprove: Boolean(selectedSettings?.canApprove || userRecord?.permissions?.canApproveRequests),
       permissions
     };
 
@@ -634,10 +640,12 @@ export const getProfile = async (req, res, next) => {
       }
     }
 
+    const userJson = userRecord.toJSON();
     res.json({
       user: {
-        ...userRecord.toJSON(),
+        ...userJson,
         userType,
+        canApprove: Boolean(userJson?.settings?.canApprove || userJson?.permissions?.canApproveRequests),
         permissions
       }
     });
@@ -682,7 +690,13 @@ export const updateProfile = async (req, res, next) => {
           : null;
 
     if (incomingSettings) {
-      updateData.settings = user.settings ? { ...user.settings, ...incomingSettings } : incomingSettings;
+      // Bloquear auto-escalada de privilégios via endpoint de perfil do próprio utilizador
+      const sanitizedSettings = { ...incomingSettings };
+      delete sanitizedSettings.canApprove;
+      delete sanitizedSettings.clientAdmin;
+      updateData.settings = user.settings
+        ? { ...user.settings, ...sanitizedSettings }
+        : sanitizedSettings;
     }
 
     await user.update(updateData);
@@ -881,6 +895,7 @@ export const switchContext = async (req, res, next) => {
     });
 
     // Preparar resposta com dados do usuário e contexto
+    const switchedSettings = userRecord?.settings || {};
     const userResponse = {
       id: newContextData.userId,
       email: newContextData.email,
@@ -888,6 +903,8 @@ export const switchContext = async (req, res, next) => {
       role: newContextData.role,
       avatar: userRecord?.avatar,
       userType: newContextData.userType,
+      settings: switchedSettings,
+      canApprove: Boolean(switchedSettings?.canApprove || userRecord?.permissions?.canApproveRequests),
       permissions
     };
 

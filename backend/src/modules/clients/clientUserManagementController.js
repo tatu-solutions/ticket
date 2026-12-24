@@ -182,7 +182,9 @@ export const createClientUser = async (req, res, next) => {
       position,
       departmentName,
       location,
-      permissions
+      permissions,
+      isAdmin,
+      canApprove
     } = req.body;
 
     // Validações
@@ -263,18 +265,32 @@ export const createClientUser = async (req, res, next) => {
       });
     }
 
+    const effectiveRole = role || (isAdmin && !isClientActor(req.user) ? 'client-admin' : 'client-user');
+    const resolvedCanApprove = Boolean(canApprove || permissions?.canApproveRequests);
+    const mergedPermissions = {
+      ...(ClientUser.rawAttributes?.permissions?.defaultValue || {}),
+      ...(permissions && typeof permissions === 'object' ? permissions : {}),
+      canApproveRequests: resolvedCanApprove
+    };
+    const mergedSettings = {
+      ...(ClientUser.rawAttributes?.settings?.defaultValue || {}),
+      clientAdmin: Boolean(isAdmin || effectiveRole === 'client-admin'),
+      canApprove: resolvedCanApprove
+    };
+
     const user = await ClientUser.create({
       organizationId,
       clientId,
       name,
       email,
       password, // Será hasheado pelo hook
-      role: role || 'client-user',
+      role: effectiveRole,
       phone,
       position,
       departmentName,
       location: location || {},
-      permissions: permissions || {},
+      permissions: mergedPermissions,
+      settings: mergedSettings,
       isActive: true,
       emailVerified: false
     });
@@ -314,7 +330,9 @@ export const updateClientUser = async (req, res, next) => {
       departmentName,
       location,
       permissions,
-      isActive
+      isActive,
+      isAdmin,
+      canApprove
     } = req.body;
 
     const user = await ClientUser.findOne({
@@ -395,15 +413,40 @@ export const updateClientUser = async (req, res, next) => {
       }
     }
 
+    const nextRole = canModifyPrivilegedFields
+      ? (role !== undefined
+          ? role
+          : (isAdmin !== undefined && !isClientActor(req.user)
+              ? (isAdmin ? 'client-admin' : (user.role === 'client-admin' ? 'client-user' : user.role))
+              : user.role))
+      : user.role;
+
+    const nextPermissions = canModifyPrivilegedFields
+      ? {
+          ...(user.permissions || {}),
+          ...(permissions && typeof permissions === 'object' ? permissions : {}),
+          ...(canApprove !== undefined ? { canApproveRequests: Boolean(canApprove) } : {})
+        }
+      : user.permissions;
+
+    const nextSettings = canModifyPrivilegedFields
+      ? {
+          ...(user.settings || {}),
+          ...(isAdmin !== undefined && !isClientActor(req.user) ? { clientAdmin: Boolean(isAdmin) } : {}),
+          ...(canApprove !== undefined ? { canApprove: Boolean(canApprove) } : {})
+        }
+      : user.settings;
+
     const updateData = {
       name: name || user.name,
       email: email || user.email,
-      role: canModifyPrivilegedFields && role !== undefined ? role : user.role,
+      role: nextRole,
       phone,
       position,
       departmentName,
       location: location !== undefined ? location : user.location,
-      permissions: canModifyPrivilegedFields && permissions !== undefined ? permissions : user.permissions,
+      permissions: nextPermissions,
+      settings: nextSettings,
       isActive: canModifyPrivilegedFields && isActive !== undefined ? isActive : user.isActive
     };
 

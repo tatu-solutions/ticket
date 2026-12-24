@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Plus, Edit2, UserX, UserCheck, Mail, Phone, Shield, Building2, Search, X, Key, UserPlus, User, Settings, Save, Lock, Eye, EyeOff } from 'lucide-react'
+import { Plus, Edit2, UserX, UserCheck, Mail, Phone, Shield, Building2, Search, X, Key, UserPlus, User, Settings, Save, Lock, Eye, EyeOff, CheckCircle2 } from 'lucide-react'
 import api from '../services/api'
 import { confirmDelete, showSuccess, showError } from '../utils/alerts'
 import Modal from '../components/Modal'
@@ -31,7 +31,8 @@ const Users = () => {
     directionId: '',
     departmentId: '',
     sectionId: '',
-    isActive: true
+    isActive: true,
+    canApprove: false
   })
 
   // Roles padrão (fallback se a API falhar)
@@ -114,8 +115,10 @@ const Users = () => {
   const handleSubmit = async (e) => {
     e.preventDefault()
     try {
+      const isOrgAdminRole = ['org-admin', 'admin', 'super-admin'].includes(formData.role)
       const payload = {
         ...formData,
+        canApprove: isOrgAdminRole ? true : Boolean(formData.canApprove),
         directionId: formData.directionId || null,
         departmentId: formData.departmentId || null,
         sectionId: formData.sectionId || null
@@ -149,7 +152,8 @@ const Users = () => {
       directionId: user.directionId || '',
       departmentId: user.departmentId || '',
       sectionId: user.sectionId || '',
-      isActive: user.isActive
+      isActive: user.isActive,
+      canApprove: Boolean(user.settings?.canApprove)
     })
     setShowModal(true)
   }
@@ -234,7 +238,8 @@ const Users = () => {
       directionId: '',
       departmentId: '',
       sectionId: '',
-      isActive: true
+      isActive: true,
+      canApprove: false
     })
     setEditingUser(null)
   }
@@ -362,9 +367,24 @@ const Users = () => {
                   </div>
                 </td>
                 <td className="px-6 py-4">
-                  <span className={`px-2 py-1 text-xs rounded-full ${getRoleBadgeClass(user.role)}`}>
-                    {getRoleLabel(user.role)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`px-2 py-1 text-xs rounded-full ${getRoleBadgeClass(user.role)}`}>
+                      {getRoleLabel(user.role)}
+                    </span>
+                    {(user.settings?.canApprove || ['org-admin', 'admin'].includes(user.role)) && (
+                      <span
+                        title={
+                          ['org-admin', 'admin'].includes(user.role)
+                            ? 'Aprovador automático (perfil Administrador)'
+                            : 'Permissão explícita de Aprovador de Solicitações'
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        Aprovador
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className="px-6 py-4">
                   {user.direction && (
@@ -554,6 +574,38 @@ const Users = () => {
                         {roles.find(r => r.value === formData.role)?.description}
                       </p>
                     )}
+                  </div>
+
+                  <div className="max-w-2xl">
+                    <label
+                      className={`flex items-start gap-3 px-4 py-3 border-2 rounded-lg transition-colors ${
+                        ['org-admin', 'admin', 'super-admin'].includes(formData.role)
+                          ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-900/20 cursor-not-allowed'
+                          : 'border-gray-300 dark:border-gray-600 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={
+                          ['org-admin', 'admin', 'super-admin'].includes(formData.role) ||
+                          Boolean(formData.canApprove)
+                        }
+                        disabled={['org-admin', 'admin', 'super-admin'].includes(formData.role)}
+                        onChange={(e) => setFormData({ ...formData, canApprove: e.target.checked })}
+                        className="w-5 h-5 mt-0.5 text-emerald-600 rounded focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <div className="flex-1">
+                        <span className="font-medium flex items-center gap-1.5 text-gray-900 dark:text-white">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          Permissão de Aprovador de Solicitações
+                        </span>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                          {['org-admin', 'admin', 'super-admin'].includes(formData.role)
+                            ? 'Administradores da organização possuem autoridade automática para aprovar ou rejeitar solicitações da organização.'
+                            : 'Permite aprovar ou rejeitar solicitações de serviço pendentes desta organização na fila de Aprovações e nos detalhes do ticket.'}
+                        </p>
+                      </div>
+                    </label>
                   </div>
 
                   {!editingUser && (

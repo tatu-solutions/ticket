@@ -14,7 +14,7 @@ import catalogService from '../../services/catalogService.js';
 import catalogAccessService from '../../services/catalogAccessService.js';
 import logger from '../../config/logger.js';
 import { Op } from 'sequelize';
-import { User, ClientUser, OrganizationUser } from '../models/index.js';
+import { User, ClientUser, OrganizationUser, Direction, Department, Section } from '../models/index.js';
 import * as notificationService from '../notifications/notificationService.js';
 import { sequelize } from '../../config/database.js';
 import Ticket from '../tickets/ticketModel.js';
@@ -100,9 +100,44 @@ export const getCatalogCategories = async (req, res, next) => {
       order: [['level', 'ASC'], ['order', 'ASC'], ['name', 'ASC']]
     });
 
+    // Enriquecer com contagem real de itens e objetos de roteamento (Direção, Departamento, Secção)
+    const [itemCounts, dirs, depts, secs] = await Promise.all([
+      CatalogItem.findAll({
+        where: {
+          organizationId: req.user.organizationId,
+          ...(includeInactive !== 'true' ? { isActive: true } : {})
+        },
+        attributes: [
+          'categoryId',
+          [sequelize.fn('COUNT', sequelize.col('id')), 'count']
+        ],
+        group: ['categoryId'],
+        raw: true
+      }).catch(() => []),
+      Direction.findAll({ where: { organizationId: req.user.organizationId }, attributes: ['id', 'name'], raw: true }).catch(() => []),
+      Department.findAll({ where: { organizationId: req.user.organizationId }, attributes: ['id', 'name'], raw: true }).catch(() => []),
+      Section.findAll({ where: { organizationId: req.user.organizationId }, attributes: ['id', 'name'], raw: true }).catch(() => [])
+    ]);
+
+    const countByCat = new Map(itemCounts.map((row) => [row.categoryId, parseInt(row.count, 10) || 0]));
+    const dirMap = new Map(dirs.map((d) => [d.id, d]));
+    const deptMap = new Map(depts.map((d) => [d.id, d]));
+    const secMap = new Map(secs.map((s) => [s.id, s]));
+
+    const enrichedCategories = categories.map((cat) => {
+      const plain = cat.get({ plain: true });
+      return {
+        ...plain,
+        itemCount: countByCat.get(plain.id) || 0,
+        defaultDirection: plain.defaultDirectionId ? (dirMap.get(plain.defaultDirectionId) || null) : null,
+        defaultDepartment: plain.defaultDepartmentId ? (deptMap.get(plain.defaultDepartmentId) || null) : null,
+        defaultSection: plain.defaultSectionId ? (secMap.get(plain.defaultSectionId) || null) : null
+      };
+    });
+
     res.json({
       success: true,
-      categories,
+      categories: enrichedCategories,
       viewType: 'flat'
     });
   } catch (error) {
@@ -1754,50 +1789,107 @@ export const getAnalytics = async (req, res, next) => {
       ? Math.round((totalApproved / totalProcessed) * 100)
       : 0;
 
-    // Tempo médio de resolução (tickets do catálogo que foram fechados)
+    // Tempo médio de resolução (tickets do catálogo que foram resolvidos ou fechados)
     let avgResolutionTime = 0;
     const resolvedTickets = await Ticket.findAll({
       where: {
         organizationId: req.user.organizationId,
         catalogItemId: { [Op.ne]: null },
-        status: 'fechado',
-        closedAt: { [Op.gte]: startDate }
+        status: { [Op.in]: ['resolvido', 'fechado'] },
+        createdAt: { [Op.gte]: startDate }
       },
-      attributes: ['createdAt', 'closedAt'],
+      attributes: ['createdAt', 'resolvedAt', 'closedAt'],
       raw: true
     });
 
-    if (resolvedTickets.length > 0) {
-      const totalTime = resolvedTickets.reduce((sum, ticket) => {
+    const validResolved = resolvedTickets.filter((t) => t.resolvedAt || t.closedAt);
+    if (validResolved.length > 0) {
+      const totalTime = validResolved.reduce((sum, ticket) => {
         const created = new Date(ticket.createdAt);
-        const resolved = new Date(ticket.closedAt);
-        return sum + (resolved - created);
+        const resolved = new Date(ticket.resolvedAt || ticket.closedAt);
+        return sum + Math.max(0, resolved - created);
       }, 0);
-      avgResolutionTime = Math.round(totalTime / resolvedTickets.length / (1000 * 60 * 60)); // horas
+      avgResolutionTime = Math.round(totalTime / validResolved.length / (1000 * 60 * 60)); // horas
     }
 
-    // Taxa de conclusão (tickets do catálogo que foram resolvidos)
+    // Taxa de conclusão (tickets do catálogo resolvidos ou fechados)
     let completionRate = 0;
-    const totalCatalogTickets = await Ticket.count({
+    if (totalRequests > 0) {
+      completionRate = Math.round((resolvedTickets.length / totalRequests) * 100);
+    }
+
+    // Categorias mais populares no período
+    const allPeriodTickets = await Ticket.findAll({
       where: {
         organizationId: req.user.organizationId,
         catalogItemId: { [Op.ne]: null },
         createdAt: { [Op.gte]: startDate }
+      },
+      attributes: [
+        'id',
+        'catalogCategoryId',
+        'requesterType',
+        'requesterClientUserId',
+        'requesterOrgUserId',
+        'requesterUserId',
+        'approvalStatus',
+        'rejectionReason'
+      ],
+      include: [
+        { model: CatalogCategory, as: 'catalogCategory', attributes: ['id', 'name', 'color'], required: false },
+        { model: ClientUser, as: 'requesterClientUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: OrganizationUser, as: 'requesterOrgUser', attributes: ['id', 'name', 'email'], required: false },
+        { model: User, as: 'requesterUser', attributes: ['id', 'name', 'email'], required: false }
+      ]
+    });
+
+    const categoryAgg = new Map();
+    const requesterAgg = new Map();
+    const rejectionReasonAgg = new Map();
+
+    allPeriodTickets.forEach((t) => {
+      if (t.catalogCategory) {
+        const catId = t.catalogCategory.id;
+        const entry = categoryAgg.get(catId) || {
+          id: catId,
+          name: t.catalogCategory.name,
+          color: t.catalogCategory.color || '#3B82F6',
+          requestCount: 0
+        };
+        entry.requestCount += 1;
+        categoryAgg.set(catId, entry);
+      }
+
+      const actor = t.requesterClientUser || t.requesterOrgUser || t.requesterUser;
+      if (actor?.id) {
+        const key = `${t.requesterType || 'user'}:${actor.id}`;
+        const entry = requesterAgg.get(key) || {
+          id: actor.id,
+          name: actor.name || actor.email || 'Utilizador',
+          email: actor.email || '',
+          requestCount: 0
+        };
+        entry.requestCount += 1;
+        requesterAgg.set(key, entry);
+      }
+
+      if (t.approvalStatus === 'rejected' && t.rejectionReason && String(t.rejectionReason).trim()) {
+        const reason = String(t.rejectionReason).trim();
+        rejectionReasonAgg.set(reason, (rejectionReasonAgg.get(reason) || 0) + 1);
       }
     });
 
-    if (totalCatalogTickets > 0) {
-      const completedTickets = await Ticket.count({
-        where: {
-          organizationId: req.user.organizationId,
-          catalogItemId: { [Op.ne]: null },
-          status: 'fechado',
-          createdAt: { [Op.gte]: startDate }
-        }
-      });
+    const topCategories = Array.from(categoryAgg.values())
+      .sort((a, b) => b.requestCount - a.requestCount)
+      .slice(0, 8);
 
-      completionRate = Math.round((completedTickets / totalCatalogTickets) * 100);
-    }
+    const topRequesters = Array.from(requesterAgg.values())
+      .sort((a, b) => b.requestCount - a.requestCount)
+      .slice(0, 8);
+
+    const topRejectionReasonEntry = Array.from(rejectionReasonAgg.entries())
+      .sort((a, b) => b[1] - a[1])[0];
+    const topRejectionReason = topRejectionReasonEntry ? topRejectionReasonEntry[0] : null;
 
     res.json({
       success: true,
@@ -1811,15 +1903,18 @@ export const getAnalytics = async (req, res, next) => {
           completionRate
         },
         requestsByStatus: requestsByStatus.reduce((acc, item) => {
-          acc[item.approvalStatus || 'none'] = parseInt(item.count);
+          acc[item.approvalStatus || 'none'] = parseInt(item.count, 10);
           return acc;
         }, {}),
         topItems: topItems.map(item => ({
           id: item.catalogItemId,
           name: item.catalogItem?.name,
           icon: item.catalogItem?.icon,
-          count: parseInt(item.get('count'))
+          count: parseInt(item.get('count'), 10)
         })),
+        topCategories,
+        topRequesters,
+        topRejectionReason,
         timeline: last7Days
       }
     });

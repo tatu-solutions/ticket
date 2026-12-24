@@ -675,7 +675,7 @@ export const getClientUsers = async (req, res, next) => {
 // POST /api/client/users - Criar usuário cliente
 export const createClientUser = async (req, res, next) => {
   try {
-    const { name, email, phone, password, role, directionId, departmentId, sectionId } = req.body;
+    const { name, email, phone, password, role, directionId, departmentId, sectionId, canApprove } = req.body;
     const organizationId = req.user.organizationId;
     const clientId = req.user.clientId;
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -721,9 +721,14 @@ export const createClientUser = async (req, res, next) => {
       departmentId: normalizeOptionalUuid(departmentId) ?? null,
       sectionId: normalizeOptionalUuid(sectionId) ?? null,
       isActive: true,
+      permissions: {
+        ...(ClientUser.rawAttributes?.permissions?.defaultValue || {}),
+        canApproveRequests: Boolean(canApprove)
+      },
       settings: {
         ...ClientUser.rawAttributes.settings.defaultValue,
-        mustChangePassword: !customPassword
+        mustChangePassword: !customPassword,
+        canApprove: Boolean(canApprove)
       }
     });
 
@@ -746,7 +751,7 @@ export const createClientUser = async (req, res, next) => {
 export const updateClientUser = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, phone, role, position, departmentName, directionId, departmentId, sectionId, isActive } = req.body;
+    const { name, phone, role, position, departmentName, directionId, departmentId, sectionId, isActive, canApprove } = req.body;
     const organizationId = req.user.organizationId;
     const clientId = req.user.clientId;
 
@@ -782,7 +787,17 @@ export const updateClientUser = async (req, res, next) => {
       directionId: directionId !== undefined ? normalizeOptionalUuid(directionId) : user.directionId,
       departmentId: departmentId !== undefined ? normalizeOptionalUuid(departmentId) : user.departmentId,
       sectionId: sectionId !== undefined ? normalizeOptionalUuid(sectionId) : user.sectionId,
-      isActive: isActive !== undefined ? isActive : user.isActive
+      isActive: isActive !== undefined ? isActive : user.isActive,
+      ...(canApprove !== undefined ? {
+        permissions: {
+          ...(user.permissions || {}),
+          canApproveRequests: Boolean(canApprove)
+        },
+        settings: {
+          ...(user.settings || {}),
+          canApprove: Boolean(canApprove)
+        }
+      } : {})
     });
 
     res.json({
