@@ -2,24 +2,32 @@ import { useState, useEffect, useRef } from 'react';
 import { Clock } from 'lucide-react';
 import api from '../services/api';
 
-const TimeTrackerReadOnly = ({ ticketId }) => {
+const TimeTrackerReadOnly = ({ ticketId, ticketStatus }) => {
   const [timer, setTimer] = useState(null);
   const [elapsed, setElapsed] = useState(0);
   const [totalWorkedTime, setTotalWorkedTime] = useState(0);
   const intervalRef = useRef(null);
+  const isClosedOrResolved = ['fechado', 'resolvido'].includes(ticketStatus);
 
-  // Buscar timer ativo e histórico ao montar
+  // Buscar timer ativo e histórico ao montar; suspender polling de 30s em tickets concluídos
   useEffect(() => {
     loadTimers();
-    const interval = setInterval(loadTimers, 30000); // Atualizar a cada 30 segundos
-    
+    if (isClosedOrResolved) {
+      return () => {
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current);
+        }
+      };
+    }
+
+    const interval = setInterval(loadTimers, 30000);
     return () => {
       clearInterval(interval);
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }
     };
-  }, [ticketId]);
+  }, [ticketId, isClosedOrResolved]);
 
   // Atualizar tempo decorrido do timer ativo
   useEffect(() => {
@@ -122,9 +130,11 @@ const TimeTrackerReadOnly = ({ ticketId }) => {
         </div>
       ) : (
         <div className="mb-4">
-          <div className="flex items-center justify-center py-4">
-            <span className="px-3 py-1.5 text-sm rounded-full bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400">
-              ⏸️ Ainda não iniciado
+          <div className="flex items-center justify-center py-3">
+            <span className="px-3 py-1.5 text-xs font-medium rounded-full bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400">
+              {isClosedOrResolved
+                ? (totalWorkedTime > 0 ? 'Atendimento concluído' : 'Sem tempo registado')
+                : 'Aguardando início do atendimento'}
             </span>
           </div>
         </div>

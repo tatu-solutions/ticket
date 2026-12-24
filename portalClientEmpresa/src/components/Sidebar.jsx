@@ -20,18 +20,22 @@ import {
   FolderKanban,
   ChevronLeft,
   ChevronRight,
+  ThumbsUp,
 } from 'lucide-react'
 
 const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
   const location = useLocation()
   const { user } = useAuthStore()
-  const { can, canAny, isClientAdmin } = usePermissions()
+  const { can, canAny, isClientAdmin, isClientApprover } = usePermissions()
 
   // Definir itens do menu com suas permissões necessárias (read <-> view tratados em usePermissions)
   const allMenuItems = [
     { path: '/', icon: Home, label: 'Início', permission: null }, // Dashboard sempre visível
     { path: '/service-catalog', icon: ShoppingCart, label: 'Catálogo de Serviços', permission: ['catalog', 'view'] },
     { path: '/my-requests', icon: ShoppingBag, label: 'Minhas Solicitações', permission: ['tickets', 'view'] },
+    ...(isClientApprover
+      ? [{ path: '/my-requests?scope=approvals', icon: ThumbsUp, label: 'Aprovações', permission: null, isApprovalsItem: true }]
+      : []),
     { path: '/todos', icon: CheckSquare, label: 'Minhas Tarefas', permission: null }, // Tarefas sempre visíveis
     { path: '/my-projects', icon: FolderKanban, label: 'Meus Projetos', permission: null }, // Projetos read-only do cliente
     { path: '/knowledge', icon: BookOpen, label: 'Base de Conhecimento', permission: ['knowledge', 'view'] },
@@ -71,7 +75,18 @@ const Sidebar = ({ isOpen, setIsOpen, isMobile, onClose }) => {
   })
 
   const isActive = (path) => {
+    const searchParams = new URLSearchParams(location.search)
+    const isApprovalsScope = searchParams.get('scope') === 'approvals'
     if (path === '/') return location.pathname === '/'
+    if (path === '/my-requests?scope=approvals') {
+      return location.pathname === '/my-requests' && isApprovalsScope
+    }
+    if (path === '/my-requests') {
+      return (
+        (location.pathname.startsWith('/my-requests') && !isApprovalsScope) ||
+        location.pathname.startsWith('/tickets')
+      )
+    }
     return location.pathname.startsWith(path)
   }
 

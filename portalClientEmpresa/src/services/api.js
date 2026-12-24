@@ -128,6 +128,16 @@ export const ticketService = {
     return response.data
   },
 
+  approve: async (id, comments = '') => {
+    const response = await api.patch(`/tickets/${id}/approve`, { comments })
+    return response.data
+  },
+
+  reject: async (id, reason) => {
+    const response = await api.patch(`/tickets/${id}/reject`, { reason })
+    return response.data
+  },
+
   getPriorities: async () => {
     const response = await api.get('/priorities')
     return response.data
@@ -143,11 +153,14 @@ export const ticketService = {
     return response.data
   },
 
-  uploadAttachments: async (ticketId, files) => {
+  uploadAttachments: async (ticketId, files, commentId = null) => {
     const formData = new FormData()
     files.forEach(file => {
       formData.append('files', file)
     })
+    if (commentId) {
+      formData.append('commentId', commentId)
+    }
 
     const response = await api.post(`/tickets/${ticketId}/upload`, formData, {
       headers: {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Plus, Search, Edit, X, Save, UserPlus, Mail, Phone, Shield, ChevronLeft, ChevronRight, Power, KeyRound, Lock } from 'lucide-react'
+import { Plus, Search, Edit, X, Save, UserPlus, Mail, Phone, Shield, ChevronLeft, ChevronRight, Power, KeyRound, Lock, CheckCircle2 } from 'lucide-react'
 import Modal from '../Modal'
 import PasswordInput from '../PasswordInput'
 import Swal from 'sweetalert2'
@@ -22,6 +22,7 @@ const UsersTab = () => {
     phone: '',
     password: '',
     role: 'client-user',
+    canApprove: false,
     directionId: '',
     departmentId: '',
     sectionId: ''
@@ -108,6 +109,11 @@ const UsersTab = () => {
         phone: user.phone || '',
         password: '',
         role: user.role,
+        canApprove: Boolean(
+          user.role === 'client-admin' ||
+          user.settings?.canApprove ||
+          user.permissions?.canApproveRequests
+        ),
         directionId: user.directionId || '',
         departmentId: user.departmentId || '',
         sectionId: user.sectionId || ''
@@ -129,6 +135,7 @@ const UsersTab = () => {
         phone: '',
         password: '',
         role: 'client-user',
+        canApprove: false,
         directionId: '',
         departmentId: '',
         sectionId: ''
@@ -142,7 +149,7 @@ const UsersTab = () => {
   const handleCloseModal = () => {
     setShowModal(false)
     setEditingUser(null)
-    setFormData({ name: '', email: '', phone: '', password: '', role: 'client-user', directionId: '', departmentId: '', sectionId: '' })
+    setFormData({ name: '', email: '', phone: '', password: '', role: 'client-user', canApprove: false, directionId: '', departmentId: '', sectionId: '' })
     setDepartments([])
     setSections([])
   }
@@ -201,6 +208,7 @@ const UsersTab = () => {
       email: formData.email.trim(),
       phone: formData.phone?.trim() || null,
       role: formData.role,
+      canApprove: formData.role === 'client-admin' ? true : Boolean(formData.canApprove),
       directionId: formData.directionId ? formData.directionId : null,
       departmentId: formData.departmentId ? formData.departmentId : null,
       sectionId: formData.sectionId ? formData.sectionId : null,
@@ -441,12 +449,23 @@ const UsersTab = () => {
                         {!user.direction && !user.department && !user.section && '-'}
                       </td>
                       <td className="px-6 py-4">
-                        <span className={`px-2 py-1 text-xs rounded-full ${user.role === 'client-admin'
-                            ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
-                            : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                          }`}>
-                          {user.role === 'client-admin' ? 'Administrador' : 'Utilizador'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`px-2 py-1 text-xs rounded-full ${user.role === 'client-admin'
+                              ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
+                              : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                            }`}>
+                            {user.role === 'client-admin' ? 'Administrador' : 'Utilizador'}
+                          </span>
+                          {(user.role === 'client-admin' || user.settings?.canApprove || user.permissions?.canApproveRequests) && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+                              title="Pode aprovar solicitações da empresa"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              Aprovador
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-1.5">
@@ -517,12 +536,20 @@ const UsersTab = () => {
                     </div>
                     <p className="text-sm text-gray-600 dark:text-gray-400 truncate">{user.email}</p>
                   </div>
-                  <span className={`px-2 py-1 text-xs rounded-full whitespace-nowrap ${user.role === 'client-admin'
-                      ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
-                      : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                    }`}>
-                    {user.role === 'client-admin' ? 'Administrador' : 'Utilizador'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                    <span className={`px-2 py-1 text-xs rounded-full whitespace-nowrap ${user.role === 'client-admin'
+                        ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
+                        : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                      }`}>
+                      {user.role === 'client-admin' ? 'Administrador' : 'Utilizador'}
+                    </span>
+                    {(user.role === 'client-admin' || user.settings?.canApprove || user.permissions?.canApproveRequests) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Aprovador
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-2 text-sm">
@@ -821,7 +848,13 @@ const UsersTab = () => {
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Perfil *</label>
                       <select
                         value={formData.role}
-                        onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            role: e.target.value,
+                            canApprove: e.target.value === 'client-admin' ? true : formData.canApprove
+                          })
+                        }
                         required
                         className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
                       >
@@ -829,6 +862,33 @@ const UsersTab = () => {
                         <option value="client-admin">Administrador</option>
                       </select>
                     </div>
+
+                    <label
+                      className={`flex items-start gap-3 px-4 py-3 border-2 rounded-lg transition-colors ${
+                        formData.role === 'client-admin'
+                          ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-900/20 cursor-not-allowed'
+                          : 'border-gray-300 dark:border-gray-600 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={formData.role === 'client-admin' || Boolean(formData.canApprove)}
+                        disabled={formData.role === 'client-admin'}
+                        onChange={(e) => setFormData({ ...formData, canApprove: e.target.checked })}
+                        className="w-5 h-5 mt-0.5 text-emerald-600 rounded focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <div className="flex-1">
+                        <span className="font-medium flex items-center gap-1.5 text-gray-900 dark:text-white">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          Permissão de Aprovador de Solicitações
+                        </span>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                          {formData.role === 'client-admin'
+                            ? 'Administradores já possuem autoridade automática para aprovar solicitações da empresa.'
+                            : 'Permite aprovar ou rejeitar solicitações de serviço pendentes desta empresa no Portal Cliente.'}
+                        </p>
+                      </div>
+                    </label>
                   </div>
 
                   {/* Card: Estrutura Organizacional */}

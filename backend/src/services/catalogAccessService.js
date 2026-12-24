@@ -16,6 +16,7 @@ import {
   ClientUserCatalogAccess
 } from '../modules/catalogAccess/index.js';
 import { CatalogCategory, CatalogItem } from '../modules/catalog/catalogModel.js';
+import SLA from '../modules/slas/slaModel.js';
 import Client from '../modules/clients/clientModel.js';
 import ClientUser from '../modules/clients/clientUserModel.js';
 import catalogAccessCacheService from './catalogAccessCacheService.js';
@@ -607,6 +608,12 @@ class CatalogAccessService {
           model: CatalogCategory,
           as: 'category',
           attributes: ['id', 'name', 'icon', 'color', 'parentCategoryId']
+        },
+        {
+          model: SLA,
+          as: 'sla',
+          attributes: ['id', 'name', 'responseTimeMinutes', 'resolutionTimeMinutes'],
+          required: false
         }
       ],
       order: [['requestCount', 'DESC'], ['name', 'ASC']]

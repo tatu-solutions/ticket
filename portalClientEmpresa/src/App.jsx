@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, useParams } from 'react-router-dom'
 import ThemedToaster from './components/ThemedToaster'
 import PageTitleManager from './components/PageTitleManager'
 import { useAuthStore } from './store/authStore'
@@ -19,7 +19,6 @@ const HoursBank = lazy(() => import('./pages/HoursBank'))
 const ServiceCatalogHierarchical = lazy(() => import('./pages/ServiceCatalogHierarchical'))
 const CatalogAccessDenied = lazy(() => import('./pages/CatalogAccessDenied'))
 const MyRequests = lazy(() => import('./pages/MyRequests'))
-const RequestDetail = lazy(() => import('./pages/RequestDetail'))
 const MyAssets = lazy(() => import('./pages/MyAssets'))
 const MyAssetDetail = lazy(() => import('./pages/MyAssetDetail'))
 const Organization = lazy(() => import('./pages/Organization'))
@@ -37,6 +36,11 @@ const PageLoader = () => (
 const PrivateRoute = ({ children }) => {
   const { token } = useAuthStore()
   return token ? children : <Navigate to="/login" />
+}
+
+const RedirectMyRequestToTicket = () => {
+  const { id } = useParams()
+  return <Navigate to={id ? `/tickets/${id}` : '/my-requests'} replace />
 }
 
 function App() {
@@ -65,7 +69,9 @@ function App() {
                     <Suspense fallback={<PageLoader />}>
                       <Routes>
                         <Route path="/" element={<Dashboard />} />
+                        <Route path="/tickets" element={<Navigate to="/my-requests" replace />} />
                         <Route path="/tickets/:id" element={<TicketDetail />} />
+                        <Route path="/approvals" element={<Navigate to="/my-requests?scope=approvals" replace />} />
                         <Route path="/knowledge" element={<KnowledgeBase />} />
                         <Route path="/profile" element={<Profile />} />
                         {/* Rotas legadas redirecionadas para Organização unificada */}
@@ -85,7 +91,7 @@ function App() {
                         <Route path="/catalog/access-denied" element={<CatalogAccessDenied />} />
                         <Route path="/service-catalog" element={<ServiceCatalogHierarchical />} />
                         <Route path="/my-requests" element={<MyRequests />} />
-                        <Route path="/my-requests/:id" element={<RequestDetail />} />
+                        <Route path="/my-requests/:id" element={<RedirectMyRequestToTicket />} />
                         <Route path="/todos" element={<TodoList />} />
                         <Route path="/my-projects" element={<MyProjects />} />
                         <Route path="/my-projects/:id" element={<MyProjectDetail />} />

@@ -6,10 +6,12 @@ import {
   Box, Printer, Monitor, Wifi, Database, Server, HardDrive, Cpu,
   Laptop, Smartphone, Package, FileText, Settings, Wrench,
   Users, UserPlus, Key, Lock, Shield, Mail, MessageSquare,
-  Headphones, HelpCircle, Clipboard, Eye, RefreshCw, Ticket, BookOpen
+  Headphones, HelpCircle, Clipboard, Eye, RefreshCw, Ticket, BookOpen, ThumbsUp
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
+import { usePermissions } from '../hooks/usePermissions'
+import { TICKET_STATUS_CONFIG, getEffectiveStatusKey } from '../utils/ticketDisplay'
 
 // Icon mapping for catalog items
 const iconMap = {
@@ -25,30 +27,16 @@ const getIconComponent = (iconName) => {
   return iconMap[iconName] || Package
 }
 
-const TICKET_STATUS_CONFIG = {
-  novo: { label: 'Novo', color: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' },
-  aguardando_aprovacao: { label: 'Aguardando Aprovação', color: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300' },
-  em_progresso: { label: 'Em Progresso', color: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300' },
-  aguardando_cliente: { label: 'Aguardando Cliente', color: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300' },
-  resolvido: { label: 'Resolvido', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' },
-  fechado: { label: 'Fechado', color: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300' },
-  rejeitado: { label: 'Rejeitado', color: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
-  cancelado: { label: 'Cancelado', color: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300' },
-}
-
-const getEffectiveStatusKey = (item) => {
-  if (item?.metadata?.cancelledByClient || item?.approvalStatus === 'cancelled') {
-    return 'cancelado'
-  }
-  if (item?.approvalStatus === 'rejected') {
-    return 'rejeitado'
-  }
-  return item?.status || 'novo'
-}
-
 const Dashboard = () => {
   const navigate = useNavigate()
+  const { isClientApprover } = usePermissions()
   const [recentTickets, setRecentTickets] = useState([])
+  const [scopeCounts, setScopeCounts] = useState({
+    mine: 0,
+    team: 0,
+    watching: 0,
+    pendingApprovals: 0,
+  })
   const [counts, setCounts] = useState({
     all: 0,
     novo: 0,
@@ -80,6 +68,9 @@ const Dashboard = () => {
           all: response.data?.pagination?.total ?? list.length,
         }))
       }
+      if (response.data?.scopeCounts) {
+        setScopeCounts((prev) => ({ ...prev, ...response.data.scopeCounts }))
+      }
     } catch (err) {
       console.error('Erro ao carregar solicitações:', err)
       setError('Não foi possível carregar o resumo das suas solicitações.')
@@ -110,7 +101,7 @@ const Dashboard = () => {
       icon: Clock,
       bgColor: 'bg-purple-50 dark:bg-purple-900/20',
       iconColor: 'text-purple-600 dark:text-purple-400',
-      to: '/my-requests?status=em_progresso',
+      to: '/my-requests?status=novo,em_progresso,aguardando_cliente',
     },
     {
       title: 'Aguardando Aprovação',
@@ -126,7 +117,7 @@ const Dashboard = () => {
       icon: CheckCircle,
       bgColor: 'bg-emerald-50 dark:bg-emerald-900/20',
       iconColor: 'text-emerald-600 dark:text-emerald-400',
-      to: '/my-requests?status=resolvido',
+      to: '/my-requests?status=resolvido,fechado',
     },
   ]
 
@@ -189,6 +180,35 @@ const Dashboard = () => {
           Atualizar
         </button>
       </div>
+
+      {/* Alerta Rápido de Aprovações Pendentes para Aprovadores Cliente */}
+      {isClientApprover && scopeCounts.pendingApprovals > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 shrink-0">
+              <ThumbsUp className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-semibold text-amber-900 dark:text-amber-200">
+                {scopeCounts.pendingApprovals === 1
+                  ? '1 solicitação da sua empresa aguarda a sua aprovação'
+                  : `${scopeCounts.pendingApprovals} solicitações da sua empresa aguardam a sua aprovação`}
+              </h2>
+              <p className="text-sm text-amber-800 dark:text-amber-300 mt-0.5">
+                Reveja e aprove ou rejeite pedidos pendentes diretamente no Portal Cliente.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/my-requests?scope=approvals')}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium transition-colors shrink-0"
+          >
+            <ThumbsUp className="w-4 h-4" />
+            Rever Aprovações
+          </button>
+        </div>
+      )}
 
       {/* Clickable Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

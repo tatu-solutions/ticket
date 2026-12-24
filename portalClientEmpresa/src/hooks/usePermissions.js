@@ -143,6 +143,16 @@ export const usePermissions = () => {
     );
   }, [hasRole, can]);
 
+  const isClientApprover = useMemo(() => {
+    if (!user) return false;
+    if (isClientAdmin) return true;
+    if (user.settings?.canApprove === true || user.canApprove === true) return true;
+    if (user.permissions && typeof user.permissions === 'object' && !Array.isArray(user.permissions)) {
+      if (user.permissions.canApproveRequests === true) return true;
+    }
+    return can('catalog', 'approve') || can('tickets', 'approve');
+  }, [user, isClientAdmin, can]);
+
   const canAccessSettings = useMemo(() => {
     return isClientAdmin || can('settings', 'view') || can('settings', 'update');
   }, [isClientAdmin, can]);
@@ -157,6 +167,7 @@ export const usePermissions = () => {
     getPermissions,
     isAdmin,
     isClientAdmin,
+    isClientApprover,
     canAccessSettings,
     user
   };

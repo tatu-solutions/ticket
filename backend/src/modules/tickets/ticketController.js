@@ -11,7 +11,8 @@ import * as notificationService from '../notifications/notificationService.js';
 import fs from 'fs';
 import { ProjectTicket, Project, ProjectTask } from '../projects/index.js';
 import ticketVisibilityService from '../../services/ticketVisibilityService.js';
-import clientTicketVisibilityService from '../../services/clientTicketVisibilityService.js';
+import clientTicketVisibilityService, { isClientApprover } from '../../services/clientTicketVisibilityService.js';
+import { emitTicketUpdate } from '../../socket/index.js';
 import { applySlaPauseTransition, getPriorityVariants, normalizePriorityKey } from '../../utils/slaPauseHelper.js';
 import { canUserApproveTicket, buildApprovalDecisionMetadata, isClientActor } from '../../utils/ticketApprovalHelper.js';
 
@@ -658,7 +659,8 @@ export const createTicket = async (req, res, next) => {
       assigneeId,
       clientId,
       onBehalfOfClientUserId,
-      source
+      source,
+      clientWatchers
     } = req.body;
     // Suportar tanto categoryId (legado) quanto catalogCategoryId (novo)
     const finalCategoryId = catalogCategoryId || categoryId;
@@ -725,6 +727,10 @@ export const createTicket = async (req, res, next) => {
       ? sourceMap[source]
       : 'portal';
 
+    const normalizedClientWatchers = Array.isArray(clientWatchers)
+      ? [...new Set(clientWatchers.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))]
+      : [];
+
     const ticket = await Ticket.create({
       organizationId: req.user.organizationId,
       clientId: resolvedClientId,
@@ -743,7 +749,8 @@ export const createTicket = async (req, res, next) => {
       type,
       catalogCategoryId: finalCategoryId || null,
       departmentId: departmentId || null,
-      source: resolvedSource
+      source: resolvedSource,
+      ...(normalizedClientWatchers.length > 0 ? { clientWatchers: normalizedClientWatchers } : {})
     });
 
     // Buscar ticket com relações
@@ -2616,6 +2623,16 @@ export const approveTicket = async (req, res, next) => {
 
       logger.info(`✅ Ticket aprovado (${approvalCheck.actorType}): ${ticket.ticketNumber} por ${req.user.name || req.user.email}`);
 
+      try {
+        emitTicketUpdate(ticket.id, {
+          ticketId: ticket.id,
+          status: ticket.status,
+          approvalStatus: ticket.approvalStatus
+        });
+      } catch (socketErr) {
+        logger.debug('Aviso Socket.IO em approveTicket:', socketErr.message);
+      }
+
       // Notificar requester (async)
       try {
         await notificationService.notifyTicketApproved(ticket, userId, req.user.name);
@@ -2767,6 +2784,16 @@ export const rejectTicket = async (req, res, next) => {
 
       logger.info(`❌ Ticket rejeitado (${approvalCheck.actorType}): ${ticket.ticketNumber} por ${req.user.name || req.user.email}`);
 
+      try {
+        emitTicketUpdate(ticket.id, {
+          ticketId: ticket.id,
+          status: ticket.status,
+          approvalStatus: ticket.approvalStatus
+        });
+      } catch (socketErr) {
+        logger.debug('Aviso Socket.IO em rejectTicket:', socketErr.message);
+      }
+
       // Notificar requester (async)
       try {
         await notificationService.notifyTicketRejected(ticket, userId, req.user.name, reason);
@@ -2812,6 +2839,7 @@ export const getMyTickets = async (req, res, next) => {
       status,
       source,
       approvalStatus,
+      scope = 'all',
       page = 1,
       limit = 20,
       search,
@@ -2822,13 +2850,34 @@ export const getMyTickets = async (req, res, next) => {
     const parsedPage = Math.max(1, parseInt(page, 10) || 1);
     const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const trimmedSearch = typeof search === 'string' ? search.trim() : '';
+    const normalizedScope = String(scope || 'all').toLowerCase();
 
     const baseWhere = { organizationId };
     const baseAndConditions = [];
+    const isClientUser = userType === 'client' || String(role || '').startsWith('client-');
 
-    // Filtrar por requester baseado no tipo de usuário
-    if (userType === 'client' || String(role || '').startsWith('client-')) {
-      baseWhere.requesterClientUserId = userId;
+    // Filtrar por visibilidade real baseada no tipo de utilizador e escopo
+    if (isClientUser) {
+      const visibilityFilter = await clientTicketVisibilityService.buildScopedVisibilityFilter(
+        req.user,
+        normalizedScope
+      );
+      baseAndConditions.push(visibilityFilter);
+
+      if (normalizedScope === 'approvals' && !approvalStatus && !status) {
+        baseAndConditions.push({
+          [Op.or]: [
+            { approvalStatus: 'pending' },
+            { status: 'aguardando_aprovacao' }
+          ]
+        });
+        baseAndConditions.push({
+          [Op.or]: [
+            { approvalStatus: null },
+            { approvalStatus: { [Op.notIn]: ['approved', 'rejected', 'cancelled'] } }
+          ]
+        });
+      }
     } else if (userType === 'organization' || ['org-admin', 'org-manager', 'org-technician', 'agent', 'technician', 'supervisor', 'agente', 'tecnico', 'gerente'].includes(role)) {
       baseAndConditions.push({
         [Op.or]: [
@@ -2841,7 +2890,7 @@ export const getMyTickets = async (req, res, next) => {
     }
 
     if (source) baseWhere.source = source;
-    if (approvalStatus) baseWhere.approvalStatus = approvalStatus;
+    if (approvalStatus && approvalStatus !== 'all') baseWhere.approvalStatus = approvalStatus;
 
     // Intervalo de datas (dateFrom / dateTo)
     if (dateFrom || dateTo) {
@@ -2901,7 +2950,39 @@ export const getMyTickets = async (req, res, next) => {
     const andConditions = [...baseAndConditions];
 
     if (status && status !== 'all') {
-      if (status === 'cancelado') {
+      const statusList = String(status)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (statusList.length > 1) {
+        const statusOr = [];
+        for (const st of statusList) {
+          if (st === 'cancelado') {
+            statusOr.push({
+              [Op.or]: [
+                { approvalStatus: 'cancelled' },
+                { metadata: { [Op.contains]: { cancelledByClient: true } } }
+              ]
+            });
+          } else if (st === 'rejeitado') {
+            statusOr.push({ approvalStatus: 'rejected' });
+          } else if (st === 'fechado') {
+            statusOr.push({
+              status: 'fechado',
+              [Op.or]: [
+                { approvalStatus: null },
+                { approvalStatus: { [Op.notIn]: ['rejected', 'cancelled'] } }
+              ]
+            });
+          } else {
+            statusOr.push({ status: st });
+          }
+        }
+        if (statusOr.length > 0) {
+          andConditions.push({ [Op.or]: statusOr });
+        }
+      } else if (status === 'cancelado') {
         andConditions.push({
           [Op.or]: [
             { approvalStatus: 'cancelled' },
@@ -3013,12 +3094,61 @@ export const getMyTickets = async (req, res, next) => {
       }
     }
 
-    logger.info(`📋 Listando ${tickets.length} de ${count} tickets para usuário ${userId}`);
+    // Contadores por escopo para o Portal Cliente (mine, team, watching, pendingApprovals)
+    let scopeCounts = null;
+    if (isClientUser) {
+      const [mineFilter, teamFilter, watchingFilter, approvalsFilter] = await Promise.all([
+        clientTicketVisibilityService.buildScopedVisibilityFilter(req.user, 'mine'),
+        clientTicketVisibilityService.buildScopedVisibilityFilter(req.user, 'team'),
+        clientTicketVisibilityService.buildScopedVisibilityFilter(req.user, 'watching'),
+        isClientApprover(req.user)
+          ? clientTicketVisibilityService.buildScopedVisibilityFilter(req.user, 'approvals')
+          : Promise.resolve(null)
+      ]);
+
+      const [mineCount, teamCount, watchingCount, pendingApprovalsCount] = await Promise.all([
+        Ticket.count({ where: { organizationId, [Op.and]: [mineFilter] } }).catch(() => 0),
+        Ticket.count({ where: { organizationId, [Op.and]: [teamFilter] } }).catch(() => 0),
+        Ticket.count({ where: { organizationId, [Op.and]: [watchingFilter] } }).catch(() => 0),
+        approvalsFilter
+          ? Ticket.count({
+              where: {
+                organizationId,
+                [Op.and]: [
+                  approvalsFilter,
+                  {
+                    [Op.or]: [
+                      { approvalStatus: 'pending' },
+                      { status: 'aguardando_aprovacao' }
+                    ]
+                  },
+                  {
+                    [Op.or]: [
+                      { approvalStatus: null },
+                      { approvalStatus: { [Op.notIn]: ['approved', 'rejected', 'cancelled'] } }
+                    ]
+                  }
+                ]
+              }
+            }).catch(() => 0)
+          : Promise.resolve(0)
+      ]);
+
+      scopeCounts = {
+        mine: mineCount,
+        team: teamCount,
+        watching: watchingCount,
+        pendingApprovals: pendingApprovalsCount
+      };
+    }
+
+    logger.info(`📋 Listando ${tickets.length} de ${count} tickets para usuário ${userId} (scope=${normalizedScope})`);
 
     res.json({
       success: true,
       data: tickets,
       counts,
+      scopeCounts,
       pagination: {
         total: count,
         page: parsedPage,

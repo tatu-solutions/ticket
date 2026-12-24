@@ -84,7 +84,8 @@ export const schemas = {
     assigneeId: Joi.string().uuid().allow(null, '').optional(),
     clientId: Joi.string().uuid().allow(null, '').optional(),
     onBehalfOfClientUserId: Joi.string().uuid().allow(null, '').optional(),
-    source: Joi.string().valid('portal', 'email', 'telefone', 'phone', 'in_person', 'whatsapp', 'chat').optional()
+    source: Joi.string().valid('portal', 'email', 'telefone', 'phone', 'in_person', 'whatsapp', 'chat').optional(),
+    clientWatchers: Joi.array().items(Joi.string().email()).max(20).optional()
   }),
 
   updateTicket: Joi.object({

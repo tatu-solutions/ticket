@@ -111,17 +111,22 @@ import {
   TrendingUp,
   TrendingDown
 } from 'lucide-react';
-import api from '../services/api';
+import api, { ticketService } from '../services/api';
 import toast from 'react-hot-toast';
 import Modal from '../components/Modal';
 import WatchersField from '../components/WatchersField';
 import RichTextEditor from '../components/RichTextEditor';
+import { usePermissions } from '../hooks/usePermissions';
+import { formatSlaDuration, getCategoryGradientProps } from '../utils/ticketDisplay';
 
 const ServiceCatalogHierarchical = () => {
   const navigate = useNavigate();
+  const { can } = usePermissions();
+  const canCreateGenericTicket = can('tickets', 'create');
   // Estados de navegação
   const [navigationLevel, setNavigationLevel] = useState('categories'); // 'categories', 'subcategories', 'items'
   const [rootCategories, setRootCategories] = useState([]);
+  const [popularItems, setPopularItems] = useState([]);
   const [subcategories, setSubcategories] = useState([]);
   const [items, setItems] = useState([]);
 
@@ -141,13 +146,28 @@ const ServiceCatalogHierarchical = () => {
   const [formErrors, setFormErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [attachments, setAttachments] = useState([]);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [additionalDetails, setAdditionalDetails] = useState('');
   const [userPriority, setUserPriority] = useState('');
   const [expectedResolutionTime, setExpectedResolutionTime] = useState('');
   const [watchers, setWatchers] = useState([]); // Emails para notificar
 
+  // Modal de Pedido Genérico fora do Catálogo
+  const [showGenericModal, setShowGenericModal] = useState(false);
+  const [genericForm, setGenericForm] = useState({
+    subject: '',
+    description: '',
+    priority: 'media',
+    type: 'suporte'
+  });
+  const [genericAttachments, setGenericAttachments] = useState([]);
+  const [genericWatchers, setGenericWatchers] = useState([]);
+  const [genericSubmitting, setGenericSubmitting] = useState(false);
+
   useEffect(() => {
     loadRootCategories();
+    loadPopularItems();
   }, []);
 
   // Pesquisa server-side debounced no catálogo acessível ao cliente
@@ -191,10 +211,31 @@ const ServiceCatalogHierarchical = () => {
     setFormData({});
     setFormErrors({});
     setAttachments([]);
+    setIsDraggingFiles(false);
+    setShowOptionalFields(false);
     setAdditionalDetails('');
     setUserPriority('');
     setExpectedResolutionTime('');
     setWatchers([]);
+  };
+
+  const openGenericTicketModal = (prefillSubject = '') => {
+    setGenericForm({
+      subject: prefillSubject || '',
+      description: '',
+      priority: 'media',
+      type: 'suporte'
+    });
+    setGenericAttachments([]);
+    setGenericWatchers([]);
+    setShowGenericModal(true);
+  };
+
+  const closeGenericTicketModal = () => {
+    setShowGenericModal(false);
+    setGenericForm({ subject: '', description: '', priority: 'media', type: 'suporte' });
+    setGenericAttachments([]);
+    setGenericWatchers([]);
   };
 
   const closeRequestModal = () => {
@@ -223,6 +264,15 @@ const ServiceCatalogHierarchical = () => {
   };
 
   // ===== FUNÇÕES DE CARREGAMENTO =====
+
+  const loadPopularItems = async () => {
+    try {
+      const response = await api.get('/catalog/portal/popular', { params: { limit: 6 } });
+      setPopularItems(response.data?.items || []);
+    } catch (error) {
+      console.error('Erro ao carregar serviços populares:', error);
+    }
+  };
 
   const loadRootCategories = async () => {
     setLoading(true);
@@ -381,29 +431,113 @@ const ServiceCatalogHierarchical = () => {
     }
   };
 
-  // ===== UPLOAD DE FICHEIROS =====
+  // ===== UPLOAD DE FICHEIROS (Multipart direto sem limite Base64 413) =====
 
-  const handleFileUpload = async (e) => {
-    const files = Array.from(e.target.files);
-    const maxSize = 10 * 1024 * 1024; // 10MB
+  const appendSelectedFiles = (rawFiles, setter) => {
+    const files = Array.from(rawFiles || []);
+    const maxSize = 20 * 1024 * 1024; // 20MB via multipart
 
+    const validEntries = [];
     for (const file of files) {
       if (file.size > maxSize) {
-        toast.error(`Ficheiro ${file.name} excede o tamanho máximo de 10MB`);
+        toast.error(`Ficheiro ${file.name} excede o tamanho máximo de 20MB`);
         continue;
       }
+      validEntries.push({
+        file,
+        name: file.name,
+        size: file.size,
+        type: file.type
+      });
+    }
 
-      // Converter para base64
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setAttachments(prev => [...prev, {
-          name: file.name,
-          size: file.size,
-          type: file.type,
-          data: event.target.result
-        }]);
-      };
-      reader.readAsDataURL(file);
+    if (validEntries.length > 0) {
+      setter((prev) => [...prev, ...validEntries]);
+    }
+  };
+
+  const handleFileUpload = (e) => {
+    appendSelectedFiles(e.target.files, setAttachments);
+    e.target.value = '';
+  };
+
+  const handleDragOverFiles = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDraggingFiles) setIsDraggingFiles(true);
+  };
+
+  const handleDragLeaveFiles = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFiles(false);
+  };
+
+  const handleDropFiles = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFiles(false);
+    appendSelectedFiles(e.dataTransfer?.files, setAttachments);
+  };
+
+  const uploadFilesInBatches = async (ticketId, fileEntries) => {
+    const rawFiles = fileEntries.map((entry) => entry.file).filter(Boolean);
+    if (!ticketId || rawFiles.length === 0) return;
+
+    // Endpoint /tickets/:id/upload aceita até 5 ficheiros por lote multipart
+    for (let i = 0; i < rawFiles.length; i += 5) {
+      const batch = rawFiles.slice(i, i + 5);
+      await ticketService.uploadAttachments(ticketId, batch);
+    }
+  };
+
+  const handleSubmitGenericTicket = async (e) => {
+    e.preventDefault();
+    if (genericSubmitting) return;
+
+    const subject = genericForm.subject.trim();
+    const plainDesc = genericForm.description.replace(/<[^>]*>/g, '').trim();
+    if (subject.length < 5) {
+      toast.error('O assunto deve ter pelo menos 5 caracteres.');
+      return;
+    }
+    if (plainDesc.length < 10) {
+      toast.error('Descreva o pedido com pelo menos 10 caracteres.');
+      return;
+    }
+
+    setGenericSubmitting(true);
+    try {
+      const created = await ticketService.create({
+        subject,
+        description: genericForm.description,
+        priority: genericForm.priority,
+        type: genericForm.type,
+        clientWatchers: genericWatchers
+      });
+
+      const createdTicket = created?.ticket || created?.data || created;
+      if (createdTicket?.id && genericAttachments.length > 0) {
+        try {
+          await uploadFilesInBatches(createdTicket.id, genericAttachments);
+        } catch (uploadErr) {
+          console.error('Erro ao enviar anexos do pedido genérico:', uploadErr);
+          toast.error('Pedido criado, mas alguns anexos não puderam ser enviados.');
+        }
+      }
+
+      toast.success('Pedido genérico aberto com sucesso!');
+      closeGenericTicketModal();
+      if (createdTicket?.id) {
+        navigate(`/tickets/${createdTicket.id}`);
+      } else {
+        navigate('/my-requests');
+      }
+    } catch (error) {
+      console.error('Erro ao criar pedido genérico:', error);
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao abrir pedido genérico');
+    } finally {
+      setGenericSubmitting(false);
     }
   };
 
@@ -462,18 +596,15 @@ const ServiceCatalogHierarchical = () => {
     setFormErrors({});
 
     try {
+      // Enviar pedido sem base64 gigante para evitar 413 Payload Too Large;
+      // anexos reais são carregados via multipart em /tickets/:ticketId/upload logo a seguir.
       const payload = {
         catalogItemId: selectedItem.id,
         formData,
         additionalDetails,
         userPriority,
         expectedResolutionTime,
-        attachments: attachments.map(f => ({
-          name: f.name,
-          size: f.size,
-          type: f.type,
-          data: f.data
-        })),
+        attachments: [],
         clientWatchers: watchers // Incluir emails de observadores
       };
 
@@ -482,15 +613,25 @@ const ServiceCatalogHierarchical = () => {
         payload
       );
 
+      const createdTicketId = response.data?.ticket?.id || response.data?.data?.id || response.data?.id;
+      if (createdTicketId && attachments.length > 0) {
+        try {
+          await uploadFilesInBatches(createdTicketId, attachments);
+        } catch (uploadErr) {
+          console.error('Erro ao enviar anexos via multipart:', uploadErr);
+          toast.error('Solicitação registada, mas alguns anexos não puderam ser carregados.');
+        }
+      }
+
       if (response.data.requiresApproval) {
-        toast.success('✅ Solicitação enviada para aprovação!', { duration: 3000, icon: '📋' });
-        setTimeout(() => navigate('/my-requests'), 1500);
-      } else if (response.data.ticket && response.data.ticket.id) {
-        toast.success('🎉 Ticket criado automaticamente!', { duration: 3000 });
-        setTimeout(() => navigate(`/tickets/${response.data.ticket.id}`), 1500);
+        toast.success('Solicitação enviada para aprovação!', { duration: 3000 });
+        setTimeout(() => navigate(createdTicketId ? `/tickets/${createdTicketId}` : '/my-requests'), 1200);
+      } else if (createdTicketId) {
+        toast.success('Ticket criado com sucesso!', { duration: 3000 });
+        setTimeout(() => navigate(`/tickets/${createdTicketId}`), 1200);
       } else {
-        toast.success('✅ Solicitação enviada!', { duration: 3000 });
-        setTimeout(() => navigate('/my-requests'), 1500);
+        toast.success('Solicitação enviada!', { duration: 3000 });
+        setTimeout(() => navigate('/my-requests'), 1200);
       }
 
       closeRequestModal();
@@ -631,24 +772,20 @@ const ServiceCatalogHierarchical = () => {
         handleChange('');
         return;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error(`Ficheiro ${file.name} excede o limite de 10MB`);
+      if (file.size > 20 * 1024 * 1024) {
+        toast.error(`Ficheiro ${file.name} excede o limite de 20MB`);
         return;
       }
       handleChange(file.name);
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setAttachments(prev => [
-          ...prev,
-          {
-            name: file.name,
-            size: file.size,
-            type: file.type,
-            data: event.target.result
-          }
-        ]);
-      };
-      reader.readAsDataURL(file);
+      setAttachments((prev) => [
+        ...prev,
+        {
+          file,
+          name: file.name,
+          size: file.size,
+          type: file.type
+        }
+      ]);
     };
 
     const renderInputControl = () => {
@@ -1137,11 +1274,26 @@ const ServiceCatalogHierarchical = () => {
                 <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
               </div>
             ) : searchResults.length === 0 ? (
-              <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
-                <Search className="w-12 h-12 text-gray-400 mx-auto mb-3" />
-                <p className="text-gray-600 dark:text-gray-400">
-                  Nenhum serviço encontrado para "{searchTerm.trim()}".
-                </p>
+              <div className="text-center py-14 px-6 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 space-y-4">
+                <Search className="w-12 h-12 text-gray-400 mx-auto" />
+                <div>
+                  <p className="text-gray-800 dark:text-gray-200 font-medium">
+                    Nenhum serviço encontrado para &ldquo;{searchTerm.trim()}&rdquo;.
+                  </p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                    Tente outros termos ou abra um pedido genérico descrevendo o que precisa.
+                  </p>
+                </div>
+                {canCreateGenericTicket && (
+                  <button
+                    type="button"
+                    onClick={() => openGenericTicketModal(searchTerm.trim())}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Não encontrou o que procura? Abrir Pedido Genérico
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1175,6 +1327,12 @@ const ServiceCatalogHierarchical = () => {
                             <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-xs text-gray-600 dark:text-gray-300 flex items-center gap-1">
                               <Clock className="w-3 h-3" />
                               {formattedDelivery}
+                            </span>
+                          )}
+                          {item.sla?.resolutionTimeMinutes && (
+                            <span className="px-2 py-0.5 bg-sky-100 dark:bg-sky-900/30 rounded text-xs text-sky-700 dark:text-sky-300 flex items-center gap-1">
+                              <Zap className="w-3 h-3" />
+                              SLA {formatSlaDuration(item.sla.resolutionTimeMinutes)}
                             </span>
                           )}
                           {formattedCost && (
@@ -1213,11 +1371,76 @@ const ServiceCatalogHierarchical = () => {
           </div>
         )}
 
-        {/* NÍVEL 1: Categorias Raiz */}
+        {/* NÍVEL 1: Serviços Populares + Categorias Raiz */}
         {searchTerm.trim().length < 2 && !loading && navigationLevel === 'categories' && (
-          <div>
+          <div className="space-y-8">
+            {/* Secção: Serviços Populares */}
+            {popularItems.length > 0 && (
+              <section className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <TrendingUp className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                    Serviços Populares
+                  </h2>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    Os mais solicitados
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {popularItems.map((pop) => {
+                    const delivery = formatDeliveryTime(pop.estimatedDeliveryTime, true);
+                    return (
+                      <button
+                        key={pop.id}
+                        type="button"
+                        onClick={() => loadItemDetails(pop.id)}
+                        className="text-left bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4 hover:border-primary-500 hover:shadow-md transition-all flex items-start gap-3"
+                      >
+                        <div className="p-2.5 rounded-lg bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 shrink-0">
+                          {renderIcon(pop.icon, "w-5 h-5")}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-sm text-gray-900 dark:text-white truncate">
+                            {pop.name}
+                          </h3>
+                          {pop.shortDescription && (
+                            <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-1 mt-0.5">
+                              {pop.shortDescription}
+                            </p>
+                          )}
+                          <div className="flex items-center gap-2 mt-2 flex-wrap">
+                            {delivery && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                {delivery}
+                              </span>
+                            )}
+                            {pop.sla?.resolutionTimeMinutes && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 inline-flex items-center gap-1">
+                                <Zap className="w-3 h-3" />
+                                SLA {formatSlaDuration(pop.sla.resolutionTimeMinutes)}
+                              </span>
+                            )}
+                            {pop.requiresApproval && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 inline-flex items-center gap-1">
+                                <Shield className="w-3 h-3" />
+                                Aprovação
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-gray-400 shrink-0 mt-1" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {rootCategories.map((category) => (
+              {rootCategories.map((category) => {
+                const gradient = getCategoryGradientProps(category.color);
+                return (
                 <button
                   key={category.id}
                   onClick={() => handleCategoryClick(category)}
@@ -1229,15 +1452,16 @@ const ServiceCatalogHierarchical = () => {
                     width: '100%'
                   }}
                 >
-                  {/* Background com gradiente ou imagem */}
+                  {/* Background com gradiente real (hex ou nomeado) ou imagem */}
                   <div 
                     className={`relative ${category.imageUrl
                       ? 'bg-gray-900'
-                      : `bg-gradient-to-br ${getCategoryColor(category.color)}`
+                      : gradient.className
                     } p-6 text-white flex flex-col`}
                     style={{ 
                       height: '320px', 
-                      borderRadius: '16px'
+                      borderRadius: '16px',
+                      ...(!category.imageUrl ? gradient.style : {})
                     }}
                   >
 
@@ -1296,7 +1520,8 @@ const ServiceCatalogHierarchical = () => {
                     </div>
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
 
             {rootCategories.length === 0 && (
@@ -1425,6 +1650,11 @@ const ServiceCatalogHierarchical = () => {
                           {formatDeliveryTime(item.estimatedDeliveryTime, true)}
                         </span>
                       )}
+                      {item.sla?.resolutionTimeMinutes && (
+                        <span className="px-2 py-0.5 bg-sky-100 dark:bg-sky-900/30 rounded text-xs text-sky-700 dark:text-sky-300">
+                          SLA {formatSlaDuration(item.sla.resolutionTimeMinutes)}
+                        </span>
+                      )}
                       {item.requiresApproval && (
                         <span className="px-2 py-0.5 bg-orange-100 dark:bg-orange-900/30 rounded text-xs text-orange-600 dark:text-orange-400">
                           <Shield className="w-3 h-3 inline" />
@@ -1510,7 +1740,7 @@ const ServiceCatalogHierarchical = () => {
                     )}
 
                     {/* Badges de info */}
-                    {(formatEstimatedCost(item.estimatedCost, item.costCurrency) || formatDeliveryTime(item.estimatedDeliveryTime) || item.requiresApproval) && (
+                    {(formatEstimatedCost(item.estimatedCost, item.costCurrency) || formatDeliveryTime(item.estimatedDeliveryTime) || item.sla?.resolutionTimeMinutes || item.requiresApproval) && (
                       <div className="flex gap-2 mb-4 flex-wrap">
                         {formatDeliveryTime(item.estimatedDeliveryTime) && (
                           <span className="px-2.5 py-1 bg-gray-100 dark:bg-gray-700 rounded-md text-xs font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1">
@@ -1518,9 +1748,15 @@ const ServiceCatalogHierarchical = () => {
                             {formatDeliveryTime(item.estimatedDeliveryTime)}
                           </span>
                         )}
+                        {item.sla?.resolutionTimeMinutes && (
+                          <span className="px-2.5 py-1 bg-sky-100 dark:bg-sky-900/30 rounded-md text-xs font-medium text-sky-700 dark:text-sky-300 flex items-center gap-1">
+                            <Zap className="w-3 h-3" />
+                            SLA {formatSlaDuration(item.sla.resolutionTimeMinutes)}
+                          </span>
+                        )}
                         {formatEstimatedCost(item.estimatedCost, item.costCurrency) && (
                           <span className="px-2.5 py-1 bg-green-100 dark:bg-green-900/30 rounded-md text-xs font-medium text-green-700 dark:text-green-400 flex items-center gap-1">
-                            <Euro className="w-3 h-3" />
+                            <CreditCard className="w-3 h-3" />
                             {formatEstimatedCost(item.estimatedCost, item.costCurrency)}
                           </span>
                         )}
@@ -1559,6 +1795,33 @@ const ServiceCatalogHierarchical = () => {
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Saída Discreta de Pedido Genérico no Rodapé do Catálogo (sem becos sem saída) */}
+        {canCreateGenericTicket && (
+          <div className="mt-10 bg-white dark:bg-gray-800 border border-dashed border-gray-300 dark:border-gray-600 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 shrink-0">
+                <MessageSquare className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                  Não encontrou o que procura no catálogo?
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Abra um pedido genérico e a nossa equipa encaminha-o para a área responsável.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openGenericTicketModal(searchTerm.trim())}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-primary-600 text-primary-700 dark:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-900/20 text-sm font-medium transition-colors shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Abrir Pedido Genérico
+            </button>
           </div>
         )}
       </div>
@@ -1604,16 +1867,28 @@ const ServiceCatalogHierarchical = () => {
                   </div>
                 )}
 
-                {(formatDeliveryTime(selectedItem.estimatedDeliveryTime) || formatEstimatedCost(selectedItem.estimatedCost, selectedItem.costCurrency)) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pl-7">
+                {(formatDeliveryTime(selectedItem.estimatedDeliveryTime) || formatEstimatedCost(selectedItem.estimatedCost, selectedItem.costCurrency) || selectedItem.sla?.resolutionTimeMinutes) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pl-7">
                     {formatDeliveryTime(selectedItem.estimatedDeliveryTime) && (
                       <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
                         <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 mb-1">
                           <Clock className="w-4 h-4" />
                           <span className="text-xs font-medium">Prazo de Entrega</span>
                         </div>
-                        <div className="text-lg font-bold text-gray-900 dark:text-white">
+                        <div className="text-base font-bold text-gray-900 dark:text-white">
                           {formatDeliveryTime(selectedItem.estimatedDeliveryTime)}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedItem.sla?.resolutionTimeMinutes && (
+                      <div className="p-3 bg-sky-50 dark:bg-sky-900/20 rounded-lg border border-sky-200 dark:border-sky-800">
+                        <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300 mb-1">
+                          <Zap className="w-4 h-4" />
+                          <span className="text-xs font-medium">SLA Previsto</span>
+                        </div>
+                        <div className="text-base font-bold text-sky-900 dark:text-sky-100">
+                          {formatSlaDuration(selectedItem.sla.resolutionTimeMinutes)}
                         </div>
                       </div>
                     )}
@@ -1621,10 +1896,10 @@ const ServiceCatalogHierarchical = () => {
                     {formatEstimatedCost(selectedItem.estimatedCost, selectedItem.costCurrency) && (
                       <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
                         <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 mb-1">
-                          <Euro className="w-4 h-4" />
+                          <CreditCard className="w-4 h-4" />
                           <span className="text-xs font-medium">Custo Estimado</span>
                         </div>
-                        <div className="text-lg font-bold text-gray-900 dark:text-white">
+                        <div className="text-base font-bold text-gray-900 dark:text-white">
                           {formatEstimatedCost(selectedItem.estimatedCost, selectedItem.costCurrency)}
                         </div>
                       </div>
@@ -1678,24 +1953,35 @@ const ServiceCatalogHierarchical = () => {
                   </div>
                 </div>
 
-                {/* Upload de Ficheiros */}
+                {/* Upload de Ficheiros (Drag-and-Drop real + Multipart) */}
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
                     <Paperclip className="w-5 h-5" />
                     <h3 className="font-semibold">Anexos</h3>
                   </div>
                   <div className="pl-7 space-y-3">
-                    <label className="flex items-center justify-center gap-2 w-full p-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg hover:border-blue-500 dark:hover:border-blue-500 transition-colors cursor-pointer">
+                    <label
+                      onDragOver={handleDragOverFiles}
+                      onDragLeave={handleDragLeaveFiles}
+                      onDrop={handleDropFiles}
+                      className={`flex items-center justify-center gap-2 w-full p-4 border-2 border-dashed rounded-lg transition-colors cursor-pointer ${
+                        isDraggingFiles
+                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
+                          : 'border-gray-300 dark:border-gray-600 hover:border-blue-500 dark:hover:border-blue-500'
+                      }`}
+                    >
                       <Upload className="w-5 h-5 text-gray-400" />
                       <span className="text-sm text-gray-600 dark:text-gray-400">
-                        Clique para selecionar ficheiros ou arraste aqui
+                        {isDraggingFiles
+                          ? 'Solte os ficheiros aqui para anexar'
+                          : 'Clique para selecionar ficheiros ou arraste aqui'}
                       </span>
                       <input
                         type="file"
                         multiple
                         onChange={handleFileUpload}
                         className="hidden"
-                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip"
                       />
                     </label>
 
@@ -1725,71 +2011,80 @@ const ServiceCatalogHierarchical = () => {
                     )}
 
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Máximo 10MB por ficheiro. Formatos aceites: imagens, PDF, Word, Excel, texto
+                      Máximo 20MB por ficheiro (envio seguro multipart). Formatos aceites: imagens, PDF, Word, Excel, texto, ZIP
                     </p>
                   </div>
                 </div>
 
-                {/* Prioridade do Cliente */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
-                    <AlertTriangle className="w-5 h-5" />
-                    <h3 className="font-semibold">Urgência da Solicitação</h3>
-                  </div>
-                  <div className="pl-7">
-                    <select
-                      value={userPriority}
-                      onChange={(e) => setUserPriority(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
-                    >
-                      <option value="">Selecione a urgência...</option>
-                      <option value="baixa">🟢 Baixa - Pode aguardar alguns dias</option>
-                      <option value="media">🟡 Média - Necessário em breve</option>
-                      <option value="alta">🟠 Alta - Necessário urgentemente</option>
-                      <option value="critica">🔴 Crítica - Bloqueando trabalho</option>
-                    </select>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      Esta informação ajuda-nos a priorizar o atendimento
-                    </p>
-                  </div>
-                </div>
+                {/* Bloco Recolhível: Opções Adicionais (Urgência, Prazo e Notificar Pessoas) */}
+                <div className="border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowOptionalFields((prev) => !prev)}
+                    className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-700/50 hover:bg-gray-100 dark:hover:bg-gray-700 text-sm font-medium text-gray-800 dark:text-gray-200 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Settings className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      Opções adicionais (Urgência, Prazo Esperado e Observadores)
+                      {(userPriority || expectedResolutionTime || watchers.length > 0) && (
+                        <span className="px-2 py-0.5 text-xs rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                          Configurado
+                        </span>
+                      )}
+                    </span>
+                    {showOptionalFields ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
 
-                {/* Prazo Esperado */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
-                    <Calendar className="w-5 h-5" />
-                    <h3 className="font-semibold">Prazo Esperado</h3>
-                  </div>
-                  <div className="pl-7">
-                    <input
-                      type="date"
-                      value={expectedResolutionTime}
-                      onChange={(e) => setExpectedResolutionTime(e.target.value)}
-                      min={new Date().toISOString().split('T')[0]}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
-                    />
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      Quando necessita que esta solicitação seja resolvida?
-                    </p>
-                  </div>
-                </div>
+                  {showOptionalFields && (
+                    <div className="p-4 space-y-5 bg-white dark:bg-gray-800">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                          Urgência da Solicitação
+                        </label>
+                        <select
+                          value={userPriority}
+                          onChange={(e) => setUserPriority(e.target.value)}
+                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                        >
+                          <option value="">Usar prioridade padrão do serviço</option>
+                          <option value="baixa">🟢 Baixa - Pode aguardar alguns dias</option>
+                          <option value="media">🟡 Média - Necessário em breve</option>
+                          <option value="alta">🟠 Alta - Necessário urgentemente</option>
+                          <option value="critica">🔴 Crítica - Bloqueando trabalho</option>
+                        </select>
+                      </div>
 
-                {/* Campo de Watchers - NOVO RECURSO */}
-                <div className="border-t border-gray-200 dark:border-gray-700 pt-6 mt-6 bg-blue-50 dark:bg-blue-900/10 p-4 rounded-lg">
-                  <div className="mb-4">
-                    <h3 className="text-lg font-semibold text-blue-800 dark:text-blue-200 flex items-center gap-2">
-                      <Mail className="w-5 h-5" />
-                      🆕 Notificar Outras Pessoas
-                    </h3>
-                    <p className="text-sm text-blue-600 dark:text-blue-300">
-                      Adicione emails de pessoas que devem receber notificações sobre este ticket
-                    </p>
-                  </div>
-                  <WatchersField
-                    watchers={watchers}
-                    onChange={setWatchers}
-                    placeholder="Digite emails de pessoas que devem ser notificadas..."
-                  />
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
+                          <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                          Prazo Esperado
+                        </label>
+                        <input
+                          type="date"
+                          value={expectedResolutionTime}
+                          onChange={(e) => setExpectedResolutionTime(e.target.value)}
+                          min={new Date().toISOString().split('T')[0]}
+                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                        />
+                      </div>
+
+                      <div className="p-3.5 rounded-lg bg-blue-50 dark:bg-blue-900/10 border border-blue-200/70 dark:border-blue-800/50 space-y-2">
+                        <label className="text-sm font-semibold text-blue-800 dark:text-blue-200 flex items-center gap-2">
+                          <Mail className="w-4 h-4" />
+                          Notificar Outras Pessoas (Observadores)
+                        </label>
+                        <p className="text-xs text-blue-600 dark:text-blue-300">
+                          Adicione emails de colegas que devem acompanhar este ticket.
+                        </p>
+                        <WatchersField
+                          watchers={watchers}
+                          onChange={setWatchers}
+                          placeholder="Digite emails de pessoas que devem ser notificadas..."
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
               </form>
@@ -1836,6 +2131,173 @@ const ServiceCatalogHierarchical = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Modal de Pedido Genérico fora do Catálogo */}
+      <Modal
+        isOpen={showGenericModal}
+        onClose={closeGenericTicketModal}
+        ariaLabel="Abrir Pedido Genérico"
+      >
+        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+          <div className="bg-gradient-to-r from-primary-600 to-primary-700 px-6 py-4 flex items-center justify-between text-white">
+            <div>
+              <h2 className="text-xl font-bold flex items-center gap-2">
+                <MessageSquare className="w-5 h-5" />
+                Abrir Pedido Genérico
+              </h2>
+              <p className="text-xs text-primary-100 mt-0.5">
+                Descreva a sua necessidade e a nossa equipa encaminha para a área certa
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeGenericTicketModal}
+              className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
+              title="Fechar"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-6">
+            <form id="generic-ticket-form" onSubmit={handleSubmitGenericTicket} className="space-y-5">
+              <KbDeflectionBanner
+                query={`${genericForm.subject} ${genericForm.description.replace(/<[^>]*>/g, '')}`}
+                onResolved={closeGenericTicketModal}
+              />
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                  Assunto *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={255}
+                  value={genericForm.subject}
+                  onChange={(e) => setGenericForm((prev) => ({ ...prev, subject: e.target.value }))}
+                  placeholder="Ex: Dúvida sobre faturamento ou pedido fora do catálogo..."
+                  className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                    Tipo de Pedido
+                  </label>
+                  <select
+                    value={genericForm.type}
+                    onChange={(e) => setGenericForm((prev) => ({ ...prev, type: e.target.value }))}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
+                  >
+                    <option value="suporte">Suporte / Dúvida</option>
+                    <option value="incidente">Incidente / Problema</option>
+                    <option value="requisicao">Requisição de Serviço</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                    Urgência
+                  </label>
+                  <select
+                    value={genericForm.priority}
+                    onChange={(e) => setGenericForm((prev) => ({ ...prev, priority: e.target.value }))}
+                    className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
+                  >
+                    <option value="baixa">🟢 Baixa</option>
+                    <option value="media">🟡 Média</option>
+                    <option value="alta">🟠 Alta</option>
+                    <option value="critica">🔴 Crítica</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                  Descrição detalhada *
+                </label>
+                <RichTextEditor
+                  value={genericForm.description}
+                  onChange={(val) => setGenericForm((prev) => ({ ...prev, description: val }))}
+                  placeholder="Explique o que necessita, passos para reproduzir ou informações úteis..."
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                  Anexos (opcional)
+                </label>
+                <label className="flex items-center justify-center gap-2 w-full p-3.5 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg hover:border-primary-500 cursor-pointer transition-colors">
+                  <Upload className="w-4 h-4 text-gray-400" />
+                  <span className="text-sm text-gray-600 dark:text-gray-400">
+                    Adicionar ficheiros (máx. 20MB cada)
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      appendSelectedFiles(e.target.files, setGenericAttachments);
+                      e.target.value = '';
+                    }}
+                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip"
+                  />
+                </label>
+                {genericAttachments.length > 0 && (
+                  <div className="mt-2 space-y-1.5">
+                    {genericAttachments.map((file, idx) => (
+                      <div key={idx} className="flex items-center justify-between px-3 py-1.5 bg-gray-50 dark:bg-gray-700 rounded-lg text-sm">
+                        <span className="truncate">{file.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setGenericAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1 text-gray-400 hover:text-red-500"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                  Observadores (opcional)
+                </label>
+                <WatchersField
+                  watchers={genericWatchers}
+                  onChange={setGenericWatchers}
+                  placeholder="Emails de colegas a notificar..."
+                />
+              </div>
+            </form>
+          </div>
+
+          <div className="border-t border-gray-200 dark:border-gray-700 px-6 py-4 bg-gray-50 dark:bg-gray-800 flex gap-3">
+            <button
+              type="button"
+              onClick={closeGenericTicketModal}
+              disabled={genericSubmitting}
+              className="flex-1 py-2.5 px-4 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-white dark:hover:bg-gray-700 font-medium text-gray-700 dark:text-gray-300"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="generic-ticket-form"
+              disabled={genericSubmitting}
+              className="flex-1 py-2.5 px-4 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {genericSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+              {genericSubmitting ? 'A abrir pedido...' : 'Abrir Pedido'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -36,6 +36,16 @@ import { Op } from 'sequelize';
 import { ClientUser, Direction, Department, Section } from '../modules/models/index.js';
 import logger from '../config/logger.js';
 
+export const isClientApprover = (clientUser) => {
+  if (!clientUser) return false;
+  if (clientUser.role === 'client-admin') return true;
+  if (clientUser.settings?.canApprove === true) return true;
+  if (clientUser.permissions && typeof clientUser.permissions === 'object' && !Array.isArray(clientUser.permissions)) {
+    if (clientUser.permissions.canApproveRequests === true) return true;
+  }
+  return false;
+};
+
 class ClientTicketVisibilityService {
   
   /**
@@ -92,6 +102,17 @@ class ClientTicketVisibilityService {
       ticket.clientWatchers.some((w) => w === clientUser.id || (watcherEmail && String(w).toLowerCase() === watcherEmail))
     ) {
       logger.info(`🔍 canViewTicket - Usuário é watcher: true`);
+      return true;
+    }
+
+    // Utilizador cliente com permissão explícita de Aprovador pode ver solicitações que requerem aprovação da SUA empresa
+    if (
+      isClientApprover(clientUser) &&
+      clientUser.clientId &&
+      ticket.requiresApproval &&
+      ticket.clientId === clientUser.clientId
+    ) {
+      logger.info(`🔍 canViewTicket - Utilizador é aprovador da empresa cliente: true`);
       return true;
     }
 
@@ -155,6 +176,24 @@ class ClientTicketVisibilityService {
     ) {
       logger.info(`🔍 canViewTicketAsync - Usuário é watcher: true`);
       return true;
+    }
+
+    // Utilizador cliente com permissão explícita de Aprovador pode ver solicitações que requerem aprovação da SUA empresa
+    if (isClientApprover(clientUser) && clientUser.clientId && ticket.requiresApproval) {
+      if (ticket.clientId) {
+        if (ticket.clientId === clientUser.clientId) {
+          logger.info(`🔍 canViewTicketAsync - Utilizador é aprovador da empresa cliente (via clientId): true`);
+          return true;
+        }
+      } else if (ticket.requesterClientUserId) {
+        const requesterClientUser = await ClientUser.findByPk(ticket.requesterClientUserId, {
+          attributes: ['id', 'clientId']
+        });
+        if (requesterClientUser && requesterClientUser.clientId === clientUser.clientId) {
+          logger.info(`🔍 canViewTicketAsync - Utilizador é aprovador da empresa cliente (via requester): true`);
+          return true;
+        }
+      }
     }
 
     // Verificar baseado na estrutura organizacional
@@ -274,7 +313,60 @@ class ClientTicketVisibilityService {
       }
     }
 
+    // Se usuário cliente possui permissão explícita de aprovador, pode ver tickets de aprovação da SUA empresa
+    if (isClientApprover(clientUser) && clientUser.clientId) {
+      conditions.push({
+        clientId: clientUser.clientId,
+        requiresApproval: true
+      });
+    }
+
     return { [Op.or]: conditions };
+  }
+
+  /**
+   * Constrói filtro WHERE para listagens por escopo no Portal Cliente:
+   * - 'mine': apenas tickets abertos pelo próprio utilizador
+   * - 'watching': apenas tickets onde o utilizador está em clientWatchers (isolados ao cliente)
+   * - 'approvals': solicitações da própria empresa cliente que requerem aprovação (client-admin ou canApprove)
+   * - 'team' | 'all': visibilidade completa autorizada (empresa/equipa + próprios + observados + aprovações)
+   */
+  async buildScopedVisibilityFilter(clientUser, scope = 'all') {
+    const normalizedScope = String(scope || 'all').toLowerCase();
+
+    if (normalizedScope === 'mine') {
+      return { requesterClientUserId: clientUser.id };
+    }
+
+    if (normalizedScope === 'watching') {
+      const watcherConds = [];
+      if (clientUser.email) {
+        const lowerEmail = String(clientUser.email).toLowerCase();
+        watcherConds.push({ clientWatchers: { [Op.contains]: [lowerEmail] } });
+        if (clientUser.email !== lowerEmail) {
+          watcherConds.push({ clientWatchers: { [Op.contains]: [clientUser.email] } });
+        }
+      }
+      watcherConds.push({ clientWatchers: { [Op.contains]: [clientUser.id] } });
+
+      const filter = { [Op.or]: watcherConds };
+      if (clientUser.clientId) {
+        return { [Op.and]: [{ clientId: clientUser.clientId }, filter] };
+      }
+      return filter;
+    }
+
+    if (normalizedScope === 'approvals') {
+      if (!isClientApprover(clientUser) || !clientUser.clientId) {
+        return { id: { [Op.in]: [] } };
+      }
+      return {
+        clientId: clientUser.clientId,
+        requiresApproval: true
+      };
+    }
+
+    return this.buildVisibilityFilter(clientUser);
   }
   
   /**

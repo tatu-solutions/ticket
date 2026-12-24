@@ -9,7 +9,8 @@ import ThemeToggle from './ThemeToggle'
 const ROUTE_SEGMENT_LABELS = {
   'service-catalog': 'Catálogo de Serviços',
   'my-requests': 'Minhas Solicitações',
-  tickets: 'Tickets',
+  tickets: 'Solicitações',
+  approvals: 'Aprovações',
   knowledge: 'Base de Conhecimento',
   'hours-bank': 'Bolsa de Horas',
   'my-assets': 'Meus Equipamentos',
@@ -44,7 +45,9 @@ const Header = ({ toggleSidebar }) => {
       const label = isDynamicId(part)
         ? 'Detalhe'
         : ROUTE_SEGMENT_LABELS[part] || part.charAt(0).toUpperCase() + part.slice(1)
-      items.push({ label, path: accPath })
+      // Segmento /tickets redireciona para /my-requests para evitar link quebrado no breadcrumb
+      const targetPath = accPath === '/tickets' ? '/my-requests' : accPath
+      items.push({ label, path: targetPath })
     }
     return items
   }, [location.pathname])
